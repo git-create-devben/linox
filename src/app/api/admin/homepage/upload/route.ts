@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
-import { writeCacheAssetBuffer } from '@/lib/studio-store';
+import { writeCacheAssetBuffer } from '@/lib/studio-asset-storage';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

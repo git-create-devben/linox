@@ -10,13 +10,19 @@ import {
   TILE_Y,
   type MaisonCategoryKey,
 } from './maison-data';
-import { getStudioProductByKey, readCacheAssetFromUrl } from './studio-store';
+import { readCachedArtifact } from './studio-artifact-cache';
+import { readCacheAssetFromUrl } from './studio-asset-storage';
+import { getStudioProductByKey } from './studio-store';
+
+export {
+  isValidCacheFilename,
+  readCachedArtifact,
+  writeCachedArtifact,
+} from './studio-artifact-cache';
 
 export type FalTryOnMode = 'performance' | 'balanced' | 'quality';
 
 const PUBLIC_ROOT = path.resolve(process.cwd(), 'public');
-const CACHE_ROOT = path.resolve(process.cwd(), '.linox-cache');
-const SAFE_CACHE_FILE_RE = /^(tryon|model3d)-[a-f0-9]{16,64}\.(png|glb)$/;
 
 export const FAL_MODELS = {
   apparel: 'fal-ai/fashn/tryon/v1.6',
@@ -79,34 +85,6 @@ function configureFal(): void {
     throw new Error('FAL_KEY is not configured');
   }
   fal.config({ credentials: key });
-}
-
-export function isValidCacheFilename(fileName: string): boolean {
-  return SAFE_CACHE_FILE_RE.test(fileName);
-}
-
-export async function readCachedArtifact(fileName: string): Promise<Buffer | null> {
-  if (!isValidCacheFilename(fileName)) return null;
-  const target = path.resolve(CACHE_ROOT, fileName);
-  if (!target.startsWith(CACHE_ROOT + path.sep)) return null;
-  try {
-    return await fs.readFile(target);
-  } catch {
-    return null;
-  }
-}
-
-export async function writeCachedArtifact(fileName: string, data: Buffer): Promise<string> {
-  if (!isValidCacheFilename(fileName)) {
-    throw new Error(`Invalid cache filename: ${fileName}`);
-  }
-  await fs.mkdir(CACHE_ROOT, { recursive: true });
-  const target = path.resolve(CACHE_ROOT, fileName);
-  if (!target.startsWith(CACHE_ROOT + path.sep)) {
-    throw new Error('Unsafe cache path');
-  }
-  await fs.writeFile(target, data);
-  return `/api/studio/cache/${fileName}`;
 }
 
 export function sha256Hex(input: string | Buffer): string {

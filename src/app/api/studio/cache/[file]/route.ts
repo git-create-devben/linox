@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { isValidCacheFilename, readCachedArtifact } from '@/lib/fal-studio';
+import { contentTypeForFile } from '@/lib/content-type';
+import { isValidCacheFilename, readCachedArtifact } from '@/lib/studio-artifact-cache';
 
 export const runtime = 'nodejs';
 
@@ -17,11 +18,10 @@ export async function GET(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const contentType = file.endsWith('.glb') ? 'model/gltf-binary' : 'image/png';
   return new NextResponse(new Uint8Array(data), {
     status: 200,
     headers: {
-      'Content-Type': contentType,
+      'Content-Type': contentTypeForFile(file),
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
       'Cache-Control': 'public, max-age=31536000, immutable',

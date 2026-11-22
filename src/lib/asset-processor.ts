@@ -596,7 +596,7 @@ export async function generateSteppedTurntableFrames(options: {
 
 /**
  * Generates product cutout, thumbnail, optional AI or local stepped 360° frames
- * into `.linox-cache/products/<key>/`.
+ * into Storage under `studio-assets/products/<key>/`.
  */
 export async function buildProductProcessedAssets(options: {
   product: StudioProduct;
@@ -696,7 +696,7 @@ export async function buildProductProcessedAssets(options: {
 
 /**
  * Generates stepped spin frames for a full dressed look and saves front + frames
- * into `.linox-cache/looks/<lookHash>/`.
+ * into Storage under `studio-assets/looks/<lookHash>/`.
  */
 export async function cacheDressedLookFrames(options: {
   gender: StudioGender;

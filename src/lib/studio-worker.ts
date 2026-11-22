@@ -1,5 +1,3 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { formatMoney, STUDIO_BUDGET_CAP_NGN, STUDIO_PREBAKE_CAPS_NGN } from '@/lib/money';
 import {
   AI_STYLIST_LOOKS_BY_GENDER,
@@ -22,7 +20,6 @@ import {
 } from './fal-studio';
 import { runHfImageTo3DGlb } from './hf-studio';
 import {
-  CACHE_ROOT,
   claimNextQueuedJob,
   createStudioJob,
   getStudioProductByKey,
@@ -32,7 +29,9 @@ import {
   upsertLookCacheEntry,
   writeCacheAssetBuffer,
 } from './studio-store';
+import { readProductRawAngles } from './studio-asset-storage';
 import { executeSequentialTryOn } from './studio-tryon';
+import { isInProcessStudioWorkerEnabled } from './studio-worker-flag';
 import { buildLookSignature, type StudioJob } from './studio-types';
 
 const globalWorker = globalThis as typeof globalThis & {
@@ -46,20 +45,6 @@ async function appendJobLog(jobId: string, line: string, patch?: Partial<StudioJ
     ...patch,
     logs: [...job.logs.slice(-39), stamped],
   }));
-}
-
-async function readRawAngleFiles(productKey: string): Promise<Buffer[]> {
-  const dir = path.join(CACHE_ROOT, 'products', productKey, 'raw-angles');
-  try {
-    const names = (await fs.readdir(dir)).filter((n) => !n.startsWith('.')).sort();
-    const out: Buffer[] = [];
-    for (const name of names) {
-      out.push(await fs.readFile(path.join(dir, name)));
-    }
-    return out;
-  } catch {
-    return [];
-  }
 }
 
 async function processProductJob(job: StudioJob): Promise<void> {
@@ -94,7 +79,7 @@ async function processProductJob(job: StudioJob): Promise<void> {
     throw new Error(`No source image found for ${product.key}`);
   }
   const rawBuf = await loadImageSourceBuffer(sourceUrl);
-  const uploadedAngles = await readRawAngleFiles(key);
+  const uploadedAngles = await readProductRawAngles(key);
   const version = Date.now();
 
   await appendJobLog(
@@ -426,6 +411,11 @@ export function kickStudioWorker(): Promise<void> {
   return run;
 }
 
+/** Start background processing without blocking the HTTP request, when allowed. */
+function kickWorkerIfEnabled(): void {
+  if (isInProcessStudioWorkerEnabled()) void kickStudioWorker();
+}
+
 export async function enqueueProductProcessing(
   productKey: string,
   options?: {
@@ -463,8 +453,7 @@ export async function enqueueProductProcessing(
     step: 'Queued',
   });
 
-  // Start background processing without blocking the HTTP request
-  void kickStudioWorker();
+  kickWorkerIfEnabled();
   return job;
 }
 
@@ -484,6 +473,6 @@ export async function enqueuePrebakeLooks(options?: {
     step: 'Queued pre-bake',
   });
 
-  void kickStudioWorker();
+  kickWorkerIfEnabled();
   return job;
 }

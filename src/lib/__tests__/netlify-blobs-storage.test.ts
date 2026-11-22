@@ -42,12 +42,12 @@ beforeEach(() => {
 
 describe('createBlobStore', () => {
   it('uses the Netlify runtime with strong consistency by default', () => {
-    createBlobStore({} as NodeJS.ProcessEnv);
+    createBlobStore({} as unknown as NodeJS.ProcessEnv);
     expect(blobs.storeOptions[0]).toEqual({ name: BLOB_STORE_NAME, consistency: 'strong' });
   });
 
   it('uses explicit API credentials when both are set', () => {
-    createBlobStore({ NETLIFY_SITE_ID: ' site ', NETLIFY_BLOBS_TOKEN: 'tok' } as NodeJS.ProcessEnv);
+    createBlobStore({ NETLIFY_SITE_ID: ' site ', NETLIFY_BLOBS_TOKEN: 'tok' } as unknown as NodeJS.ProcessEnv);
     expect(blobs.storeOptions[0]).toEqual({ name: BLOB_STORE_NAME, siteID: 'site', token: 'tok' });
   });
 });

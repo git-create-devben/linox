@@ -12,7 +12,7 @@ const VIEW_COPY: Record<AuthModalView, { title: string; subtitle: string }> = {
   },
   signup: {
     title: 'Create your account',
-    subtitle: 'Save runway edits, studio looks, and custom try-on sessions.',
+    subtitle: 'Save runway edits, studio looks, and your styling bag.',
   },
   forgot: {
     title: 'Reset your password',
@@ -27,7 +27,7 @@ const VIEW_COPY: Record<AuthModalView, { title: string; subtitle: string }> = {
 const MEMBER_PERKS = [
   'Save looks across Runway & 3D Studio',
   'Sync your styling bag everywhere',
-  'Keep custom try-on photos & sizes',
+  'Keep your sizes and saved pieces',
 ] as const;
 
 function GoogleMark() {

@@ -21,21 +21,15 @@ import {
   type InstantSlotOverlay,
 } from './BuilderPhotoStage';
 import { GlbSpinViewer } from './three/GlbSpinViewer';
-import type {
-  CameraPresetKey,
-  StageViewMode,
-  TryOnQualityMode,
-} from './three/studio-3d-types';
+import type { CameraPresetKey, StageViewMode } from './three/studio-3d-types';
 
 interface BuilderStageProps {
   photoStageRef: React.Ref<BuilderPhotoStageHandle>;
   gender: StudioGender;
   influencerId: string;
   influencerName: string;
-  customModelDataUrl: string | null;
   useInstantFemaleMasks: boolean;
   photoSrc: string;
-  isLiveOutput: boolean;
   spinFrames?: StudioSpinFrame[];
   instantOverlays?: InstantSlotOverlay[];
   renderBadge?: string;
@@ -47,15 +41,6 @@ interface BuilderStageProps {
   cameraPreset: CameraPresetKey;
   cameraPresetTick: number;
   autoSpin3d: boolean;
-  qualityMode: TryOnQualityMode;
-  autoTryOn: boolean;
-  studioReady: boolean;
-  studioProvider: 'hf-free' | 'fal';
-  providerLabel: string;
-  hasHfToken: boolean;
-  falSetupOpen: boolean;
-  aiBusy: 'tryon' | '3d' | null;
-  aiStatusText: string;
   pickerOpen: boolean;
   arMode: boolean;
   arScanSeq: number;
@@ -67,15 +52,7 @@ interface BuilderStageProps {
   swapTick: number;
   onSelectGender: (gender: StudioGender) => void;
   onSelectInfluencer: (id: string) => void;
-  onUploadCustomPhoto: (dataUrl: string) => void;
-  onClearCustomPhoto: () => void;
-  onChangeQuality: (mode: TryOnQualityMode) => void;
-  onToggleAutoTryOn: (next: boolean) => void;
   onTogglePicker: () => void;
-  onTriggerTryOn: () => void;
-  onTriggerConvert3D: () => void;
-  onCancelAi: () => void;
-  onDismissFalSetup: () => void;
   onSetViewMode: (mode: StageViewMode) => void;
   onTogglePhotoZoom: () => void;
   onCameraPreset: (preset: CameraPresetKey) => void;
@@ -101,10 +78,8 @@ export function BuilderStage({
   gender,
   influencerId,
   influencerName,
-  customModelDataUrl,
   useInstantFemaleMasks,
   photoSrc,
-  isLiveOutput,
   spinFrames = [],
   instantOverlays = [],
   renderBadge,
@@ -116,15 +91,6 @@ export function BuilderStage({
   cameraPreset,
   cameraPresetTick,
   autoSpin3d,
-  qualityMode,
-  autoTryOn,
-  studioReady,
-  studioProvider,
-  providerLabel,
-  hasHfToken,
-  falSetupOpen,
-  aiBusy,
-  aiStatusText,
   pickerOpen,
   arMode,
   arScanSeq,
@@ -136,15 +102,7 @@ export function BuilderStage({
   swapTick,
   onSelectGender,
   onSelectInfluencer,
-  onUploadCustomPhoto,
-  onClearCustomPhoto,
-  onChangeQuality,
-  onToggleAutoTryOn,
   onTogglePicker,
-  onTriggerTryOn,
-  onTriggerConvert3D,
-  onCancelAi,
-  onDismissFalSetup,
   onSetViewMode,
   onTogglePhotoZoom,
   onCameraPreset,
@@ -358,19 +316,8 @@ export function BuilderStage({
         open={pickerOpen}
         gender={gender}
         influencerId={influencerId}
-        customModelDataUrl={customModelDataUrl}
-        qualityMode={qualityMode}
-        autoTryOn={autoTryOn}
-        studioReady={studioReady}
-        studioProvider={studioProvider}
-        providerLabel={providerLabel}
-        hasHfToken={hasHfToken}
         onSelectGender={onSelectGender}
         onSelectInfluencer={onSelectInfluencer}
-        onUploadCustomPhoto={onUploadCustomPhoto}
-        onClearCustomPhoto={onClearCustomPhoto}
-        onChangeQuality={onChangeQuality}
-        onToggleAutoTryOn={onToggleAutoTryOn}
         onClose={onTogglePicker}
       />
 
@@ -434,38 +381,11 @@ export function BuilderStage({
           lastChangedCat={lastChangedCat}
           swapTick={swapTick}
           photoSrc={photoSrc}
-          isLiveOutput={isLiveOutput}
           spinFrames={spinFrames}
           instantOverlays={instantOverlays}
           renderBadge={renderBadge}
           zoomed={photoZoomed}
-          aiBusy={aiBusy}
-          aiStatusText={aiStatusText}
-          onCancelAi={onCancelAi}
         />
-      )}
-
-      {/* Dismissible fal.ai Setup Card when user triggers live AI in fal mode without FAL_KEY */}
-      {falSetupOpen && studioProvider === 'fal' && (
-        <div className="me-fal-setup" role="dialog" aria-label="Connect fal.ai API key">
-          <div className="me-fal-setup-head">
-            <strong>Connect fal.ai for Live Try-On &amp; 3D Spin</strong>
-            <button
-              type="button"
-              className="me-cust-close"
-              aria-label="Dismiss fal.ai setup"
-              onClick={onDismissFalSetup}
-            >
-              ×
-            </button>
-          </div>
-          <p className="me-fal-setup-copy">
-            Add your <code>FAL_KEY</code> to <code>.env.local</code> in the project root and restart{' '}
-            <code>pnpm dev</code> to dress any photo via <strong>FASHN v1.6</strong> +{' '}
-            <strong>Nano Banana</strong> and orbit it in 3D via <strong>Trellis-2</strong>:
-          </p>
-          <pre className="me-fal-setup-code">FAL_KEY=your_fal_api_key_here</pre>
-        </div>
       )}
 
       {/* Bottom Stage Controls */}
@@ -476,7 +396,7 @@ export function BuilderStage({
             className="me-3d-hud-btn"
             onClick={() => onSetViewMode('photo')}
           >
-            ← AI Photo
+            ← Photo
           </button>
           <span className="me-3d-hud-sep" aria-hidden="true" />
           {CAMERA_BAR.map((cam) => (
@@ -500,15 +420,7 @@ export function BuilderStage({
           </button>
         </div>
       ) : (
-        <div className="me-3d-hud" role="group" aria-label="AI studio actions">
-          <button
-            type="button"
-            className={`me-3d-hud-btn${isLiveOutput ? ' is-on' : ''}`}
-            disabled={aiBusy !== null}
-            onClick={onTriggerTryOn}
-          >
-            {aiBusy === 'tryon' ? 'Dressing…' : isLiveOutput ? '✓ AI Dressed' : '✦ AI Try-On'}
-          </button>
+        <div className="me-3d-hud" role="group" aria-label="Stage actions">
           <button
             type="button"
             className={`me-3d-hud-btn${photoZoomed ? ' is-on' : ''}`}
@@ -517,25 +429,18 @@ export function BuilderStage({
           >
             Zoom
           </button>
-          <span className="me-3d-hud-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="me-3d-hud-btn me-3d-hud-primary"
-            disabled={aiBusy !== null}
-            onClick={() => {
-              if (activeGlbUrl) {
-                onSetViewMode('3d');
-              } else {
-                onTriggerConvert3D();
-              }
-            }}
-          >
-            {aiBusy === '3d'
-              ? 'Generating 3D…'
-              : activeGlbUrl
-                ? '3D Spin (.glb)'
-                : 'Convert to 3D Spin (.glb)'}
-          </button>
+          {activeGlbUrl && (
+            <>
+              <span className="me-3d-hud-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="me-3d-hud-btn me-3d-hud-primary"
+                onClick={() => onSetViewMode('3d')}
+              >
+                3D Spin (.glb)
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

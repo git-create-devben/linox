@@ -28,14 +28,10 @@ interface BuilderPhotoStageProps {
   lastChangedCat: MaisonCategoryKey | null;
   swapTick: number;
   photoSrc: string;
-  isLiveOutput: boolean;
   spinFrames?: StudioSpinFrame[];
   instantOverlays?: InstantSlotOverlay[];
   renderBadge?: string;
   zoomed: boolean;
-  aiBusy: 'tryon' | '3d' | null;
-  aiStatusText: string;
-  onCancelAi: () => void;
 }
 
 type AssetKey = keyof typeof MAISON_MODEL_IMAGES;
@@ -48,14 +44,10 @@ export function BuilderPhotoStage({
   lastChangedCat,
   swapTick,
   photoSrc,
-  isLiveOutput,
   spinFrames = [],
   instantOverlays = [],
   renderBadge,
   zoomed,
-  aiBusy,
-  aiStatusText,
-  onCancelAi,
 }: BuilderPhotoStageProps) {
   const [ryDeg, setRyDeg] = useState(0);
   const [angleIdx, setAngleIdx] = useState(0);
@@ -371,7 +363,7 @@ export function BuilderPhotoStage({
     Boolean(activeFrame && activeFrame.kind === 'model') &&
     (!useInstantFemaleMasks || safeIdx !== 0);
   const displayedImgSrc = showingModelSpinFrame && activeFrame ? activeFrame.url : photoSrc;
-  const showOverlays = !isLiveOutput && !showingModelSpinFrame && instantOverlays.length > 0;
+  const showOverlays = !showingModelSpinFrame && instantOverlays.length > 0;
 
   return (
     <div id="figure" className="me-figure">
@@ -478,7 +470,7 @@ export function BuilderPhotoStage({
               ref={imgRef}
               src={displayedImgSrc}
               alt={figureAlt}
-              className={`me-fallback-img${isLiveOutput ? ' me-photo-live' : ''}`}
+              className="me-fallback-img"
             />
           )}
 
@@ -497,23 +489,6 @@ export function BuilderPhotoStage({
         </div>
       </div>
 
-      {aiBusy && (
-        <div className="me-ai-overlay" role="status" aria-live="polite">
-          <div className="me-ai-scanline" aria-hidden="true" />
-          <div className="me-ai-card">
-            <span className="me-ai-spinner" aria-hidden="true" />
-            <div className="me-ai-copy">
-              <strong>
-                {aiBusy === '3d' ? 'Generating 3D (.glb) mesh…' : 'Dressing AI Influencer…'}
-              </strong>
-              <span>{aiStatusText}</span>
-            </div>
-            <button type="button" className="me-ai-cancel" onClick={onCancelAi}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

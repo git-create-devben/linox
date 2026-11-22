@@ -5,16 +5,12 @@ import { getStudioProductByKey } from './studio-store';
 
 type HfClientOptions = Parameters<typeof Client.connect>[1];
 
-export const HF_SPACES = {
+const HF_SPACES = {
   vtonPrimary: 'franciszzj/Leffa',
   vtonFallback: 'yisol/IDM-VTON',
   spin3dPrimary: 'TencentARC/InstantMesh',
   spin3dFallback: 'tencent/Hunyuan3D-2.1',
 } as const;
-
-export function hasHfToken(): boolean {
-  return Boolean(process.env.HF_TOKEN?.trim());
-}
 
 function getHfToken(): `hf_${string}` | undefined {
   const raw = process.env.HF_TOKEN?.trim();
@@ -63,33 +59,6 @@ async function fetchSpaceBinary(url: string): Promise<Buffer> {
 
 function buildBlob(buf: Buffer): Blob {
   return new Blob([new Uint8Array(buf)], { type: 'image/png' });
-}
-
-export function formatHfError(
-  err: unknown,
-  fallback: string
-): { status: number; message: string } {
-  let rawMessage = fallback;
-  if (err instanceof Error && err.message.trim()) {
-    rawMessage = err.message.trim();
-  } else if (err && typeof err === 'object') {
-    const rec = err as { message?: unknown; title?: unknown; detail?: unknown };
-    if (typeof rec.message === 'string' && rec.message.trim()) {
-      rawMessage = rec.message.trim();
-    } else if (typeof rec.detail === 'string' && rec.detail.trim()) {
-      rawMessage = rec.detail.trim();
-    }
-  }
-
-  const lower = rawMessage.toLowerCase();
-  if (lower.includes('quota') || lower.includes('zerogpu') || lower.includes('exceeded')) {
-    return {
-      status: 429,
-      message:
-        'Free ZeroGPU quota reached — add a free HF_TOKEN from huggingface.co/settings/tokens to .env.local or retry shortly.',
-    };
-  }
-  return { status: 502, message: rawMessage };
 }
 
 export async function runHfGarmentTryOn(

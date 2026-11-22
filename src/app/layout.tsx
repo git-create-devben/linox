@@ -6,7 +6,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'LINOX — Try the Look · Runway & Outfit Builder',
   description:
-    'Six looks, styled head to toe. Explore the LINOX runway, 3D clothing rail, and virtual try-on outfit builder.',
+    'Six looks, styled head to toe. Explore the LINOX runway, 3D clothing rail, and outfit builder.',
   icons: {
     icon: '/assets/linox-x.svg',
   },

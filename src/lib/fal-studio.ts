@@ -24,7 +24,7 @@ export type FalTryOnMode = 'performance' | 'balanced' | 'quality';
 
 const PUBLIC_ROOT = path.resolve(process.cwd(), 'public');
 
-export const FAL_MODELS = {
+const FAL_MODELS = {
   apparel: 'fal-ai/fashn/tryon/v1.6',
   accessories: 'fal-ai/nano-banana/edit',
   spin3d: 'fal-ai/trellis-2',
@@ -38,45 +38,6 @@ export function getActiveStudioProvider(): StudioProvider {
 
 export function isFalConfigured(): boolean {
   return Boolean(process.env.FAL_KEY?.trim());
-}
-
-export function extractFalError(
-  err: unknown,
-  fallback: string
-): { status: number; message: string } {
-  let status = 500;
-  let message = err instanceof Error ? err.message : fallback;
-
-  if (err && typeof err === 'object') {
-    const rec = err as { status?: unknown; body?: unknown };
-    if (typeof rec.status === 'number' && rec.status >= 400 && rec.status <= 599) {
-      status = rec.status;
-    }
-    const body = rec.body as
-      | { detail?: unknown; message?: unknown; error?: unknown }
-      | undefined;
-    if (body) {
-      if (typeof body.detail === 'string' && body.detail.trim()) {
-        message = body.detail.trim();
-      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
-        const joined = body.detail
-          .map((item) =>
-            typeof item === 'object' && item && 'msg' in item
-              ? String((item as { msg?: unknown }).msg ?? '')
-              : String(item)
-          )
-          .filter(Boolean)
-          .join('; ');
-        if (joined) message = joined;
-      } else if (typeof body.message === 'string' && body.message.trim()) {
-        message = body.message.trim();
-      } else if (typeof body.error === 'string' && body.error.trim()) {
-        message = body.error.trim();
-      }
-    }
-  }
-
-  return { status, message };
 }
 
 function configureFal(): void {

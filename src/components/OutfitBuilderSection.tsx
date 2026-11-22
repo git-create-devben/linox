@@ -38,39 +38,11 @@ import type {
 import { BuilderShopPanel, type BuilderBottomNavKey } from './builder/BuilderShopPanel';
 import { BuilderStage } from './builder/BuilderStage';
 import { flyThumbnail } from './builder/flyThumbnail';
-import type {
-  CameraPresetKey,
-  StageViewMode,
-  TryOnQualityMode,
-} from './builder/three/studio-3d-types';
+import type { CameraPresetKey, StageViewMode } from './builder/three/studio-3d-types';
 
 interface OutfitBuilderSectionProps {
   standalone?: boolean;
   initialStudioProducts?: StudioProduct[];
-}
-
-function getCustomPhotoDigest(dataUrl: string | null): string {
-  if (!dataUrl) return 'preset';
-  return `custom-${dataUrl.length}-${dataUrl.slice(-16)}`;
-}
-
-function buildLookCacheKey(
-  gender: StudioGender,
-  influencerId: string,
-  customDataUrl: string | null,
-  look: MaisonLookState,
-  qualityMode: TryOnQualityMode
-): string {
-  return [
-    gender,
-    influencerId,
-    getCustomPhotoDigest(customDataUrl),
-    look.t,
-    look.k,
-    look.s,
-    look.g,
-    qualityMode,
-  ].join('|');
 }
 
 export function OutfitBuilderSection({
@@ -96,9 +68,6 @@ export function OutfitBuilderSection({
   const [gender, setGender] = useState<StudioGender>('female');
   const [influencerByGender, setInfluencerByGender] =
     useState<Record<StudioGender, string>>(DEFAULT_INFLUENCER_BY_GENDER);
-  const [customPhotoByGender, setCustomPhotoByGender] = useState<
-    Record<StudioGender, string | null>
-  >({ female: null, male: null });
 
   const [looksByGender, setLooksByGender] =
     useState<Record<StudioGender, MaisonLookState>>(MAISON_DEFAULT_LOOKS);
@@ -116,31 +85,13 @@ export function OutfitBuilderSection({
     () => getInfluencerById(influencerId, gender),
     [influencerId, gender]
   );
-  const customModelDataUrl = customPhotoByGender[gender];
 
-  // Live AI Studio caches & provider state (on-demand by default to keep AI spend low)
-  const [aiQualityMode, setAiQualityMode] = useState<TryOnQualityMode>('balanced');
-  const [autoTryOn, setAutoTryOn] = useState(false);
-  const [studioReady, setStudioReady] = useState(true);
-  const [studioProvider, setStudioProvider] = useState<'hf-free' | 'fal'>('hf-free');
-  const [providerLabel, setProviderLabel] = useState('Free Open-Source · Leffa + InstantMesh 3D');
-  const [hasHfToken, setHasHfToken] = useState(false);
-  const [falSetupOpen, setFalSetupOpen] = useState(false);
-
-  const [liveTryOnMap, setLiveTryOnMap] = useState<Record<string, string>>({});
-  const [liveSpinMap, setLiveSpinMap] = useState<Record<string, StudioSpinFrame[]>>({});
   const [resolvedLookMap, setResolvedLookMap] = useState<Record<string, LookResolveResponse>>({});
-  const [glbMap, setGlbMap] = useState<Record<string, string>>({});
   const [viewMode, setViewMode] = useState<StageViewMode>('photo');
   const [photoZoomed, setPhotoZoomed] = useState(false);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetKey>('front');
   const [cameraPresetTick, setCameraPresetTick] = useState(0);
   const [autoSpin3d, setAutoSpin3d] = useState(true);
-
-  const [aiBusy, setAiBusy] = useState<'tryon' | '3d' | null>(null);
-  const [aiStatusText, setAiStatusText] = useState('');
-  const aiAbortRef = useRef<AbortController | null>(null);
-  const aiTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -197,17 +148,8 @@ export function OutfitBuilderSection({
     () => buildLookSignature(gender, influencer.id, look),
     [gender, influencer.id, look]
   );
-  const resolvedEntry = !customModelDataUrl
-    ? resolvedLookMap[simpleLookSignature]?.entry
-    : undefined;
-  const resolvedProductGlb = !customModelDataUrl
-    ? resolvedLookMap[simpleLookSignature]?.productGlbUrl
-    : undefined;
-
-  const lookSignature = useMemo(
-    () => buildLookCacheKey(gender, influencer.id, customModelDataUrl, look, aiQualityMode),
-    [gender, influencer.id, customModelDataUrl, look, aiQualityMode]
-  );
+  const resolvedEntry = resolvedLookMap[simpleLookSignature]?.entry;
+  const resolvedProductGlb = resolvedLookMap[simpleLookSignature]?.productGlbUrl;
 
   const allBuiltinSoraPieces = useMemo(
     () =>
@@ -217,16 +159,9 @@ export function OutfitBuilderSection({
     [gender, influencer.supportsInstantFemaleMasks, productMap, look]
   );
 
-  const liveTryOnUrl =
-    liveTryOnMap[lookSignature] ??
-    (!customModelDataUrl && resolvedEntry?.source === 'tryon'
-      ? resolvedEntry.frontImageUrl
-      : null);
-  const cachedPrebakeUrl =
-    !customModelDataUrl && resolvedEntry?.frontImageUrl ? resolvedEntry.frontImageUrl : null;
-  const useInstantFemaleMasks =
-    allBuiltinSoraPieces && !customModelDataUrl && !liveTryOnUrl;
-  const currentPhotoSrc = liveTryOnUrl ?? cachedPrebakeUrl ?? customModelDataUrl ?? influencer.imageUrl;
+  const cachedPrebakeUrl = resolvedEntry?.frontImageUrl ?? null;
+  const useInstantFemaleMasks = allBuiltinSoraPieces && !cachedPrebakeUrl;
+  const currentPhotoSrc = cachedPrebakeUrl ?? influencer.imageUrl;
 
   const wornAdminSpinFrames = useMemo<StudioSpinFrame[]>(() => {
     const priority: MaisonCategoryKey[] = lastChangedCat
@@ -242,16 +177,14 @@ export function OutfitBuilderSection({
   }, [lastChangedCat, productMap, look]);
 
   const activeSpinFrames = useMemo<StudioSpinFrame[]>(() => {
-    const live = liveSpinMap[lookSignature];
-    if (live && live.length > 1) return live;
-    if (!customModelDataUrl && resolvedEntry?.spinFrames && resolvedEntry.spinFrames.length > 1) {
+    if (resolvedEntry?.spinFrames && resolvedEntry.spinFrames.length > 1) {
       return resolvedEntry.spinFrames;
     }
     return wornAdminSpinFrames;
-  }, [liveSpinMap, lookSignature, customModelDataUrl, resolvedEntry, wornAdminSpinFrames]);
+  }, [resolvedEntry, wornAdminSpinFrames]);
 
   const instantOverlays = useMemo<InstantSlotOverlay[]>(() => {
-    if (customModelDataUrl || liveTryOnUrl || cachedPrebakeUrl) return [];
+    if (cachedPrebakeUrl) return [];
     const zOrder: MaisonCategoryKey[] = ['s', 'k', 't', 'g'];
     const overlays: InstantSlotOverlay[] = [];
     for (const c of zOrder) {
@@ -265,10 +198,9 @@ export function OutfitBuilderSection({
       }
     }
     return overlays;
-  }, [customModelDataUrl, liveTryOnUrl, cachedPrebakeUrl, productMap, look]);
+  }, [cachedPrebakeUrl, productMap, look]);
 
   const renderBadge = useMemo(() => {
-    if (liveTryOnUrl) return 'AI Dressed · Sequential';
     if (cachedPrebakeUrl) {
       return resolvedEntry?.budgetTag
         ? `Cached 360° · ${resolvedEntry.budgetTag}`
@@ -277,7 +209,7 @@ export function OutfitBuilderSection({
     if (instantOverlays.length > 0) return 'Layered Preview';
     if (activeSpinFrames.length > 1) return '360° Turntable';
     return undefined;
-  }, [liveTryOnUrl, cachedPrebakeUrl, resolvedEntry, instantOverlays.length, activeSpinFrames.length]);
+  }, [cachedPrebakeUrl, resolvedEntry, instantOverlays.length, activeSpinFrames.length]);
 
   const wornProductGlbUrl = useMemo(() => {
     for (const cat of MAISON_CAT_ORDER) {
@@ -288,9 +220,8 @@ export function OutfitBuilderSection({
     return null;
   }, [productMap, look]);
 
-  const activeGlbKey = liveTryOnUrl ?? cachedPrebakeUrl ?? lookSignature;
   const activeGlbUrl =
-    glbMap[activeGlbKey] ?? resolvedEntry?.glbUrl ?? resolvedProductGlb ?? wornProductGlbUrl ?? null;
+    resolvedEntry?.glbUrl ?? resolvedProductGlb ?? wornProductGlbUrl ?? null;
 
   const showToast = useCallback(
     (msg: string, durationMs = 2800) => {
@@ -304,29 +235,6 @@ export function OutfitBuilderSection({
       });
     },
     [globalToast]
-  );
-
-  const stopAiProgress = useCallback(() => {
-    if (aiTimerRef.current) {
-      clearInterval(aiTimerRef.current);
-      aiTimerRef.current = null;
-    }
-    setAiBusy(null);
-    setAiStatusText('');
-  }, []);
-
-  const startAiProgress = useCallback(
-    (kind: 'tryon' | '3d', label: string) => {
-      stopAiProgress();
-      const started = Date.now();
-      setAiBusy(kind);
-      setAiStatusText(`${label} · 0s`);
-      aiTimerRef.current = setInterval(() => {
-        const secs = Math.floor((Date.now() - started) / 1000);
-        setAiStatusText(`${label} · ${secs}s`);
-      }, 450);
-    },
-    [stopAiProgress]
   );
 
   // Sync dynamic studio catalog & resolve pre-baked/cached looks cleanly
@@ -355,7 +263,6 @@ export function OutfitBuilderSection({
   }, [initialStudioProducts]);
 
   useEffect(() => {
-    if (customModelDataUrl) return;
     if (resolvedLookMap[simpleLookSignature]) return;
 
     const controller = new AbortController();
@@ -383,7 +290,6 @@ export function OutfitBuilderSection({
 
     return () => controller.abort();
   }, [
-    customModelDataUrl,
     gender,
     influencer.id,
     look.t,
@@ -395,240 +301,15 @@ export function OutfitBuilderSection({
   ]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/studio/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            ready?: boolean;
-            provider?: 'hf-free' | 'fal';
-            providerLabel?: string;
-            hasHfToken?: boolean;
-            falConfigured?: boolean;
-          } | null
-        ) => {
-          if (!cancelled && data) {
-            setStudioReady(
-              typeof data.ready === 'boolean' ? data.ready : Boolean(data.falConfigured)
-            );
-            if (data.provider) setStudioProvider(data.provider);
-            if (data.providerLabel) setProviderLabel(data.providerLabel);
-            if (typeof data.hasHfToken === 'boolean') setHasHfToken(data.hasHfToken);
-          }
-        }
-      )
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-      aiAbortRef.current?.abort();
-      if (aiTimerRef.current) clearInterval(aiTimerRef.current);
-      stylistTimersRef.current.forEach((t) => clearTimeout(t));
-    };
+    const timers = stylistTimersRef.current;
+    return () => timers.forEach((t) => clearTimeout(t));
   }, []);
-
-  const handleCancelAi = useCallback(() => {
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    stopAiProgress();
-    showToast('AI request cancelled');
-  }, [stopAiProgress, showToast]);
-
-  const triggerAiTryOn = useCallback(
-    async (opts?: {
-      nextLook?: MaisonLookState;
-      changedCat?: MaisonCategoryKey;
-      currentImageUrl?: string | null;
-      fullLook?: boolean;
-      preferAiOverPrebaked?: boolean;
-      targetGender?: StudioGender;
-      targetInfluencerId?: string;
-      targetCustomPhoto?: string | null;
-    }) => {
-      const g = opts?.targetGender ?? gender;
-      const inf = getInfluencerById(opts?.targetInfluencerId ?? influencer.id, g);
-      const custom = opts?.targetCustomPhoto !== undefined ? opts.targetCustomPhoto : customModelDataUrl;
-      const targetLook = opts?.nextLook ?? lookRef.current;
-      const cacheKey = buildLookCacheKey(g, inf.id, custom, targetLook, aiQualityMode);
-
-      if (liveTryOnMap[cacheKey] && !opts?.preferAiOverPrebaked) {
-        setViewMode('photo');
-        return;
-      }
-
-      if (!studioReady) {
-        setFalSetupOpen(true);
-        return;
-      }
-
-      aiAbortRef.current?.abort();
-      const controller = new AbortController();
-      aiAbortRef.current = controller;
-
-      const engineTag = studioProvider === 'hf-free' ? 'Leffa Open-Source' : 'FASHN v1.6';
-      const label = opts?.changedCat
-        ? `${engineTag} · ${productMap[targetLook[opts.changedCat]]?.name ?? MAISON_PRODUCT_MAP[targetLook[opts.changedCat]]?.name ?? 'Piece'}`
-        : `${studioProvider === 'hf-free' ? 'Leffa Open-Source' : 'fal.ai'} · Sequential Try-On`;
-      startAiProgress('tryon', label);
-
-      try {
-        const res = await fetch('/api/studio/try-on', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            gender: g,
-            modelId: inf.id,
-            customModelDataUrl: custom ?? undefined,
-            look: targetLook,
-            changedCat: opts?.changedCat,
-            currentImageUrl: opts?.currentImageUrl ?? undefined,
-            fullLook: Boolean(opts?.fullLook ?? true),
-            preferAiOverPrebaked: Boolean(opts?.preferAiOverPrebaked),
-            mode: aiQualityMode,
-          }),
-        });
-        const data = (await res.json()) as {
-          imageUrl?: string;
-          spinFrames?: StudioSpinFrame[];
-          cached?: boolean;
-          skippedAccessory?: boolean;
-          error?: string;
-          message?: string;
-        };
-
-        if (!res.ok || !data.imageUrl) {
-          if (data.error === 'FAL_KEY_MISSING') {
-            setStudioReady(false);
-            setFalSetupOpen(true);
-            return;
-          }
-          showToast(data.message ?? 'AI Try-On failed', 4500);
-          return;
-        }
-
-        if (data.skippedAccessory) {
-          showToast(data.message ?? 'Piece added to Your Look');
-          return;
-        }
-
-        setFalSetupOpen(false);
-        setLiveTryOnMap((prev) => ({ ...prev, [cacheKey]: data.imageUrl! }));
-        if (Array.isArray(data.spinFrames) && data.spinFrames.length > 1) {
-          setLiveSpinMap((prev) => ({ ...prev, [cacheKey]: data.spinFrames! }));
-        }
-        setViewMode('photo');
-        showToast(data.cached ? 'Loaded cached AI look' : `AI Dressed · ${inf.name}`);
-      } catch (err) {
-        if ((err as Error)?.name !== 'AbortError') {
-          showToast(err instanceof Error ? err.message : 'AI Try-On error', 4500);
-        }
-      } finally {
-        stopAiProgress();
-      }
-    },
-    [
-      gender,
-      influencer.id,
-      customModelDataUrl,
-      aiQualityMode,
-      liveTryOnMap,
-      studioReady,
-      studioProvider,
-      productMap,
-      startAiProgress,
-      stopAiProgress,
-      showToast,
-    ]
-  );
-
-  const triggerConvertTo3D = useCallback(async () => {
-    if (activeGlbUrl) {
-      setViewMode('3d');
-      return;
-    }
-    if (!studioReady) {
-      setFalSetupOpen(true);
-      return;
-    }
-
-    aiAbortRef.current?.abort();
-    const controller = new AbortController();
-    aiAbortRef.current = controller;
-    startAiProgress(
-      '3d',
-      studioProvider === 'hf-free' ? 'InstantMesh 3D · Textured GLB' : 'fal-ai/trellis-2 · 1024px GLB'
-    );
-
-    try {
-      const capturedCanvas = useInstantFemaleMasks
-        ? photoStageRef.current?.captureCurrentDataUrl()
-        : null;
-      const imageUrl = capturedCanvas ?? currentPhotoSrc;
-
-      const res = await fetch('/api/studio/image-to-3d', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          imageUrl,
-          gender,
-          modelId: influencer.id,
-          look: lookRef.current,
-        }),
-      });
-      const data = (await res.json()) as {
-        glbUrl?: string;
-        cached?: boolean;
-        error?: string;
-        message?: string;
-      };
-
-      if (!res.ok || !data.glbUrl) {
-        if (data.error === 'FAL_KEY_MISSING') {
-          setStudioReady(false);
-          setFalSetupOpen(true);
-          return;
-        }
-        showToast(data.message ?? '3D mesh conversion failed', 4500);
-        return;
-      }
-
-      setFalSetupOpen(false);
-      setGlbMap((prev) => ({ ...prev, [activeGlbKey]: data.glbUrl! }));
-      setCameraPreset('front');
-      setCameraPresetTick((t) => t + 1);
-      setViewMode('3d');
-      showToast(data.cached ? 'Loaded cached 3D spin' : '3D Spin Ready · Drag to orbit');
-    } catch (err) {
-      if ((err as Error)?.name !== 'AbortError') {
-        showToast(err instanceof Error ? err.message : '3D generation error', 4500);
-      }
-    } finally {
-      stopAiProgress();
-    }
-  }, [
-    activeGlbUrl,
-    studioReady,
-    studioProvider,
-    startAiProgress,
-    stopAiProgress,
-    useInstantFemaleMasks,
-    currentPhotoSrc,
-    activeGlbKey,
-    gender,
-    influencer.id,
-    showToast,
-  ]);
 
   const handleSelectGender = useCallback(
     (nextGender: StudioGender) => {
       if (nextGender === gender) return;
       stylistTimersRef.current.forEach((t) => clearTimeout(t));
       stylistTimersRef.current = [];
-      aiAbortRef.current?.abort();
-      stopAiProgress();
       setStylistActive(false);
       setGender(nextGender);
       setViewMode('photo');
@@ -642,7 +323,7 @@ export function OutfitBuilderSection({
       const nextInf = getInfluencerById(influencerByGender[nextGender], nextGender);
       showToast(`Switched to ${nextInf.name} (${nextGender === 'male' ? 'Male' : 'Female'})`);
     },
-    [gender, influencerByGender, stopAiProgress, showToast]
+    [gender, influencerByGender, showToast]
   );
 
   const wear = useCallback(
@@ -652,7 +333,6 @@ export function OutfitBuilderSection({
         sourceEl?: HTMLElement | null;
         silentToast?: boolean;
         syncTab?: boolean;
-        forceTryOn?: boolean;
       }
     ) => {
       const product = productMap[key] ?? MAISON_PRODUCT_MAP[key];
@@ -660,22 +340,19 @@ export function OutfitBuilderSection({
       const cat = product.cat;
       const prevLook = lookRef.current;
 
-      if (prevLook[cat] === key && !opts?.forceTryOn) {
+      if (prevLook[cat] === key) {
         if (!opts?.silentToast) showToast(`Already wearing · ${product.name}`);
         return;
       }
 
-      const nextLook: MaisonLookState =
-        prevLook[cat] === key ? prevLook : { ...prevLook, [cat]: key };
-      if (prevLook[cat] !== key) {
-        setHistoryByGender((prev) => ({
-          ...prev,
-          [gender]: [...prev[gender].slice(-24), prevLook],
-        }));
-        setLooksByGender((prev) => ({ ...prev, [gender]: nextLook }));
-        setLastChangedCat(cat);
-        setSwapTick((n) => n + 1);
-      }
+      const nextLook: MaisonLookState = { ...prevLook, [cat]: key };
+      setHistoryByGender((prev) => ({
+        ...prev,
+        [gender]: [...prev[gender].slice(-24), prevLook],
+      }));
+      setLooksByGender((prev) => ({ ...prev, [gender]: nextLook }));
+      setLastChangedCat(cat);
+      setSwapTick((n) => n + 1);
       setViewMode('photo');
       setShopBtnAdded(false);
 
@@ -689,32 +366,9 @@ export function OutfitBuilderSection({
         );
       }
 
-      if (opts?.forceTryOn || (studioReady && autoTryOn && !allBuiltinSoraPieces)) {
-        void triggerAiTryOn({
-          nextLook,
-          fullLook: true,
-          preferAiOverPrebaked: Boolean(opts?.forceTryOn),
-        });
-      } else if (!opts?.silentToast) {
-        showToast(`Wearing · ${product.name}`);
-      }
+      if (!opts?.silentToast) showToast(`Wearing · ${product.name}`);
     },
-    [
-      productMap,
-      gender,
-      studioReady,
-      autoTryOn,
-      allBuiltinSoraPieces,
-      triggerAiTryOn,
-      showToast,
-    ]
-  );
-
-  const tryOnProductOnDemand = useCallback(
-    (key: string, sourceEl: HTMLElement | null) => {
-      wear(key, { sourceEl, silentToast: true, forceTryOn: true });
-    },
-    [wear]
+    [productMap, gender, showToast]
   );
 
   const cycleCategory = useCallback(
@@ -745,15 +399,9 @@ export function OutfitBuilderSection({
     showToast(`Undid · ${restoredItem ? restoredItem.name : 'previous piece'}`);
   }, [gender, historyByGender, productMap, showToast]);
 
-  const applyLookCacheOrTryOn = useCallback(
+  /** Show a pre-made (cached) look for this outfit when one exists. */
+  const applyLookCache = useCallback(
     async (targetLook: MaisonLookState, label: string) => {
-      if (customModelDataUrl) {
-        if (studioReady) {
-          void triggerAiTryOn({ nextLook: targetLook, fullLook: true });
-        }
-        return;
-      }
-
       const sig = buildLookSignature(gender, influencer.id, targetLook);
       const cachedLocal = resolvedLookMap[sig];
       if (cachedLocal?.hit && cachedLocal.entry) {
@@ -778,22 +426,10 @@ export function OutfitBuilderSection({
           return;
         }
       } catch {
-        // Fall through to on-demand try-on
-      }
-
-      if (studioReady) {
-        void triggerAiTryOn({ nextLook: targetLook, fullLook: true });
+        // No cached look: the layered preview stays on screen.
       }
     },
-    [
-      customModelDataUrl,
-      gender,
-      influencer.id,
-      resolvedLookMap,
-      studioReady,
-      triggerAiTryOn,
-      showToast,
-    ]
+    [gender, influencer.id, resolvedLookMap, showToast]
   );
 
   const runAiStylist = useCallback(() => {
@@ -827,12 +463,12 @@ export function OutfitBuilderSection({
         });
         if (i === sequence.length - 1) {
           setStylistActive(false);
-          void applyLookCacheOrTryOn(preset.look, preset.name);
+          void applyLookCache(preset.look, preset.name);
         }
       }, i * 380);
       stylistTimersRef.current.push(timer);
     });
-  }, [gender, applyLookCacheOrTryOn, showToast]);
+  }, [gender, applyLookCache, showToast]);
 
   const wornSelectedTotal = useMemo(
     () =>
@@ -929,7 +565,7 @@ export function OutfitBuilderSection({
         id: 'size',
         label: 'Fits your size',
         score: 100,
-        note: `Tailored to ${customModelDataUrl ? 'your uploaded photo' : influencer.name}`,
+        note: `Tailored to ${influencer.name}`,
       },
       {
         id: 'style',
@@ -941,10 +577,10 @@ export function OutfitBuilderSection({
         id: 'shape',
         label: 'Complements your body shape',
         score: Math.min(99, 90 + (maxTagCount > 1 ? 6 : 2)),
-        note: `Proportions balanced on ${customModelDataUrl ? 'your photo' : influencer.name}`,
+        note: `Proportions balanced on ${influencer.name}`,
       },
     ];
-  }, [wornPieces, customModelDataUrl, influencer.name, gender]);
+  }, [wornPieces, influencer.name, gender]);
 
   const recommended = useMemo(() => {
     const wornSet = new Set([look.t, look.k, look.s, look.g]);
@@ -1017,7 +653,7 @@ export function OutfitBuilderSection({
     const changed = MAISON_CAT_ORDER.filter((c) => prevLook[c] !== nextLook[c]);
     if (changed.length === 0) {
       showToast(`Already within ${formatMaisonPrice(budget)} · ${formatMaisonPrice(bestBudgetCombo.total)}`);
-      void applyLookCacheOrTryOn(nextLook, `Under ${formatMaisonPrice(budget)}`);
+      void applyLookCache(nextLook, `Under ${formatMaisonPrice(budget)}`);
       return;
     }
     setHistoryByGender((prev) => ({
@@ -1030,8 +666,8 @@ export function OutfitBuilderSection({
     setSwapTick((n) => n + 1);
     setShopBtnAdded(false);
     showToast(`Styled within ${formatMaisonPrice(budget)} · ${formatMaisonPrice(bestBudgetCombo.total)}`);
-    void applyLookCacheOrTryOn(nextLook, `Under ${formatMaisonPrice(budget)}`);
-  }, [bestBudgetCombo, budget, gender, applyLookCacheOrTryOn, showToast]);
+    void applyLookCache(nextLook, `Under ${formatMaisonPrice(budget)}`);
+  }, [bestBudgetCombo, budget, gender, applyLookCache, showToast]);
 
   const handleBottomNav = useCallback(
     (key: BuilderBottomNavKey) => {
@@ -1056,7 +692,7 @@ export function OutfitBuilderSection({
     <section
       id="outfit-builder"
       className={`me-section${standalone ? ' is-standalone' : ''}`}
-      aria-label="LINOX Studio — AI Influencer Virtual Try-On & 3D Outfit Builder"
+      aria-label="LINOX Studio — Outfit Builder"
     >
       <div className="me-app" id="app">
         <BuilderShopPanel
@@ -1102,7 +738,6 @@ export function OutfitBuilderSection({
           savedKeys={savedKeys}
           onToggleSave={toggleSave}
           onWearProduct={(key, sourceEl) => wear(key, { sourceEl })}
-          onTryOnProduct={(key, sourceEl) => tryOnProductOnDemand(key, sourceEl)}
           bottomNav={bottomNav}
           onBottomNav={handleBottomNav}
           onOpenBag={openBag}
@@ -1113,10 +748,8 @@ export function OutfitBuilderSection({
           gender={gender}
           influencerId={influencer.id}
           influencerName={influencer.name}
-          customModelDataUrl={customModelDataUrl}
           useInstantFemaleMasks={useInstantFemaleMasks}
           photoSrc={currentPhotoSrc}
-          isLiveOutput={Boolean(liveTryOnUrl)}
           spinFrames={activeSpinFrames}
           instantOverlays={instantOverlays}
           renderBadge={renderBadge}
@@ -1128,15 +761,6 @@ export function OutfitBuilderSection({
           cameraPreset={cameraPreset}
           cameraPresetTick={cameraPresetTick}
           autoSpin3d={autoSpin3d}
-          qualityMode={aiQualityMode}
-          autoTryOn={autoTryOn}
-          studioReady={studioReady}
-          studioProvider={studioProvider}
-          providerLabel={providerLabel}
-          hasHfToken={hasHfToken}
-          falSetupOpen={falSetupOpen}
-          aiBusy={aiBusy}
-          aiStatusText={aiStatusText}
           pickerOpen={pickerOpen}
           arMode={arMode}
           arScanSeq={arScanSeq}
@@ -1149,32 +773,11 @@ export function OutfitBuilderSection({
           onSelectGender={handleSelectGender}
           onSelectInfluencer={(id) => {
             setInfluencerByGender((prev) => ({ ...prev, [gender]: id }));
-            setCustomPhotoByGender((prev) => ({ ...prev, [gender]: null }));
             setViewMode('photo');
             const inf = getInfluencerById(id, gender);
             showToast(`Model · ${inf.name}`);
           }}
-          onUploadCustomPhoto={(dataUrl) => {
-            setCustomPhotoByGender((prev) => ({ ...prev, [gender]: dataUrl }));
-            setViewMode('photo');
-            showToast('Custom model photo loaded');
-          }}
-          onClearCustomPhoto={() => {
-            setCustomPhotoByGender((prev) => ({ ...prev, [gender]: null }));
-            setViewMode('photo');
-            showToast(`Restored · ${influencer.name}`);
-          }}
-          onChangeQuality={setAiQualityMode}
-          onToggleAutoTryOn={setAutoTryOn}
           onTogglePicker={() => setPickerOpen((o) => !o)}
-          onTriggerTryOn={() => {
-            void triggerAiTryOn({ fullLook: true, preferAiOverPrebaked: true });
-          }}
-          onTriggerConvert3D={() => {
-            void triggerConvertTo3D();
-          }}
-          onCancelAi={handleCancelAi}
-          onDismissFalSetup={() => setFalSetupOpen(false)}
           onSetViewMode={setViewMode}
           onTogglePhotoZoom={() => setPhotoZoomed((z) => !z)}
           onCameraPreset={(preset) => {

@@ -52,7 +52,6 @@ interface BuilderShopPanelProps {
   savedKeys: Set<string>;
   onToggleSave: (key: string, e: React.MouseEvent) => void;
   onWearProduct: (key: string, sourceEl: HTMLElement | null) => void;
-  onTryOnProduct?: (key: string, sourceEl: HTMLElement | null) => void;
   bottomNav: BuilderBottomNavKey;
   onBottomNav: (key: BuilderBottomNavKey) => void;
   onOpenBag: () => void;
@@ -83,7 +82,6 @@ export function BuilderShopPanel({
   savedKeys,
   onToggleSave,
   onWearProduct,
-  onTryOnProduct,
   bottomNav,
   onBottomNav,
   onOpenBag,
@@ -331,11 +329,11 @@ export function BuilderShopPanel({
                       <button
                         type="button"
                         className="me-try-chip"
-                        aria-label={`Run AI Try-On with ${p.name}`}
+                        aria-label={`Put ${p.name} on the model`}
                         onClick={(e) => {
                           e.stopPropagation();
                           const thumbEl = e.currentTarget.closest('.me-thumb') as HTMLElement | null;
-                          (onTryOnProduct ?? onWearProduct)(p.key, thumbEl);
+                          onWearProduct(p.key, thumbEl);
                         }}
                       >
                         Try on

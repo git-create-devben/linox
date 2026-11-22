@@ -2,6 +2,11 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ['@gradio/client', 'sharp'],
+  // Admin product processing reads garment images from public/ on disk. Hosts like
+  // Netlify serve public/ from the CDN, so ship those files with the server bundle too.
+  outputFileTracingIncludes: {
+    '/api/admin/**': ['./public/assets/**'],
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'reel-ref-try-the-look.vercel.app' },

@@ -1,0 +1,13 @@
+# Netlify config for LINOX (free plan launch).
+# Next.js is detected automatically: Netlify installs its OpenNext adapter, so no
+# plugin entry is needed here. Secrets go in Site configuration -> Environment variables,
+# never in this file. See .env.local.example for the full list.
+#
+# Firebase App Hosting (apphosting.yaml) is kept for the later move off Netlify.
+
+[build]
+  command = "pnpm build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

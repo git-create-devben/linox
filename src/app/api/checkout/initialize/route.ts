@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveAppOrigin } from '@/lib/app-origin';
 import { parseCheckoutLines, priceCheckout } from '@/lib/checkout-pricing';
 import {
   sanitizeDeliveryAddress,
@@ -13,12 +14,6 @@ import { getStudioProductMap } from '@/lib/studio-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function getAppOrigin(req: Request): string {
-  const configured = (process.env.APP_URL ?? '').trim().replace(/\/$/, '');
-  if (configured) return configured;
-  return new URL(req.url).origin;
-}
 
 /**
  * Start a Paystack checkout for the signed-in customer's bag.
@@ -130,7 +125,7 @@ export async function POST(req: Request) {
       email: session.email,
       amountKobo: priced.value.amountKobo,
       reference: order.id,
-      callbackUrl: `${getAppOrigin(req)}/checkout/callback`,
+      callbackUrl: `${resolveAppOrigin(req.url)}/checkout/callback`,
       metadata: {
         orderId: order.id,
         orderNumber: order.orderNumber,

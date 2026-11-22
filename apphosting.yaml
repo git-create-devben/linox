@@ -1,0 +1,67 @@
+# Firebase App Hosting config for LINOX.
+# Docs: https://firebase.google.com/docs/app-hosting/configure
+#
+# Secrets live in Google Cloud Secret Manager, never in this file. Create each once with:
+#   firebase apphosting:secrets:set <NAME>
+# Firebase Admin needs no key here: on App Hosting the server uses the backend's own
+# service account (see isRunningOnGoogleCloud in src/lib/firebase-admin.ts).
+
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+  cpu: 1
+  # sharp image processing needs headroom.
+  memoryMiB: 1024
+
+env:
+  # --- Public Firebase web config (safe to commit; shipped to browsers anyway) ---
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: linox-566da
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: linox-566da.firebaseapp.com
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_DATABASE_ID
+    value: linox
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: linox-566da.firebasestorage.app
+    availability: [BUILD, RUNTIME]
+  # Copy these four from your .env.local (Firebase Console -> Project settings -> Your apps).
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: REPLACE_ME
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: REPLACE_ME
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: REPLACE_ME
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID
+    value: REPLACE_ME
+    availability: [BUILD, RUNTIME]
+
+  # Public site address, used as Paystack's callback_url. Set to your custom domain once
+  # it is connected; until then the request origin is used.
+  # - variable: APP_URL
+  #   value: https://yourdomain.com
+  #   availability: [RUNTIME]
+
+  # --- Secrets (Secret Manager) ---
+  - variable: PAYSTACK_SECRET_KEY
+    secret: PAYSTACK_SECRET_KEY
+    availability: [RUNTIME]
+  - variable: SESSION_SECRET
+    secret: SESSION_SECRET
+    availability: [RUNTIME]
+  - variable: ADMIN_EMAILS
+    secret: ADMIN_EMAILS
+    availability: [RUNTIME]
+  # Optional AI studio providers. Uncomment after creating the secret.
+  # - variable: FAL_KEY
+  #   secret: FAL_KEY
+  #   availability: [RUNTIME]
+  # - variable: HF_TOKEN
+  #   secret: HF_TOKEN
+  #   availability: [RUNTIME]

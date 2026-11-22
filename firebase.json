@@ -21,5 +21,29 @@
   },
   "storage": {
     "rules": "storage.rules"
-  }
+  },
+  "apphosting": [
+    {
+      "backendId": "linox-web",
+      "rootDir": "/",
+      "ignore": [
+        "node_modules",
+        ".git",
+        ".next",
+        ".env",
+        ".env.*",
+        "linox-fsa.json",
+        "*-fsa.json",
+        "*service-account*.json",
+        ".linox-data",
+        ".linox-cache",
+        ".backups",
+        ".clawness",
+        ".claude",
+        "firebase-debug.log",
+        "index.html",
+        "reference-static.html"
+      ]
+    }
+  ]
 }

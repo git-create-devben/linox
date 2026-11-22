@@ -36,11 +36,22 @@ function getServiceAccountCreds(): {
 
 /**
  * Check whether Firebase Admin SDK server credentials are configured
- * (`FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`, or `GOOGLE_APPLICATION_CREDENTIALS`).
+ * (`FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`, or App Hosting's
+ * built-in service account).
  */
 export function isFirebaseAdminConfigured(): boolean {
   if (getServiceAccountCreds()) return true;
-  return Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS && getProjectId());
+  return Boolean(
+    (process.env.GOOGLE_APPLICATION_CREDENTIALS || isRunningOnGoogleCloud()) && getProjectId()
+  );
+}
+
+/**
+ * Firebase App Hosting runs on Cloud Run, which sets `K_SERVICE` and provides the
+ * backend's service account automatically. There, no private key is needed at all.
+ */
+export function isRunningOnGoogleCloud(): boolean {
+  return Boolean(process.env.K_SERVICE);
 }
 
 /** Lazily initialize the singleton Firebase Admin App. */
@@ -66,7 +77,8 @@ export function getFirebaseAdminApp(): App {
     return globalAdmin.__linoxFirebaseAdminApp;
   }
 
-  if (process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+  // Application Default Credentials: a key file locally, or the built-in service account on App Hosting.
+  if (process.env.GOOGLE_APPLICATION_CREDENTIALS || isRunningOnGoogleCloud()) {
     globalAdmin.__linoxFirebaseAdminApp = initializeApp({
       projectId: getProjectId() || undefined,
     });

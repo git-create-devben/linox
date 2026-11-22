@@ -34,13 +34,21 @@ export async function requireStudioUser(req: Request): Promise<StudioGuardResult
 }
 
 /**
- * Only server-generated or bundled images may seed the shared look cache.
- * Customer uploads (data: URLs) must never be shown to other visitors.
+ * Path check for images that may seed the shared look cache. Callers must ALSO
+ * require an admin session: customer try-on output lives under /api/studio/cache/ too.
  */
 export function isSharedCacheSafeImage(imageUrl: string): boolean {
+  // Reject anything that normalizes differently (encoded segments, "..", query tricks).
+  let pathname: string;
+  try {
+    pathname = new URL(imageUrl, 'http://local.invalid').pathname;
+  } catch {
+    return false;
+  }
+  if (pathname !== imageUrl || pathname.includes('..')) return false;
   return (
-    imageUrl.startsWith('/assets/') ||
-    imageUrl.startsWith('/api/studio/assets/') ||
-    imageUrl.startsWith('/api/studio/cache/')
+    pathname.startsWith('/assets/') ||
+    pathname.startsWith('/api/studio/assets/') ||
+    pathname.startsWith('/api/studio/cache/')
   );
 }

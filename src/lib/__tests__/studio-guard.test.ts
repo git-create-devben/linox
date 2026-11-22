@@ -12,5 +12,7 @@ describe('isSharedCacheSafeImage', () => {
     expect(isSharedCacheSafeImage('data:image/png;base64,AAAA')).toBe(false);
     expect(isSharedCacheSafeImage('https://other-site.test/x.png')).toBe(false);
     expect(isSharedCacheSafeImage('//other-site.test/x.png')).toBe(false);
+    expect(isSharedCacheSafeImage('/assets/../.env')).toBe(false);
+    expect(isSharedCacheSafeImage('/assets/%2e%2e/x.png')).toBe(false);
   });
 });

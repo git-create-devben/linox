@@ -77,8 +77,9 @@ export async function POST(req: Request) {
       }
     }
 
-    // Customer uploads may be converted for that customer, but never stored in the shared look cache.
-    const canSeedSharedCache = isSharedCacheSafeImage(body.imageUrl);
+    // Only admins (pre-bake) may seed the shared look cache other visitors see. Customers still get
+    // their own conversion, but customer images (uploads or their try-on output) are never shared.
+    const canSeedSharedCache = guard.session.isAdmin && isSharedCacheSafeImage(body.imageUrl);
 
     const sourceBytes = await loadImageSourceBuffer(body.imageUrl);
     const hash = sha256Hex(Buffer.concat([Buffer.from(`${provider}:`), sourceBytes]));

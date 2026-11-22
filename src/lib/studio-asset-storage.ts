@@ -4,7 +4,7 @@ import {
   listStorageObjects,
   readStorageObject,
   writeStorageObject,
-} from '@/lib/firebase-storage';
+} from '@/lib/file-storage';
 
 /** Storage prefix for admin/worker-generated studio assets (served by /api/studio/assets). */
 export const STUDIO_ASSET_PREFIX = 'studio-assets';

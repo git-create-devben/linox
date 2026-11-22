@@ -5,7 +5,7 @@ const storage = vi.hoisted(() => ({
   deletedPrefixes: [] as string[],
 }));
 
-vi.mock('@/lib/firebase-storage', () => ({
+vi.mock('@/lib/file-storage', () => ({
   readStorageObject: async (p: string) => storage.objects.get(p)?.data ?? null,
   writeStorageObject: async (p: string, data: Buffer, contentType: string) => {
     storage.objects.set(p, { data, contentType });

@@ -1,5 +1,5 @@
 import { contentTypeForFile } from '@/lib/content-type';
-import { readStorageObject, writeStorageObject } from '@/lib/firebase-storage';
+import { readStorageObject, writeStorageObject } from '@/lib/file-storage';
 
 /** Storage prefix for content-addressed try-on / 3D artifacts (served by /api/studio/cache). */
 export const STUDIO_ARTIFACT_PREFIX = 'studio-cache';

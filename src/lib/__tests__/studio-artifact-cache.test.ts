@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const writes = vi.hoisted(() => [] as { path: string; contentType: string }[]);
 
-vi.mock('@/lib/firebase-storage', () => ({
+vi.mock('@/lib/file-storage', () => ({
   readStorageObject: async () => null,
   writeStorageObject: async (path: string, _data: Buffer, contentType: string) => {
     writes.push({ path, contentType });

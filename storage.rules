@@ -1,0 +1,12 @@
+rules_version = '2';
+
+// Studio assets, try-on artifacts and homepage uploads are written and served
+// only by the server (Firebase Admin SDK, which bypasses these rules) through
+// /api/studio/assets and /api/studio/cache. Browsers never touch the bucket.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

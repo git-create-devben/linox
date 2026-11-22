@@ -18,5 +18,8 @@
     "edition": "enterprise",
     "database": "linox",
     "location": "eur3"
+  },
+  "storage": {
+    "rules": "storage.rules"
   }
 }

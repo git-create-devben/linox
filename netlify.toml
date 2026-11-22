@@ -11,3 +11,7 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  # These two are identifiers, not secrets: ADMIN_EMAILS holds the same address as
+  # firebase.json's Google sign-in supportEmail, and a service-account email is public.
+  # Real secrets (PAYSTACK_SECRET_KEY, FIREBASE_PRIVATE_KEY, SESSION_SECRET) stay scanned.
+  SECRETS_SCAN_OMIT_KEYS = "ADMIN_EMAILS,FIREBASE_CLIENT_EMAIL"

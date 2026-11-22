@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" fill="none" role="img" aria-label="Asphalt Wide Cargo">
+  <defs>
+    <linearGradient id="cg" x1="90" y1="36" x2="232" y2="288" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#353A3F"/>
+      <stop offset="55%" stop-color="#25292D"/>
+      <stop offset="100%" stop-color="#171A1D"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="160" cy="298" rx="76" ry="8" fill="rgba(22,26,28,0.16)"/>
+  <path d="M98 42 H222 L242 286 H172 L160 132 L148 286 H78 Z" fill="url(#cg)" stroke="#14171A" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Cargo bellow pockets -->
+  <rect x="81" y="138" width="28" height="58" rx="4" fill="#2A2F34" stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>
+  <path d="M81 154 H109" stroke="rgba(0,0,0,0.45)" stroke-width="2"/>
+  <rect x="211" y="138" width="28" height="58" rx="4" fill="#2A2F34" stroke="rgba(255,255,255,0.16)" stroke-width="1.2"/>
+  <path d="M211 154 H239" stroke="rgba(0,0,0,0.45)" stroke-width="2"/>
+  <!-- Articulated knee seams -->
+  <path d="M84 208 Q116 216 149 208 M171 208 Q204 216 236 208" stroke="rgba(255,255,255,0.14)" stroke-width="1.3"/>
+  <!-- Waistband -->
+  <rect x="98" y="42" width="124" height="18" rx="2" fill="#1E2226"/>
+  <path d="M160 60 V120" stroke="rgba(255,255,255,0.14)" stroke-width="1.2"/>
+</svg>

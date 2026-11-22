@@ -1,0 +1,143 @@
+'use client';
+
+import React, { useEffect } from 'react';
+import type { ShelfProduct } from './rail-store-data';
+
+export interface MobileRailTarget {
+  kind: 'rail';
+  idx: number;
+  name: string;
+  priceStr: string;
+  spriteIndex: number;
+  sheetUrl: string;
+}
+
+export interface MobileShelfTarget {
+  kind: 'shelf';
+  idx: number;
+  item: ShelfProduct;
+}
+
+export type MobileDrawerTarget = MobileRailTarget | MobileShelfTarget;
+
+export interface RailMobileDrawerProps {
+  target: MobileDrawerTarget | null;
+  sizes: readonly string[];
+  selectedSize: string;
+  onSelectSize: (size: string) => void;
+  onAdd: () => void;
+  onInspectDetail: () => void;
+  onClose: () => void;
+}
+
+export function RailMobileDrawer({
+  target,
+  sizes,
+  selectedSize,
+  onSelectSize,
+  onAdd,
+  onInspectDetail,
+  onClose,
+}: RailMobileDrawerProps) {
+  useEffect(() => {
+    if (!target) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [target, onClose]);
+
+  if (!target) return null;
+
+  const isShoe = target.kind === 'shelf' && target.item.dept === 'shoes';
+  const title = target.kind === 'shelf' ? target.item.name : target.name;
+  const priceStr = target.kind === 'shelf' ? target.item.priceStr : target.priceStr;
+  const sizeLabel = isShoe ? 'Shoe size' : 'Select size';
+
+  const spriteBgStyle: React.CSSProperties | undefined =
+    target.kind === 'rail'
+      ? {
+          backgroundImage: `url("${target.sheetUrl}")`,
+          backgroundSize: '500% 256.6%',
+          backgroundPosition: `${(((target.spriteIndex % 5) + 5) % 5) * 25}% ${
+            Math.floor(target.spriteIndex / 5) === 1 ? 84.34 : 9.64
+          }%`,
+          backgroundRepeat: 'no-repeat',
+        }
+      : undefined;
+
+  return (
+    <div className="oc-mob-drawer-host" role="dialog" aria-modal="true" aria-label={title}>
+      <button
+        type="button"
+        className="oc-mob-drawer-scrim"
+        aria-label="Close quick-add drawer"
+        onClick={onClose}
+      />
+      <div className="oc-mob-drawer">
+        <span className="oc-mob-drawer-handle" aria-hidden="true" />
+
+        <div className="oc-mob-drawer-head">
+          <div className="oc-mob-drawer-thumb">
+            {target.kind === 'shelf' ? (
+              <img
+                src={target.item.imageUrl}
+                alt={title}
+                className={target.item.blendMultiply ? 'is-multiply' : undefined}
+              />
+            ) : (
+              <div className="oc-mob-drawer-sprite" style={spriteBgStyle} aria-hidden="true" />
+            )}
+          </div>
+          <div className="oc-mob-drawer-meta">
+            <span className="oc-mob-drawer-title">{title}</span>
+            <span className="oc-mob-drawer-price">{priceStr}</span>
+          </div>
+          <button
+            type="button"
+            className="oc-mob-drawer-close"
+            aria-label="Close drawer"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="oc-mob-drawer-sizes">
+          <div className="oc-mob-drawer-size-head">
+            <span className="oc-mob-drawer-size-label">{sizeLabel}</span>
+            <button
+              type="button"
+              className="oc-mob-drawer-inspect"
+              onClick={onInspectDetail}
+            >
+              Inspect detail ↗
+            </button>
+          </div>
+          <div className="oc-mob-drawer-size-grid" role="radiogroup" aria-label={sizeLabel}>
+            {sizes.map((sz) => {
+              const active = selectedSize === sz;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`oc-mob-size-pill${active ? ' is-on' : ''}`}
+                  onClick={() => onSelectSize(sz)}
+                >
+                  {sz}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <button type="button" className="oc-mob-drawer-add" onClick={onAdd}>
+          Add to bag
+        </button>
+      </div>
+    </div>
+  );
+}

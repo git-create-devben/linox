@@ -1,0 +1,22 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "LINOX",
+        "supportEmail": "benlad636@gmail.com",
+        "authorizedRedirectUris": [
+          "https://linox-566da.firebaseapp.com/__/auth/handler",
+          "http://localhost:8199"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "edition": "enterprise",
+    "database": "linox",
+    "location": "eur3"
+  }
+}

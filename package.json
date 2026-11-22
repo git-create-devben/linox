@@ -1,0 +1,33 @@
+{
+  "name": "linox-runway",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 8199",
+    "build": "next build",
+    "start": "next start --port 8199",
+    "lint": "tsc --noEmit",
+    "test": "vitest run",
+    "studio:worker": "tsc -p tsconfig.scripts.json && node .linox-cache/.cli/scripts/studio-worker.js",
+    "studio:prebake": "tsc -p tsconfig.scripts.json && node .linox-cache/.cli/scripts/prebake-looks.js"
+  },
+  "dependencies": {
+    "@fal-ai/client": "^1.11.0",
+    "@gradio/client": "^2.8.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1",
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sharp": "^0.35.5",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^5.7.0",
+    "vitest": "5.1.0"
+  }
+}

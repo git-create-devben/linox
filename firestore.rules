@@ -1,0 +1,195 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (must match the authenticated, email-verified user's Firebase Auth UID)
+// Access Requirement: All read/write operations require request.auth.token.email_verified == true
+// Fields:
+//   - uid: string (required, immutable, 1..128 chars, must equal userId and request.auth.uid) - Owner's Firebase Auth UID
+//   - name: string (required, mutable, 1..100 chars) - User display name
+//   - email: string (required, mutable, 3..254 chars, valid email format, must match request.auth.token.email case-insensitively) - User email address (PII)
+//   - provider: string (required, mutable, enum: ['google', 'password']) - Active authentication provider kind
+//   - photoURL: string | null (required key, mutable, either null or valid http/https URL string 1..2048 chars) - Optional avatar URL
+//   - phone: string | null (optional/nullable key, mutable, either null or valid phone string 7..28 chars) - Customer delivery call/phone number (PII)
+//   - shippingAddress: string | null (optional/nullable key, mutable, either null or bounded address string 5..320 chars) - Default customer delivery address (PII)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create) - Profile creation server timestamp
+//   - updatedAt: timestamp (required, mutable, must equal request.time on create and update) - Profile last update server timestamp
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user's email address is verified
+    function isEmailVerified() {
+      return isAuthenticated() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
+    }
+
+    // Check if the authenticated user owns the resource by path userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the user is the authenticated, email-verified owner of the resource
+    function isVerifiedOwner(userId) {
+      return isOwner(userId) && isEmailVerified();
+    }
+
+    // Check if the authenticated user owns the existing document based on its uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify uid hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields (no schema pollution)
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not been modified during an update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate string length bounds
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate URL format (must start with https:// or http:// and satisfy length limits)
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() >= 1 &&
+        url.size() <= 2048 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate nullable photoURL field (either null or a valid bounded http/https URL)
+    function isValidNullableUrl(url) {
+      return url == null || isValidUrl(url);
+    }
+
+    // Validate optional or nullable bounded string field
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          data[field].size() >= minLen &&
+          data[field].size() <= maxLen);
+    }
+
+    // Validate email format and length bounds (RFC 5321 max 254 chars)
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Verify that the profile email matches the authenticated user's verified Auth token email (case-insensitive)
+    function matchesAuthEmail(email) {
+      return isEmailVerified() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        email is string &&
+        email.lower() == request.auth.token.email.lower();
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data, userId) {
+      let requiredFields = ['uid', 'name', 'email', 'provider', 'photoURL', 'createdAt', 'updatedAt'];
+      let allowedFields = ['uid', 'name', 'email', 'provider', 'photoURL', 'phone', 'shippingAddress', 'createdAt', 'updatedAt'];
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        validStringLength('name', 1, 100) &&
+        isValidEmail(data.email) &&
+        matchesAuthEmail(data.email) &&
+        data.provider is string &&
+        data.provider in ['google', 'password'] &&
+        isValidNullableUrl(data.photoURL) &&
+        isValidOptionalNullableString(data, 'phone', 7, 28) &&
+        isValidOptionalNullableString(data, 'shippingAddress', 5, 320) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User Profiles (`users/{userId}`)
+    // Strictly verified owner-only read/write because documents contain PII (`email`)
+    // and LINOX enforces email verification for all active accounts.
+    match /users/{userId} {
+      allow read: if isVerifiedOwner(userId);
+
+      allow create: if isVerifiedOwner(userId) &&
+        uidUnchanged() &&
+        isValidUserProfile(request.resource.data, userId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isDocOwner() &&
+        uidNotModified() &&
+        isValidUserProfile(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+        request.resource.data.updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // Orders are written only by the server (Firebase Admin SDK, which bypasses rules)
+    // after Paystack confirms payment. Browsers can never read or write them directly.
+    match /orders/{orderId} {
+      allow read, write: if false;
+    }
+
+    // Default deny on all other collections and paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

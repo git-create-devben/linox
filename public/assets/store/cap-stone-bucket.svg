@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 260" fill="none" role="img">
+  <defs>
+    <linearGradient id="kn" x1="88" y1="34" x2="232" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DF7E3B"/>
+      <stop offset="52%" stop-color="#BF6123"/>
+      <stop offset="100%" stop-color="#974816"/>
+    </linearGradient>
+    <linearGradient id="cf" x1="76" y1="146" x2="244" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BF6123"/>
+      <stop offset="55%" stop-color="#974816"/>
+      <stop offset="100%" stop-color="#873F11"/>
+    </linearGradient>
+    <radialGradient id="topH" cx="46%" cy="32%" r="55%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- Peg drop shadow on wood board -->
+  <ellipse cx="164" cy="222" rx="82" ry="13" fill="rgba(20,16,12,0.32)"/>
+  <!-- Main ribbed dome -->
+  <path d="M84 152 C86 78, 114 40, 160 40 C206 40, 234 78, 236 152 Z" fill="url(#kn)"/>
+  <path d="M84 152 C86 78, 114 40, 160 40 C206 40, 234 78, 236 152 Z" fill="url(#topH)"/>
+  <!-- Dense vertical waffle rib knit channels -->
+  <g stroke="#6D330E" stroke-width="2" opacity="0.28">
+    <path d="M160 40 V152"/>
+    <path d="M140 43 C136 80, 134 114, 133 152"/>
+    <path d="M180 43 C184 80, 186 114, 187 152"/>
+    <path d="M120 52 C113 86, 110 118, 109 152"/>
+    <path d="M200 52 C207 86, 210 118, 211 152"/>
+    <path d="M102 74 C96 102, 94 128, 94 152"/>
+    <path d="M218 74 C224 102, 226 128, 226 152"/>
+  </g>
+  <!-- Deep folded cuff with cast crease shadow above & ribs below -->
+  <path d="M77 152 C77 142, 84 137, 94 137 H226 C236 137, 243 142, 243 152 L241 198 C241 208, 234 214, 224 214 H96 C86 214, 79 208, 79 198 Z" fill="url(#cf)" stroke="rgba(0,0,0,0.16)" stroke-width="1.2"/>
+  <path d="M82 140 H238" stroke="rgba(255,255,255,0.24)" stroke-width="1.2"/>
+  <g stroke="#6D330E" stroke-width="1.8" opacity="0.26">
+    <line x1="94" y1="142" x2="94" y2="210"/>
+    <line x1="110" y1="142" x2="110" y2="210"/>
+    <line x1="126" y1="142" x2="126" y2="210"/>
+    <line x1="142" y1="142" x2="142" y2="210"/>
+    <line x1="158" y1="142" x2="158" y2="210"/>
+    <line x1="174" y1="142" x2="174" y2="210"/>
+    <line x1="190" y1="142" x2="190" y2="210"/>
+    <line x1="206" y1="142" x2="206" y2="210"/>
+    <line x1="222" y1="142" x2="222" y2="210"/>
+  </g>
+  <!-- Subtle tonal woven X label on front cuff -->
+  <rect x="200" y="176" width="24" height="22" rx="4" fill="#161A1C" opacity="0.88"/>
+  <path d="M207 182 L217 192 M217 182 L207 192" stroke="#F8F9FA" stroke-width="2.1" stroke-linecap="round"/>
+</svg>

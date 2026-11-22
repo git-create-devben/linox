@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" fill="none" role="img" aria-label="LINOX White Tailored Pant">
+  <defs>
+    <linearGradient id="wp" x1="88" y1="36" x2="232" y2="286" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="60%" stop-color="#F2F4F7"/>
+      <stop offset="100%" stop-color="#DCE1E8"/>
+    </linearGradient>
+    <linearGradient id="wpl" x1="110" y1="70" x2="150" y2="280" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8F9FB"/>
+      <stop offset="100%" stop-color="#E2E6EC"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="160" cy="298" rx="74" ry="8" fill="rgba(22,26,28,0.12)"/>
+  <!-- Wide-leg tailored body -->
+  <path d="M98 42 H222 L240 286 H172 L160 132 L148 286 H80 Z" fill="url(#wp)" stroke="#D4DAE2" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Center press crease -->
+  <path d="M120 74 L112 282 M200 74 L208 282" stroke="rgba(22,26,28,0.09)" stroke-width="1.4"/>
+  <!-- Pockets -->
+  <path d="M100 62 C110 82, 114 96, 102 108 M220 62 C210 82, 206 96, 218 108" stroke="rgba(22,26,28,0.22)" stroke-width="1.4" stroke-linecap="round"/>
+  <!-- Studded white LINOX belt -->
+  <rect x="97" y="42" width="126" height="19" rx="2" fill="#FFFFFF" stroke="#CFD6DE" stroke-width="1.2"/>
+  <rect x="139" y="39" width="42" height="25" rx="3" fill="#23282D" stroke="#DCE2E8" stroke-width="1.5"/>
+  <text x="160" y="55" text-anchor="middle" font-family="Inter,Helvetica,Arial,sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.2" fill="#F8F9FA">LINØX</text>
+  <path d="M160 64 V120" stroke="rgba(22,26,28,0.16)" stroke-width="1.2"/>
+</svg>

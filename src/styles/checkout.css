@@ -1,0 +1,73 @@
+/* LINOX Paystack return page (/checkout/callback) */
+.ck-page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: linear-gradient(180deg, #dce6ea 0%, #eaedf1 38%, #f3f5f7 100%);
+  color: #161a1c;
+  font-family: var(--font-body--family, 'Plus Jakarta Sans', sans-serif);
+}
+
+.ck-card {
+  width: min(460px, 100%);
+  padding: 32px 28px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid #dce2e5;
+  box-shadow: 0 18px 48px rgba(22, 26, 28, 0.08);
+  text-align: center;
+}
+
+.ck-kicker {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6b757a;
+}
+
+.ck-title {
+  margin: 12px 0 8px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.ck-card--paid .ck-title {
+  color: #1b6b45;
+}
+
+.ck-card--failed .ck-title,
+.ck-card--error .ck-title {
+  color: #9e2a2b;
+}
+
+.ck-body {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #3d4549;
+}
+
+.ck-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.ck-btn {
+  padding: 11px 18px;
+  border-radius: 999px;
+  border: 1px solid #dce2e5;
+  background: #fff;
+  color: #161a1c;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.ck-btn--primary {
+  background: #161a1c;
+  border-color: #161a1c;
+  color: #fff;
+}

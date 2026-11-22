@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 260" fill="none" role="img">
+  <defs>
+    <linearGradient id="t1" x1="56" y1="88" x2="146" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F0EFEB"/>
+      <stop offset="100%" stop-color="#DBD9D2"/>
+    </linearGradient>
+    <linearGradient id="t2" x1="174" y1="88" x2="264" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2D3640"/>
+      <stop offset="100%" stop-color="#1B2128"/>
+    </linearGradient>
+  </defs>
+  <!-- Left hanging canvas tote -->
+  <ellipse cx="102" cy="226" rx="46" ry="9" fill="rgba(26,20,14,0.28)"/>
+  <path d="M84 94 C84 44, 120 44, 120 94" stroke="#DBD9D2" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="102" cy="40" r="6" fill="#C4B094" stroke="#6E5D46" stroke-width="1.2"/>
+  <path d="M58 92 L146 92 L152 216 C152 222, 146 226, 138 226 H66 C58 226, 52 222, 52 216 Z" fill="url(#t1)"/>
+  <path d="M58 92 H146" stroke="rgba(0,0,0,0.16)" stroke-width="2"/>
+  <path d="M82 94 V224" stroke="rgba(0,0,0,0.08)" stroke-width="1.4"/>
+
+  <!-- Right hanging canvas tote -->
+  <ellipse cx="218" cy="226" rx="46" ry="9" fill="rgba(26,20,14,0.28)"/>
+  <path d="M200 94 C200 44, 236 44, 236 94" stroke="#1B2128" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="218" cy="40" r="6" fill="#C4B094" stroke="#6E5D46" stroke-width="1.2"/>
+  <path d="M174 92 L262 92 L268 216 C268 222, 262 226, 254 226 H182 C174 226, 168 222, 168 216 Z" fill="url(#t2)"/>
+  <path d="M174 92 H262" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
+  <path d="M212 146 L224 158 M224 146 L212 158" stroke="#F8F9FA" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+</svg>

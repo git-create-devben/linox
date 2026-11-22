@@ -1,0 +1,293 @@
+'use client';
+
+import React from 'react';
+import { formatMoney } from '@/lib/money';
+import type { RunwayLook, RunwayProduct } from '@/types/catalog';
+import { RUNWAY_ID_BASE } from './runway-constants';
+
+
+interface RunwayLookPanelProps {
+  looks: RunwayLook[];
+  products: Record<string, RunwayProduct>;
+  panelTitle?: string;
+  bundleTitle?: string;
+  bundleDiscountPct?: number;
+}
+
+export function RunwayLookPanel({
+  looks,
+  products,
+  panelTitle = 'In this look',
+  bundleTitle = 'Complete the look',
+  bundleDiscountPct = 10,
+}: RunwayLookPanelProps) {
+  const safeDiscount = Math.max(0, Math.min(80, bundleDiscountPct));
+  const firstValidCount = looks[0]
+    ? looks[0].pins.filter((pin) => Boolean(products[pin.productId])).length
+    : 0;
+
+  return (
+    <div className="rw__panel">
+      <div className="rw__panel-inner">
+        <div className="rw__panel-head">
+          <h3 className="rw__panel-title">{panelTitle}</h3>
+          <span className="rw__label" data-rw-pieces>
+            {firstValidCount} {firstValidCount === 1 ? 'piece' : 'pieces'}
+          </span>
+        </div>
+
+        {looks.map((look, i) => {
+          const validPins = look.pins.filter((pin) => Boolean(products[pin.productId]));
+          const pieceText = `${validPins.length} ${validPins.length === 1 ? 'piece' : 'pieces'}`;
+          const rawTotal = validPins.reduce(
+            (sum, pin) => sum + (products[pin.productId]?.price ?? 0),
+            0
+          );
+          const discountedTotal = rawTotal * (1 - safeDiscount / 100);
+
+          return (
+            <div
+              key={look.key}
+              className={`rw__look-panel${i === 0 ? ' is-in' : ''}`}
+              data-rw-panel={i}
+              hidden={i !== 0}
+            >
+              <div className="rw__mhead">
+                <span className="rw__mhead-title">{look.name}</span>
+                <span className="rw__label">{pieceText}</span>
+              </div>
+
+              <ul className="rw__items" role="list">
+                {validPins.map((pin, pIdx) => {
+                  const n = pIdx + 1;
+                  const prod = products[pin.productId];
+                  const isExternal = prod.url.startsWith('http');
+                  const pickerId = `Picker-${RUNWAY_ID_BASE}-look_${look.key}-${n}`;
+                  const radioName = `Opt-${RUNWAY_ID_BASE}-look_${look.key}-${n}-1`;
+                  return (
+                    <li
+                      key={`${look.key}-${n}`}
+                      className="rw__item"
+                      data-rw-card={n}
+                      style={{ '--i': n } as React.CSSProperties}
+                      data-title={prod.name}
+                    >
+                      {pin.isNew && (
+                        <span className="rw__tag">
+                          <span className="rw__tag-text">New</span>
+                        </span>
+                      )}
+                      <a
+                        className="rw__media"
+                        href={prod.url}
+                        target={isExternal ? '_blank' : undefined}
+                        rel={isExternal ? 'noopener noreferrer' : undefined}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                      >
+                        <img
+                          src={prod.image}
+                          width={prod.w}
+                          height={prod.h}
+                          loading="lazy"
+                          decoding="async"
+                          alt=""
+                        />
+                        <span className="rw__num">{n}</span>
+                      </a>
+                      <div className="rw__info">
+                        <span className="rw__type">{prod.vendor}</span>
+                        <a
+                          className="rw__name"
+                          href={prod.url}
+                          target={isExternal ? '_blank' : undefined}
+                          rel={isExternal ? 'noopener noreferrer' : undefined}
+                        >
+                          {prod.name}
+                        </a>
+                        <span className="rw__price">
+                          <span>{prod.priceStr}</span>
+                        </span>
+                      </div>
+                      <button
+                        className="rw__add"
+                        type="button"
+                        data-rw-add
+                        aria-expanded="false"
+                        aria-controls={pickerId}
+                        aria-label={`Add to bag: ${prod.name}`}
+                        data-added-label={`Added to bag: ${prod.name}`}
+                      >
+                        <svg
+                          className="rw__add-plus"
+                          width={20}
+                          height={20}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={1.3}
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 4v16M4 12h16" />
+                        </svg>
+                        <svg
+                          className="rw__add-check"
+                          width={20}
+                          height={20}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={1.5}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M4.5 12.5l5 5L19.5 7" />
+                        </svg>
+                        <svg
+                          className="rw__add-spin"
+                          width={18}
+                          height={18}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={1.5}
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M12 3a9 9 0 1 1-9 9" />
+                        </svg>
+                      </button>
+
+                      <div
+                        className="rw__picker"
+                        id={pickerId}
+                        data-rw-picker
+                        data-rw-variants={JSON.stringify(prod.variants)}
+                        hidden
+                      >
+                        <div className="rw__picker-head">
+                          <div className="rw__picker-thumb">
+                            <img
+                              src={prod.image}
+                              width={160}
+                              height={prod.sh}
+                              loading="lazy"
+                              decoding="async"
+                              alt=""
+                            />
+                          </div>
+                          <div className="rw__picker-meta">
+                            <span className="rw__picker-title">{prod.name}</span>
+                            <span className="rw__picker-price">{prod.priceStr}</span>
+                          </div>
+                          <button
+                            className="rw__picker-close"
+                            type="button"
+                            data-rw-pick-close
+                            aria-label="Close size picker"
+                          >
+                            <svg
+                              width={16}
+                              height={16}
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth={1.5}
+                              strokeLinecap="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M5 5l14 14M19 5L5 19" />
+                            </svg>
+                          </button>
+                        </div>
+                        <fieldset className="rw__opt">
+                          <legend className="rw__opt-name">{prod.legend}</legend>
+                          <div className="rw__pills">
+                            {prod.sizes.map((sz, idxS) => (
+                              <label className="rw__pill" key={sz}>
+                                <input
+                                  type="radio"
+                                  name={radioName}
+                                  value={sz}
+                                  data-rw-option="0"
+                                  defaultChecked={idxS === 0}
+                                />
+                                <span className="rw__pill-label">{sz}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                        <button className="rw__confirm" type="button" data-rw-confirm>
+                          <span data-rw-confirm-label data-add="Add to bag">
+                            Add to bag
+                          </span>
+                          <span className="rw__sr"> — {prod.name}</span>
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="rw__bundle">
+                <p className="rw__msg" data-rw-msg role="status" aria-live="polite" hidden />
+                <div className="rw__bundle-row">
+                  <div className="rw__bundle-copy">
+                    <span className="rw__bundle-title">{bundleTitle}</span>
+                    <span className="rw__bundle-note">
+                      Bundle all {validPins.length}{' '}
+                      {safeDiscount > 0 ? `and save ${safeDiscount}%` : 'pieces'}
+                    </span>
+                  </div>
+                  <div className="rw__bundle-price">
+                    {safeDiscount > 0 && <s>{formatMoney(rawTotal)}</s>}
+                    <strong>{formatMoney(discountedTotal)}</strong>
+                  </div>
+                </div>
+                <button className="rw__cta" type="button" data-rw-all>
+                  <span className="rw__cta-add">Add full look to bag</span>
+                  <span className="rw__cta-m">
+                    Add full look — {formatMoney(discountedTotal)}
+                  </span>
+                  <span className="rw__cta-done">Full look in your bag</span>
+                  <svg
+                    className="rw__cta-arrow"
+                    width={22}
+                    height={12}
+                    viewBox="0 0 26 14"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M1 7h24M19 1l6 6-6 6" />
+                  </svg>
+                  <svg
+                    className="rw__cta-spin"
+                    width={16}
+                    height={16}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3a9 9 0 1 1-9 9" />
+                  </svg>
+                </button>
+              </div>
+              <span hidden data-rw-pieces-text>
+                {pieceText}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

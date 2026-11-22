@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 216" fill="none" role="img" aria-label="LINOX 3D Shopping Bag">
+  <defs>
+    <radialGradient id="bagShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0B0E11" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#0B0E11" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0B0E11" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frontFace" x1="22" y1="62" x2="132" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#272D31"/>
+      <stop offset="32%" stop-color="#1A1E21"/>
+      <stop offset="80%" stop-color="#14181A"/>
+      <stop offset="100%" stop-color="#0D1012"/>
+    </linearGradient>
+    <linearGradient id="gussetSide" x1="126" y1="60" x2="162" y2="188" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#131719"/>
+      <stop offset="55%" stop-color="#0D1012"/>
+      <stop offset="100%" stop-color="#080A0B"/>
+    </linearGradient>
+    <linearGradient id="cuffSheen" x1="18" y1="62" x2="132" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#353D42"/>
+      <stop offset="50%" stop-color="#23282C"/>
+      <stop offset="100%" stop-color="#181C1E"/>
+    </linearGradient>
+    <linearGradient id="innerDepth" x1="88" y1="48" x2="88" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#07090A"/>
+      <stop offset="100%" stop-color="#15191C"/>
+    </linearGradient>
+    <linearGradient id="ropeBack" x1="60" y1="18" x2="122" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#30363A"/>
+      <stop offset="100%" stop-color="#121517"/>
+    </linearGradient>
+    <linearGradient id="ropeFront" x1="48" y1="22" x2="108" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4A5258"/>
+      <stop offset="45%" stop-color="#23282B"/>
+      <stop offset="100%" stop-color="#111416"/>
+    </linearGradient>
+    <linearGradient id="iceAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#C4D6DB" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#F8F9FA" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Floor cast shadow -->
+  <ellipse cx="90" cy="197" rx="64" ry="12" fill="url(#bagShadow)"/>
+
+  <!-- Back arched cord handle -->
+  <path d="M72 62 C72 20, 124 20, 124 60" stroke="url(#ropeBack)" stroke-width="5.5" stroke-linecap="round"/>
+
+  <!-- Interior open rim cavity -->
+  <path d="M22 65 L40 50 L144 50 L156 64 L130 74 Z" fill="url(#innerDepth)"/>
+  <path d="M40 50 L144 50 L140 62 L44 62 Z" fill="#0B0E0F" opacity="0.85"/>
+  <path d="M40 50 L144 50" stroke="rgba(196,214,219,0.28)" stroke-width="1"/>
+
+  <!-- Right 3D gusset panel -->
+  <path d="M130 68 L156 60 L152 174 L128 190 Z" fill="url(#gussetSide)"/>
+  <!-- Gusset vertical fold crease -->
+  <path d="M144 64 L141 180" stroke="#050607" stroke-width="1.2" opacity="0.72"/>
+  <path d="M144 64 L142 180" stroke="rgba(255,255,255,0.09)" stroke-width="0.7" transform="translate(1,0)"/>
+
+  <!-- Front structured bag body -->
+  <path d="M22 65 L130 68 L128 190 L24 185 Z" fill="url(#frontFace)"/>
+  <!-- Top cuff turnover seam -->
+  <path d="M22 65 L130 68 L129 82 L22 79 Z" fill="url(#cuffSheen)" opacity="0.92"/>
+  <path d="M22 65 L130 68" stroke="rgba(248,249,250,0.45)" stroke-width="1"/>
+  <path d="M22 79 L129 82" stroke="#080A0B" stroke-width="1" opacity="0.75"/>
+  <path d="M22 65 L24 185 L128 190" stroke="rgba(196,214,219,0.2)" stroke-width="0.9" fill="none"/>
+  <path d="M130 68 L128 190" stroke="rgba(248,249,250,0.22)" stroke-width="0.9"/>
+
+  <!-- Subtle diagonal glass-paper light highlight -->
+  <path d="M23 79 L68 80 L48 186 L24 185 Z" fill="url(#iceAccent)" opacity="0.48"/>
+
+  <!-- Handle eyelets on top cuff -->
+  <circle cx="53" cy="73" r="3" fill="#0D1012" stroke="#859299" stroke-width="0.9"/>
+  <circle cx="99" cy="74" r="3" fill="#0D1012" stroke="#859299" stroke-width="0.9"/>
+
+  <!-- Front arched cord handle -->
+  <path d="M53 73 C53 26, 99 27, 99 74" stroke="#080A0B" stroke-width="6.4" stroke-linecap="round" opacity="0.35" transform="translate(0,2)"/>
+  <path d="M53 73 C53 26, 99 27, 99 74" stroke="url(#ropeFront)" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M55 69 C57 31, 95 31, 97 70" stroke="rgba(248,249,250,0.34)" stroke-width="1" stroke-linecap="round"/>
+
+  <!-- Authentic embossed crisp LINOX wordmark on bag front face -->
+  <g transform="matrix(0.185 0.005 0 0.185 33 116)" fill="#F8F9FA" fill-rule="evenodd">
+    <path d="M 12 126 L 43 35 L 70 24 L 47 97 L 95 86 L 85 109 Z"/>
+    <path d="M 94 109 L 123 25 L 151 19 L 122 102 Z"/>
+    <path d="M 132 101 L 161 17 L 183 14 L 203 57 L 218 12 L 244 9 L 214 92 L 194 95 L 175 54 L 160 97 Z"/>
+    <path d="M 248 28 C 261 12 280 6 301 6 C 328 6 339 25 330 51 C 320 75 300 88 273 89 C 247 90 232 73 239 49 C 241 41 244 34 248 28 Z M 272 35 C 266 42 260 56 263 62 C 267 71 281 69 292 61 C 301 54 309 39 307 32 C 305 22 285 22 272 35 Z"/>
+    <path d="M 337 13 L 360 8 L 374 33 L 415 2 L 440 0 L 360 87 L 320 114 L 358 53 Z M 380 67 L 395 51 L 414 88 L 391 93 Z"/>
+  </g>
+</svg>

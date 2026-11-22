@@ -10,7 +10,10 @@
   publish = ".next"
 
 [build.environment]
-  NODE_VERSION = "22"
+  # Node 24: AWS Lambda (Netlify Functions) disables require() of ES modules on Node 20/22,
+  # which breaks firebase-admin/auth (jwks-rsa requires the ESM-only jose). The function
+  # runtime follows this build version.
+  NODE_VERSION = "24"
   # Public values only: NEXT_PUBLIC_* are shipped to every browser by Next.js, ADMIN_EMAILS
   # matches firebase.json's Google sign-in supportEmail, and a service-account email is an
   # identifier. Real secrets (PAYSTACK_SECRET_KEY, FIREBASE_PRIVATE_KEY, SESSION_SECRET)

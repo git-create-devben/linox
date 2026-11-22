@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireStudioUser } from '@/lib/studio-guard';
 import {
   extractFalError,
   getActiveStudioProvider,
@@ -25,6 +26,9 @@ interface TryOnRequestBody {
 }
 
 export async function POST(req: Request) {
+  const guard = await requireStudioUser(req);
+  if (!guard.ok) return guard.response;
+
   const provider = getActiveStudioProvider();
 
   try {

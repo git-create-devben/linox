@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireStudioUser, isSharedCacheSafeImage } from '@/lib/studio-guard';
 import {
   extractFalError,
   FAL_MODELS,
@@ -26,6 +27,9 @@ interface ImageTo3DBody {
 }
 
 export async function POST(req: Request) {
+  const guard = await requireStudioUser(req);
+  if (!guard.ok) return guard.response;
+
   const startedAt = Date.now();
   const provider = getActiveStudioProvider();
 
@@ -73,6 +77,9 @@ export async function POST(req: Request) {
       }
     }
 
+    // Customer uploads may be converted for that customer, but never stored in the shared look cache.
+    const canSeedSharedCache = isSharedCacheSafeImage(body.imageUrl);
+
     const sourceBytes = await loadImageSourceBuffer(body.imageUrl);
     const hash = sha256Hex(Buffer.concat([Buffer.from(`${provider}:`), sourceBytes]));
     const cacheFile = `model3d-${hash}.glb`;
@@ -80,7 +87,7 @@ export async function POST(req: Request) {
     const cached = await readCachedArtifact(cacheFile);
     if (cached) {
       const glbUrl = `/api/studio/cache/${cacheFile}`;
-      if (lookSig && body.gender && body.modelId && body.look) {
+      if (canSeedSharedCache && lookSig && body.gender && body.modelId && body.look) {
         const prev = await getLookCacheEntry(lookSig);
         if (prev) {
           await upsertLookCacheEntry({
@@ -123,7 +130,7 @@ export async function POST(req: Request) {
 
     const glbUrl = await writeCachedArtifact(cacheFile, glbBuffer);
 
-    if (lookSig && body.gender && body.modelId && body.look) {
+    if (canSeedSharedCache && lookSig && body.gender && body.modelId && body.look) {
       const prev = await getLookCacheEntry(lookSig);
       await upsertLookCacheEntry({
         key: lookSig,

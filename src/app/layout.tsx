@@ -4,9 +4,9 @@ import { ToastProvider } from '@/context/ToastContext';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'LINOX — Try the Look · Runway & Outfit Builder',
+  title: 'LINØX — Try the Look · Runway & Outfit Builder',
   description:
-    'Six looks, styled head to toe. Explore the LINOX runway, 3D clothing rail, and outfit builder.',
+    'Six looks, styled head to toe. Explore the LINØX runway, 3D clothing rail, and outfit builder.',
   icons: {
     icon: '/assets/linox-x.svg',
   },

@@ -9,8 +9,8 @@ import { getServerSession, sessionToAuthUser } from '@/lib/session';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'LINOX — Profile & Delivery Settings',
-  description: 'Manage your default LINOX delivery address and courier phone number.',
+  title: 'LINØX — Profile & Delivery Settings',
+  description: 'Manage your default LINØX delivery address and courier phone number.',
 };
 
 export default async function ProfilePage() {

@@ -92,7 +92,7 @@ function EyeIcon({ open }: { open: boolean }) {
   );
 }
 
-/** Editorial split Sign-In / Sign-Up / Forgot-Password modal using LINOX Liquid Glass. */
+/** Editorial split Sign-In / Sign-Up / Forgot-Password modal using LINØX Liquid Glass. */
 export function AuthModal() {
   const { isOpen, view, handlers, closeAuthModal, setView, completeAuth } = useAuth();
   const toast = useToast();
@@ -203,14 +203,14 @@ export function AuthModal() {
         completeAuth(result.user, `Signed in with Google as ${result.user.name}`, result.isAdmin);
       } else {
         toast.error({
-          eyebrow: 'LINOX ACCOUNT',
+          eyebrow: 'LINØX ACCOUNT',
           title: 'Google sign-in failed',
           message: result.message ?? 'Could not sign in with Google. Please try again.',
         });
       }
     } catch {
       toast.error({
-        eyebrow: 'LINOX ACCOUNT',
+        eyebrow: 'LINØX ACCOUNT',
         title: 'Connection error',
         message: 'Could not connect to Google. Please try again.',
       });
@@ -293,7 +293,7 @@ export function AuthModal() {
         if (result.ok) {
           setResetSent(true);
           toast.success({
-            eyebrow: 'LINOX ACCOUNT',
+            eyebrow: 'LINØX ACCOUNT',
             title: 'Reset link sent',
             message:
               result.message ??
@@ -303,7 +303,7 @@ export function AuthModal() {
           setFieldErrors(result.fieldErrors ?? {});
           if (result.message || !result.fieldErrors) {
             toast.error({
-              eyebrow: 'LINOX ACCOUNT',
+              eyebrow: 'LINØX ACCOUNT',
               title: 'Reset failed',
               message: result.message ?? 'Could not send reset link. Please try again.',
             });
@@ -322,12 +322,12 @@ export function AuthModal() {
             30
           );
         } else if (result.ok && result.user) {
-          completeAuth(result.user, `Welcome to LINOX, ${result.user.name}`, result.isAdmin);
+          completeAuth(result.user, `Welcome to LINØX, ${result.user.name}`, result.isAdmin);
         } else {
           setFieldErrors(result.fieldErrors ?? {});
           if (result.message || !result.fieldErrors) {
             toast.error({
-              eyebrow: 'LINOX ACCOUNT',
+              eyebrow: 'LINØX ACCOUNT',
               title: 'Registration failed',
               message: result.message ?? 'Could not create your account. Please try again.',
             });
@@ -350,7 +350,7 @@ export function AuthModal() {
         setFieldErrors(result.fieldErrors ?? {});
         if (result.message || !result.fieldErrors) {
           toast.error({
-            eyebrow: 'LINOX ACCOUNT',
+            eyebrow: 'LINØX ACCOUNT',
             title: 'Sign-in failed',
             message: result.message ?? 'Invalid email or password. Please try again.',
           });
@@ -358,7 +358,7 @@ export function AuthModal() {
       }
     } catch {
       toast.error({
-        eyebrow: 'LINOX ACCOUNT',
+        eyebrow: 'LINØX ACCOUNT',
         title: 'Unexpected error',
         message: 'Something went wrong. Please try again.',
       });
@@ -440,10 +440,10 @@ export function AuthModal() {
           <span className="auth-sheet-handle" aria-hidden="true" />
 
           <div className="auth-topbar">
-            <span className="auth-eyebrow">LINOX ACCOUNT</span>
+            <span className="auth-eyebrow">LINØX ACCOUNT</span>
             <img
               src="/assets/linox-wordmark.svg"
-              alt="LINOX"
+              alt="LINØX"
               width={72}
               height={22}
               className="auth-mobile-logo"
@@ -743,11 +743,11 @@ export function AuthModal() {
             <div className="auth-footer">
               {view === 'signup' && (
                 <p className="auth-legal">
-                  By continuing you agree to LINOX’s Terms and Privacy Policy.
+                  By continuing you agree to LINØX’s Terms and Privacy Policy.
                 </p>
               )}
               <p className="auth-switch">
-                {view === 'signin' ? 'New to LINOX? ' : 'Already a member? '}
+                {view === 'signin' ? 'New to LINØX? ' : 'Already a member? '}
                 <button
                   type="button"
                   className="auth-switch-link"

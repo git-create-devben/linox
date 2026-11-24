@@ -31,10 +31,10 @@ function trackingLink(origin: string): string {
 function layout(title: string, bodyHtml: string): string {
   return `<!doctype html><html><body style="margin:0;background:#f4f2ee;font-family:Helvetica,Arial,sans-serif;color:#111">
 <div style="max-width:560px;margin:0 auto;padding:32px 24px;background:#fff">
-<p style="letter-spacing:4px;font-weight:700;margin:0 0 24px">LINOX</p>
+<p style="letter-spacing:4px;font-weight:700;margin:0 0 24px">LINØX</p>
 <h1 style="font-size:20px;margin:0 0 16px">${escapeHtml(title)}</h1>
 ${bodyHtml}
-<p style="font-size:12px;color:#777;margin-top:32px">You are receiving this because you placed an order with LINOX.</p>
+<p style="font-size:12px;color:#777;margin-top:32px">You are receiving this because you placed an order with LINØX.</p>
 </div></body></html>`;
 }
 
@@ -62,7 +62,7 @@ ${button(trackingLink(origin), 'Track your order')}`
     (i) => `- ${i.name}${i.size ? ` (${i.size})` : ''} x ${i.quantity}: ${formatMoney(i.price * i.quantity)}`
   );
   const text = [
-    `Thank you, ${firstName(order)}. Your LINOX order ${order.orderNumber} is confirmed.`,
+    `Thank you, ${firstName(order)}. Your LINØX order ${order.orderNumber} is confirmed.`,
     '',
     ...lines,
     `Total: ${formatMoney(order.subtotal)}`,
@@ -99,7 +99,7 @@ ${order.status === 'delivered' ? '' : `<p style="font-size:14px">Estimated deliv
 ${button(trackingLink(origin), 'View order status')}`
   );
   const text = [
-    `Hi ${firstName(order)}, your LINOX order ${order.orderNumber}: ${label}.`,
+    `Hi ${firstName(order)}, your LINØX order ${order.orderNumber}: ${label}.`,
     description,
     carrierLine,
     order.trackingUrl ? `Carrier tracking: ${order.trackingUrl}` : '',
@@ -108,5 +108,5 @@ ${button(trackingLink(origin), 'View order status')}`
   ]
     .filter(Boolean)
     .join('\n');
-  return { subject: `Your LINOX order ${order.orderNumber}: ${label}`, html, text };
+  return { subject: `Your LINØX order ${order.orderNumber}: ${label}`, html, text };
 }

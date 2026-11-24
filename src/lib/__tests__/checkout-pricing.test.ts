@@ -11,7 +11,7 @@ function runwayProduct(over: Partial<RunwayProduct> = {}): RunwayProduct {
   return {
     id: 'jordan',
     name: 'Air Jordan 12',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'Shoes',
     price: 223500,
     priceStr: '₦223,500',
@@ -112,6 +112,27 @@ describe('priceCheckout', () => {
     expect(
       priceCheckout(parse([{ type: 'shelf', id: 'cap-blue-L-BLACK', size: 'M', colorway: 'BLACK', quantity: 1 }]), cat).ok
     ).toBe(false);
+  });
+
+  it('rejects products the admin marked sold out, naming the piece', () => {
+    const cat = catalog();
+    cat.runwayProducts.jordan = runwayProduct({ soldOut: true });
+    cat.railCategories.shirts.items[0].soldOut = true;
+    cat.shelfProducts.caps[0].soldOut = true;
+
+    const runway = priceCheckout(parse([{ type: 'runway', variantId: 1001, quantity: 1 }]), cat);
+    const rail = priceCheckout(
+      parse([{ type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 }]),
+      cat
+    );
+    const shelf = priceCheckout(
+      parse([{ type: 'shelf', id: 'cap-blue-S/M-BLACK', size: 'S/M', colorway: 'BLACK', quantity: 1 }]),
+      cat
+    );
+
+    expect(runway).toEqual({ ok: false, message: expect.stringContaining('Air Jordan 12') });
+    expect(rail).toEqual({ ok: false, message: expect.stringContaining('Skull Tee') });
+    expect(shelf).toEqual({ ok: false, message: expect.stringContaining('Blue Cap') });
   });
 
   it('refuses to charge for a free item', () => {

@@ -33,7 +33,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
 
   const [name, setName] = useState('');
   const [store, setStore] = useState<MaisonStoreKey>('linox');
-  const [storeLabel, setStoreLabel] = useState('LINOX STUDIO');
+  const [storeLabel, setStoreLabel] = useState('LINØX STUDIO');
   const [gender, setGender] = useState<StudioGender>('female');
   const [cat, setCat] = useState<MaisonCategoryKey>('t');
   const [price, setPrice] = useState('145');

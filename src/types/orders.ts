@@ -23,7 +23,7 @@ export const ORDER_STAGES: readonly OrderStageMeta[] = [
     key: 'confirmed',
     label: 'Order Confirmed',
     shortLabel: 'Confirmed',
-    description: 'Payment confirmed and order logged with LINOX.',
+    description: 'Payment confirmed and order logged with LINØX.',
   },
   {
     key: 'preparing',

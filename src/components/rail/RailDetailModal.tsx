@@ -10,6 +10,8 @@ interface RailDetailModalProps {
   colorway: RailColorway['key'];
   viewFace: 'front' | 'back';
   shelfDetailItem: ShelfProduct | null;
+  /** The piece on show is sold out: say so and block add to bag. */
+  soldOut?: boolean;
   shelfIndexLabel?: string;
   onSelectSize: (sz: string) => void;
   onSelectColorway: (cw: RailColorway['key']) => void;
@@ -26,6 +28,7 @@ export function RailDetailModal({
   colorway,
   viewFace,
   shelfDetailItem,
+  soldOut = false,
   shelfIndexLabel,
   onSelectSize,
   onSelectColorway,
@@ -162,8 +165,12 @@ export function RailDetailModal({
           </div>
           <div className="oc-meta">
             <span>
-              LINOX / {colorway.toUpperCase()} ·{' '}
-              {shelfDetailItem ? shelfDetailItem.priceStr : <span id="price" data-oc-price />}
+              LINØX / {colorway.toUpperCase()} ·{' '}
+              {shelfDetailItem ? (
+                `${shelfDetailItem.priceStr}${soldOut ? ' · Sold out' : ''}`
+              ) : (
+                <span id="price" data-oc-price />
+              )}
             </span>
           </div>
 
@@ -207,9 +214,10 @@ export function RailDetailModal({
               className="oc-det-cta oc-glass-btn"
               type="button"
               data-oc-det-add
+              disabled={soldOut}
               onClick={() => onAddDetailToBag(shelfImgRef.current)}
             >
-              Add to bag · Size {selectedSize}
+              {soldOut ? 'Sold out' : `Add to bag · Size ${selectedSize}`}
             </button>
           </div>
         </div>

@@ -9,8 +9,10 @@ import type {
   RunwayProduct,
 } from '@/types/catalog';
 import {
+  DEFAULT_HOME_ANNOUNCEMENT,
   DEFAULT_HOME_HERO,
   DEFAULT_HOME_STOREFRONT,
+  type HomeAnnouncementConfig,
   type HomeHeroConfig,
   type HomePageConfig,
   type HomeShelfMap,
@@ -77,6 +79,7 @@ export function getDefaultHomePageConfig(): HomePageConfig {
   return {
     hero: { ...DEFAULT_HOME_HERO },
     storefront: { ...DEFAULT_HOME_STOREFRONT },
+    announcement: { ...DEFAULT_HOME_ANNOUNCEMENT },
     looks: cloneJson(RUNWAY_LOOKS),
     runwayProducts: cloneJson(RUNWAY_PRODUCTS),
     railCategories: cloneJson(RAIL_CATEGORIES),
@@ -86,6 +89,21 @@ export function getDefaultHomePageConfig(): HomePageConfig {
       shoes: cloneJson([...SHELF_PRODUCTS.shoes]),
     },
     updatedAt: new Date(0).toISOString(),
+  };
+}
+
+function normalizeAnnouncement(raw: unknown): HomeAnnouncementConfig {
+  // Pages saved before announcements existed get the welcome banner.
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_HOME_ANNOUNCEMENT };
+  const a = raw as Partial<HomeAnnouncementConfig>;
+  const message = cleanText(a.message, '', 160);
+  return {
+    // An empty tag is never shown, whatever the switch says.
+    enabled: a.enabled === true && message.length > 0,
+    eyebrow: cleanText(a.eyebrow, DEFAULT_HOME_ANNOUNCEMENT.eyebrow, 40),
+    message,
+    linkLabel: cleanText(a.linkLabel, '', 40),
+    linkUrl: cleanLinkUrl(a.linkUrl, ''),
   };
 }
 
@@ -131,7 +149,7 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
     out[safeId] = {
       id: safeId,
       name: cleanText(p.name, seed?.name ?? 'Untitled Piece', 120),
-      vendor: cleanText(p.vendor, seed?.vendor ?? 'LINOX', 80),
+      vendor: cleanText(p.vendor, seed?.vendor ?? 'LINØX', 80),
       type: cleanText(p.type, seed?.type ?? 'Curated Runway Piece', 120),
       price,
       priceStr: formatMoney(price),
@@ -148,6 +166,7 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
       sizes,
       variants,
       url: cleanLinkUrl(p.url, seed?.url ?? '#store-clothing'),
+      ...(p.soldOut === true ? { soldOut: true } : {}),
     };
   }
 
@@ -236,6 +255,7 @@ function normalizeRailCategories(
               spriteIndex: Math.round(
                 clampNumber(it?.spriteIndex, 0, 9, fallbackItem.spriteIndex)
               ),
+              ...(it?.soldOut === true ? { soldOut: true } : {}),
             };
           })
         : seedCat.items;
@@ -289,6 +309,7 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         imageUrl: cleanAssetUrl(item.imageUrl, seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'),
         ...(item.blendMultiply ? { blendMultiply: true } : {}),
         story: cleanText(item.story, seed?.story ?? '', 260),
+        ...(item.soldOut === true ? { soldOut: true } : {}),
       });
     }
     out[dept] = normalized.length > 0 ? normalized : fallback[dept];
@@ -333,6 +354,7 @@ export function normalizeHomePageConfig(
     ),
   };
 
+  const announcement = normalizeAnnouncement(input.announcement);
   const runwayProducts = normalizeRunwayProducts(input.runwayProducts);
   const looks = normalizeLooks(input.looks, runwayProducts);
   const railCategories = normalizeRailCategories(input.railCategories);
@@ -341,6 +363,7 @@ export function normalizeHomePageConfig(
   return {
     hero,
     storefront,
+    announcement,
     looks,
     runwayProducts,
     railCategories,

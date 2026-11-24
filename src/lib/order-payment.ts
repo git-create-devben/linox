@@ -73,7 +73,7 @@ export function applyPaystackCharge(
           id: `evt_${crypto.randomBytes(4).toString('hex')}`,
           status: 'confirmed',
           title: 'Order Confirmed',
-          note: 'Payment received via Paystack. Your LINOX pieces are queued for studio preparation.',
+          note: 'Payment received via Paystack. Your LINØX pieces are queued for studio preparation.',
           at: paidAt,
           actor: 'system',
         },

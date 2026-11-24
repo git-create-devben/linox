@@ -23,11 +23,23 @@ export interface HomeStorefrontConfig {
   studioCtaLabel: string;
 }
 
+/** The hanging announcement tag under the logo on the home page. */
+export interface HomeAnnouncementConfig {
+  enabled: boolean;
+  /** Small uppercase label above the message, e.g. "New drop". */
+  eyebrow: string;
+  message: string;
+  /** Optional call to action; shown only when both label and URL are set. */
+  linkLabel: string;
+  linkUrl: string;
+}
+
 export type HomeShelfMap = Record<'caps' | 'bags' | 'shoes', ShelfProduct[]>;
 
 export interface HomePageConfig {
   hero: HomeHeroConfig;
   storefront: HomeStorefrontConfig;
+  announcement: HomeAnnouncementConfig;
   looks: RunwayLook[];
   runwayProducts: Record<string, RunwayProduct>;
   railCategories: Record<RailCategoryKey, RailCategory>;
@@ -46,10 +58,19 @@ export const DEFAULT_HOME_HERO: HomeHeroConfig = {
   autoplaySpeedMs: 5000,
 };
 
+/** First-visit welcome: shown until the visitor closes it or an admin replaces or turns it off. */
+export const DEFAULT_HOME_ANNOUNCEMENT: HomeAnnouncementConfig = {
+  enabled: true,
+  eyebrow: 'Welcome to LINØX',
+  message: 'Every look here is shoppable. Tap a dot to grab the piece.',
+  linkLabel: '',
+  linkUrl: '',
+};
+
 export const DEFAULT_HOME_STOREFRONT: HomeStorefrontConfig = {
   subline: 'VIRTUAL STORE',
-  guideTitle: 'LINOX VIRTUAL STORE',
+  guideTitle: 'LINØX VIRTUAL STORE',
   guideBody:
     'Switch between Clothing, Caps, Bags, and Shoes below. Hover any piece to pick size and add directly to your bag, or tap to inspect in full detail.',
-  studioCtaLabel: 'Launch LINOX Outfit Studio ↗',
+  studioCtaLabel: 'Launch LINØX Outfit Studio ↗',
 };

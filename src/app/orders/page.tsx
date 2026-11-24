@@ -9,8 +9,8 @@ import { getServerSession } from '@/lib/session';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'LINOX — Track Your Order',
-  description: 'Follow your LINOX order from studio confirmation to delivery.',
+  title: 'LINØX — Track Your Order',
+  description: 'Follow your LINØX order from studio confirmation to delivery.',
 };
 
 interface OrdersPageProps {

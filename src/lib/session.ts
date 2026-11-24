@@ -130,7 +130,7 @@ function nameFromEmail(email: string): string {
     .split(/[._-]+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  if (words.length === 0) return 'LINOX Member';
+  if (words.length === 0) return 'LINØX Member';
   return words
     .slice(0, 2)
     .map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase())
@@ -147,7 +147,7 @@ function sanitizePhotoUrl(url: string | null | undefined): string | null {
 
 /** Convert a verified server session into the public AuthUser client shape (no tokens/secrets). */
 export function sessionToAuthUser(session: VerifiedSession): AuthUser {
-  const displayName = session.name.trim() || (session.email ? nameFromEmail(session.email) : 'LINOX Member');
+  const displayName = session.name.trim() || (session.email ? nameFromEmail(session.email) : 'LINØX Member');
   return {
     id: session.uid,
     name: displayName,
@@ -229,7 +229,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<IdTokenVer
           uid: decoded.uid,
           email,
           emailVerified: decoded.email_verified === true,
-          name: (typeof decoded.name === 'string' && decoded.name.trim()) || (email ? nameFromEmail(email) : 'LINOX Member'),
+          name: (typeof decoded.name === 'string' && decoded.name.trim()) || (email ? nameFromEmail(email) : 'LINØX Member'),
           photoURL: sanitizePhotoUrl(decoded.picture),
           provider,
           viaClaim: decoded.admin === true,
@@ -331,7 +331,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<IdTokenVer
       uid: payload.sub,
       email,
       emailVerified: payload.email_verified === true,
-      name: (typeof payload.name === 'string' && payload.name.trim()) || (email ? nameFromEmail(email) : 'LINOX Member'),
+      name: (typeof payload.name === 'string' && payload.name.trim()) || (email ? nameFromEmail(email) : 'LINØX Member'),
       photoURL: sanitizePhotoUrl(payload.picture),
       provider,
       viaClaim: payload.admin === true,
@@ -387,7 +387,7 @@ export async function createSessionFromIdToken(
   const displayName =
     overrides?.fullName?.trim().slice(0, 100) ||
     tok.name ||
-    (tok.email ? nameFromEmail(tok.email) : 'LINOX Member');
+    (tok.email ? nameFromEmail(tok.email) : 'LINØX Member');
   const provider: AuthProviderKind = overrides?.provider ?? tok.provider;
   const isAdmin = isAuthorizedAdminAccount({
     email: tok.email,
@@ -513,7 +513,7 @@ export async function verifySessionCookieValue(
         email,
         name:
           (typeof decoded.name === 'string' && decoded.name.trim()) ||
-          (email ? nameFromEmail(email) : 'LINOX Member'),
+          (email ? nameFromEmail(email) : 'LINØX Member'),
         provider,
         photoURL: sanitizePhotoUrl(decoded.picture),
         emailVerified: true,

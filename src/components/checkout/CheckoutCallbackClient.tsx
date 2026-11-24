@@ -82,7 +82,7 @@ export function CheckoutCallbackClient() {
 
   return (
     <section className={`ck-card ck-card--${state}`} aria-live="polite">
-      <span className="ck-kicker">LINOX Checkout</span>
+      <span className="ck-kicker">LINØX Checkout</span>
       <h1 className="ck-title">{copy[state].title}</h1>
       <p className="ck-body">{copy[state].body}</p>
       {state !== 'checking' && state !== 'paid' ? (

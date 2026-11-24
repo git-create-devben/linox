@@ -39,10 +39,14 @@ export function RunwayLookPanel({
         {looks.map((look, i) => {
           const validPins = look.pins.filter((pin) => Boolean(products[pin.productId]));
           const pieceText = `${validPins.length} ${validPins.length === 1 ? 'piece' : 'pieces'}`;
+          // Sold-out pieces can't be bought, so they don't count toward the bundle price.
           const rawTotal = validPins.reduce(
-            (sum, pin) => sum + (products[pin.productId]?.price ?? 0),
+            (sum, pin) =>
+              products[pin.productId]?.soldOut ? sum : sum + (products[pin.productId]?.price ?? 0),
             0
           );
+          const soldOutCount = validPins.filter((pin) => products[pin.productId]?.soldOut).length;
+          const buyableCount = validPins.length - soldOutCount;
           const discountedTotal = rawTotal * (1 - safeDiscount / 100);
 
           return (
@@ -61,14 +65,16 @@ export function RunwayLookPanel({
                 {validPins.map((pin, pIdx) => {
                   const n = pIdx + 1;
                   const prod = products[pin.productId];
+                  const soldOut = Boolean(prod.soldOut);
                   const isExternal = prod.url.startsWith('http');
                   const pickerId = `Picker-${RUNWAY_ID_BASE}-look_${look.key}-${n}`;
                   const radioName = `Opt-${RUNWAY_ID_BASE}-look_${look.key}-${n}-1`;
                   return (
                     <li
                       key={`${look.key}-${n}`}
-                      className="rw__item"
+                      className={`rw__item${soldOut ? ' is-soldout' : ''}`}
                       data-rw-card={n}
+                      data-rw-soldout={soldOut ? '' : undefined}
                       style={{ '--i': n } as React.CSSProperties}
                       data-title={prod.name}
                     >
@@ -107,6 +113,7 @@ export function RunwayLookPanel({
                         </a>
                         <span className="rw__price">
                           <span>{prod.priceStr}</span>
+                          {soldOut && <span className="rw__soldout">Sold out</span>}
                         </span>
                       </div>
                       <button
@@ -115,7 +122,8 @@ export function RunwayLookPanel({
                         data-rw-add
                         aria-expanded="false"
                         aria-controls={pickerId}
-                        aria-label={`Add to bag: ${prod.name}`}
+                        aria-label={soldOut ? `${prod.name} is sold out` : `Add to bag: ${prod.name}`}
+                        disabled={soldOut}
                         data-added-label={`Added to bag: ${prod.name}`}
                       >
                         <svg
@@ -164,7 +172,9 @@ export function RunwayLookPanel({
                         className="rw__picker"
                         id={pickerId}
                         data-rw-picker
-                        data-rw-variants={JSON.stringify(prod.variants)}
+                        data-rw-variants={JSON.stringify(
+                          soldOut ? prod.variants.map((v) => ({ ...v, a: false })) : prod.variants
+                        )}
                         hidden
                       >
                         <div className="rw__picker-head">
@@ -237,8 +247,13 @@ export function RunwayLookPanel({
                   <div className="rw__bundle-copy">
                     <span className="rw__bundle-title">{bundleTitle}</span>
                     <span className="rw__bundle-note">
-                      Bundle all {validPins.length}{' '}
-                      {safeDiscount > 0 ? `and save ${safeDiscount}%` : 'pieces'}
+                      {buyableCount === 0
+                        ? 'Every piece in this look is sold out'
+                        : <>
+                            Bundle {soldOutCount > 0 ? 'the' : 'all'} {buyableCount}{' '}
+                            {safeDiscount > 0 ? `and save ${safeDiscount}%` : 'pieces'}
+                            {soldOutCount > 0 && ` · ${soldOutCount} sold out`}
+                          </>}
                     </span>
                   </div>
                   <div className="rw__bundle-price">
@@ -246,7 +261,12 @@ export function RunwayLookPanel({
                     <strong>{formatMoney(discountedTotal)}</strong>
                   </div>
                 </div>
-                <button className="rw__cta" type="button" data-rw-all>
+                <button
+                  className="rw__cta"
+                  type="button"
+                  data-rw-all
+                  disabled={buyableCount === 0}
+                >
                   <span className="rw__cta-add">Add full look to bag</span>
                   <span className="rw__cta-m">
                     Add full look — {formatMoney(discountedTotal)}

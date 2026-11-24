@@ -40,7 +40,7 @@ export const RAIL_STORIES: Record<RailCategoryKey, string> = {
   trousers:
     'Wide-leg cargos, relaxed denim, and structured wool trousers engineered for crisp movement.',
   hoodies:
-    'Brushed loopback fleece and heavyweight zip silhouettes finished with tonal LINOX embroidery.',
+    'Brushed loopback fleece and heavyweight zip silhouettes finished with tonal LINØX embroidery.',
   outerwear:
     'Insulated wool varsities, leather moto shells, and cropped bombers tailored for colder nights.',
   archive:

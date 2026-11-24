@@ -13,7 +13,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'tatum-5-orbit-copy': {
     id: 'tatum-5-orbit-copy',
     name: 'Air Jordan 12 Retro',
-    vendor: 'LINOX | DROP 01',
+    vendor: 'LINØX | DROP 01',
     type: 'From the original lookbook',
     price: 223500,
     priceStr: '₦223,500',
@@ -38,7 +38,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   tshirt: {
     id: 'tshirt',
     name: 'Tshirt',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',
@@ -60,7 +60,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   sweatshirt: {
     id: 'sweatshirt',
     name: 'Sweatshirt',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',
@@ -82,7 +82,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'tatum-5-orbit': {
     id: 'tatum-5-orbit',
     name: 'Tatum 5 Orbit',
-    vendor: 'LINOX | DROP 01',
+    vendor: 'LINØX | DROP 01',
     type: 'From the original lookbook',
     price: 223500,
     priceStr: '₦223,500',
@@ -107,7 +107,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'hoodie-black': {
     id: 'hoodie-black',
     name: 'Hoodie Black',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',
@@ -129,7 +129,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'sweatshirt-plus': {
     id: 'sweatshirt-plus',
     name: 'Sweatshirt Plus',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',
@@ -151,7 +151,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   hoodie: {
     id: 'hoodie',
     name: 'Hoodie',
-    vendor: 'LINOX',
+    vendor: 'LINØX',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',
@@ -173,7 +173,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'air-jordan-12-retro-copy': {
     id: 'air-jordan-12-retro-copy',
     name: 'Luka 5',
-    vendor: 'LINOX | DROP 01',
+    vendor: 'LINØX | DROP 01',
     type: 'From the original lookbook',
     price: 223500,
     priceStr: '₦223,500',
@@ -198,7 +198,7 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   'linox-red-varsity-zip': {
     id: 'linox-red-varsity-zip',
     name: 'LINØX Red Varsity Zip',
-    vendor: 'LINOX | DROP 01',
+    vendor: 'LINØX | DROP 01',
     type: 'From the original lookbook',
     price: 298500,
     priceStr: '₦298,500',

@@ -979,7 +979,8 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
     };
 
     const checkPanelComplete = (panel: HTMLElement) => {
-      const cards = Array.from(panel.querySelectorAll('[data-rw-card]'));
+      // Sold-out pieces can never be added, so the look is complete without them.
+      const cards = Array.from(panel.querySelectorAll('[data-rw-card]:not([data-rw-soldout])'));
       if (cards.length >= 2 && cards.every((c) => c.classList.contains('is-added'))) {
         panel.classList.add('is-complete');
         const msgEl = panel.querySelector('[data-rw-msg]') as HTMLElement | null;
@@ -1047,7 +1048,7 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
         msgEl.hidden = true;
       }
 
-      const cards = Array.from(panel.querySelectorAll('[data-rw-card]')).filter(
+      const cards = Array.from(panel.querySelectorAll('[data-rw-card]:not([data-rw-soldout])')).filter(
         (c) => !c.classList.contains('is-added')
       ) as HTMLElement[];
 
@@ -1202,7 +1203,13 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
       const addBtn = t.closest('[data-rw-add]');
       if (addBtn) {
         const card = addBtn.closest('[data-rw-card]') as HTMLElement | null;
-        if (!card || card.classList.contains('is-added') || card.classList.contains('is-loading')) return;
+        if (
+          !card ||
+          card.hasAttribute('data-rw-soldout') ||
+          card.classList.contains('is-added') ||
+          card.classList.contains('is-loading')
+        )
+          return;
         const picker = allPickers.find((p) => p._card === card);
         if (picker) {
           if (picker.hidden) openPicker(card, true);

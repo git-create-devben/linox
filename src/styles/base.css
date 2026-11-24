@@ -241,7 +241,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #161A1C; outline-offs
   border: 1.5px solid #F8F9FA;
 }
 
-/* Sticky Bottom-Right Real 3D LINOX Bag Dock */
+/* Sticky Bottom-Right Real 3D LINØX Bag Dock */
 .sticky-glass-bag {
   position: fixed;
   right: 22px;
@@ -269,6 +269,44 @@ button:focus-visible, a:focus-visible { outline: 2px solid #161A1C; outline-offs
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scale(1);
+}
+
+/* Draggable: the script moves it and eases its lean every frame (no CSS transition on
+   translate/rotate, which would make it trail the finger); it lifts while held. */
+.sticky-glass-bag {
+  touch-action: none;
+  rotate: var(--drag-tilt, 0deg);
+  scale: 1;
+  transition:
+    opacity .36s cubic-bezier(.16, 1, .3, 1),
+    transform .48s cubic-bezier(.34, 1.56, .64, 1),
+    scale .3s cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.sticky-glass-bag.is-dragging {
+  cursor: grabbing;
+  scale: 1.1;
+  will-change: translate, rotate;
+}
+
+.sticky-glass-bag.is-dragging .sticky-glass-bag__bag-wrap {
+  transform: none;
+}
+
+.sticky-glass-bag.is-dragging .sticky-glass-bag__tooltip {
+  opacity: 0;
+}
+
+.sticky-glass-bag.is-dragging .sticky-glass-bag__bag-img {
+  filter: drop-shadow(0 22px 26px rgba(22, 26, 28, .34));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sticky-glass-bag,
+  .sticky-glass-bag.is-dragging {
+    rotate: none;
+    scale: none;
+  }
 }
 
 .sticky-glass-bag__bag-wrap {

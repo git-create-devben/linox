@@ -173,7 +173,7 @@ export async function syncUserProfileServer(params: {
   const ref = db.collection('users').doc(params.uid);
   const snap = await ref.get();
 
-  const name = clampString(params.name || 'LINOX Member', 100);
+  const name = clampString(params.name || 'LINØX Member', 100);
   const photoURL = sanitizePhotoUrl(params.photoURL);
 
   if (!snap.exists) {
@@ -214,7 +214,7 @@ export async function getUserProfileServer(params: {
 }): Promise<ServerUserProfileRecord> {
   const base: ServerUserProfileRecord = {
     uid: params.uid,
-    name: clampString(params.fallbackName || 'LINOX Member', 100),
+    name: clampString(params.fallbackName || 'LINØX Member', 100),
     email: clampString(params.fallbackEmail, 254),
     provider: params.fallbackProvider,
     photoURL: sanitizePhotoUrl(params.fallbackPhotoURL),
@@ -270,7 +270,7 @@ export async function updateUserDeliveryProfileServer(params: {
   shippingAddress?: string | null;
 }): Promise<ServerUserProfileRecord> {
   const nextName = clampString(
-    params.name && params.name.trim() ? params.name : params.fallbackName || 'LINOX Member',
+    params.name && params.name.trim() ? params.name : params.fallbackName || 'LINØX Member',
     100
   );
   const nextEmail = clampString(params.email, 254);

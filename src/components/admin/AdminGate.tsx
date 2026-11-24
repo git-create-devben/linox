@@ -100,7 +100,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">LINOX ADMIN</span>
+          <span className="adm-banner-kicker">LINØX ADMIN</span>
           <h1>{isEffectiveAdmin ? 'Loading Workspace…' : 'Verifying session…'}</h1>
           <p>
             {isEffectiveAdmin
@@ -119,7 +119,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
           <span className="adm-banner-kicker">PRIVATE WORKSPACE</span>
           <h1>Administrator Sign-In Required</h1>
           <p>
-            This workspace is reserved for LINOX administrators to upload garments and
+            This workspace is reserved for LINØX administrators to upload garments and
             manage the Home Page. Sign in with an authorized account to continue.
           </p>
           <div className="adm-gate-actions">
@@ -191,7 +191,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">LINOX ADMIN</span>
+          <span className="adm-banner-kicker">LINØX ADMIN</span>
           <h1>Loading Workspace…</h1>
           <p>Preparing Home Page CMS and 360° Studio catalog controls.</p>
         </div>

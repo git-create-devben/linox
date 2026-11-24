@@ -39,7 +39,7 @@ export async function POST(req: Request) {
 
   const reference = event.data?.reference ?? '';
   if (!isValidOrderId(reference)) {
-    console.warn('[LINOX Paystack] charge.success for a reference that is not a LINOX order:', reference);
+    console.warn('[LINOX Paystack] charge.success for a reference that is not a LINØX order:', reference);
     return NextResponse.json({ ok: true });
   }
 

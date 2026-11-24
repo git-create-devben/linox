@@ -655,7 +655,7 @@
 }
 
 .oc-hangtag-name {
-  font-size: 9px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: .16em;
   text-transform: uppercase;
@@ -705,7 +705,7 @@
 }
 
 .oc-num {
-  font-size: 10px;
+  font-size: 0.75rem;
   letter-spacing: .18em;
   color: var(--oc-mute);
   font-variant-numeric: tabular-nums;
@@ -714,7 +714,7 @@
 .oc-name {
   font-family: var(--font-heading--family);
   font-weight: 500;
-  font-size: 36px;
+  font-size: 2.5rem;
   line-height: 1.08;
   letter-spacing: -.015em;
   color: var(--oc-ink);
@@ -723,7 +723,7 @@
 }
 
 .oc-meta {
-  font-size: 10.5px;
+  font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: .16em;
   text-transform: uppercase;
@@ -745,14 +745,14 @@
 }
 
 .oc-det-size {
-  min-width: 34px;
-  height: 30px;
-  padding: 0 10px;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 999px;
   background: linear-gradient(145deg, rgba(255, 255, 255, .64) 0%, rgba(248, 249, 250, .34) 100%);
   backdrop-filter: blur(16px) saturate(180%);
   border: 1px solid rgba(255, 255, 255, .74);
-  font-size: 11px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--oc-ink);
   transition: background-color .18s, color .18s, border-color .18s, transform .18s;
@@ -779,10 +779,10 @@
 }
 
 .oc-face-seg button {
-  min-width: 72px;
-  height: 30px;
+  min-width: 84px;
+  height: 34px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--oc-ink);
   transition: background-color .2s, color .2s;
@@ -797,10 +797,11 @@
   margin-top: 4px;
 }
 
-.oc-det-cta {
-  min-width: 176px;
-  height: 40px;
-  padding: 0 22px;
+.oc-section .oc-det-cta {
+  min-width: 200px;
+  height: 46px;
+  padding: 0 26px;
+  font-size: 0.8125rem;
 }
 
 .oc-close {
@@ -878,7 +879,7 @@
   overflow: hidden;
 }
 
-/* Borderless Top-Center Architectural LINOX Showroom Brand Mark */
+/* Borderless Top-Center Architectural LINØX Showroom Brand Mark */
 .oc-logo-wrap {
   justify-self: center;
 }
@@ -1833,4 +1834,19 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Sold-out pieces: faded on the fixture, add-to-bag buttons switched off */
+.oc-section .oc-shelf-img.is-soldout,
+.oc-section .oc-corner-img.is-soldout {
+  opacity: .45;
+  filter: grayscale(1);
+}
+
+.oc-section .oc-glass-btn:disabled,
+.oc-section .oc-mob-drawer-add:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }

@@ -91,13 +91,13 @@ export function RailShelfGrid({
                         <button
                           type="button"
                           className="oc-shelf-trigger"
-                          aria-label={`Inspect ${item.name} (${item.priceStr})`}
+                          aria-label={`Inspect ${item.name} (${item.soldOut ? "sold out" : item.priceStr})`}
                           onClick={() => onOpenDetail(item, idx)}
                         >
                           <img
                             src={item.imageUrl}
                             alt={item.name}
-                            className={`oc-shelf-img${item.blendMultiply ? ' is-multiply' : ''}`}
+                            className={`oc-shelf-img${item.blendMultiply ? " is-multiply" : ""}${item.soldOut ? " is-soldout" : ""}`}
                             loading="eager"
                           />
                         </button>
@@ -105,7 +105,10 @@ export function RailShelfGrid({
                         <div className="oc-shelf-hover-card" onClick={(e) => e.stopPropagation()}>
                           <div className="oc-shelf-card-head">
                             <span className="oc-shelf-card-name">{item.name}</span>
-                            <span className="oc-shelf-card-price">{item.priceStr}</span>
+                            <span className="oc-shelf-card-price">
+                              {item.priceStr}
+                              {item.soldOut && ' · Sold out'}
+                            </span>
                           </div>
                           <div className="oc-cap-controls">
                             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
@@ -123,12 +126,13 @@ export function RailShelfGrid({
                             <button
                               type="button"
                               className="oc-cap-add oc-glass-btn"
+                              disabled={item.soldOut}
                               onClick={(e) => {
                                 const slot = e.currentTarget.closest('.oc-shelf-slot') as HTMLElement | null;
                                 onQuickAdd(item, activeSize, slot?.querySelector('.oc-shelf-img') ?? e.currentTarget);
                               }}
                             >
-                              + Add to bag
+                              {item.soldOut ? 'Sold out' : '+ Add to bag'}
                             </button>
                           </div>
                         </div>
@@ -174,16 +178,19 @@ export function RailShelfGrid({
         <button
           type="button"
           className="oc-corner-trigger"
-          aria-label={`Inspect ${item.name} (${item.priceStr})`}
+          aria-label={`Inspect ${item.name} (${item.soldOut ? "sold out" : item.priceStr})`}
           onClick={() => onOpenDetail(item, idx)}
         >
-          <img src={item.imageUrl} alt={item.name} className="oc-corner-img" loading="eager" />
+          <img src={item.imageUrl} alt={item.name} className={`oc-corner-img${item.soldOut ? " is-soldout" : ""}`} loading="eager" />
         </button>
 
         <div className="oc-shelf-hover-card oc-corner-hover-card" onClick={(e) => e.stopPropagation()}>
           <div className="oc-shelf-card-head">
             <span className="oc-shelf-card-name">{item.name}</span>
-            <span className="oc-shelf-card-price">{item.priceStr}</span>
+            <span className="oc-shelf-card-price">
+              {item.priceStr}
+              {item.soldOut && ' · Sold out'}
+            </span>
           </div>
           <div className="oc-cap-controls">
             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
@@ -201,12 +208,13 @@ export function RailShelfGrid({
             <button
               type="button"
               className="oc-cap-add oc-glass-btn"
+              disabled={item.soldOut}
               onClick={(e) => {
                 const slot = e.currentTarget.closest('.oc-corner-item') as HTMLElement | null;
                 onQuickAdd(item, activeSize, slot?.querySelector('.oc-corner-img') ?? e.currentTarget);
               }}
             >
-              + Add to bag
+              {item.soldOut ? 'Sold out' : '+ Add to bag'}
             </button>
           </div>
         </div>
@@ -221,7 +229,7 @@ export function RailShelfGrid({
         className={`oc-shelf-wrap oc-dim${detOpen ? ' is-det-open' : ''}`}
         onMouseLeave={() => onHoverId(null)}
       >
-        <div className="oc-wood-cubbies oc-wood-cubbies--centered" aria-label="LINOX Bags Birch Wood Cubbies">
+        <div className="oc-wood-cubbies oc-wood-cubbies--centered" aria-label="LINØX Bags Birch Wood Cubbies">
           {items.map((bag, idx) => (
             <div
               key={bag.id}
@@ -241,7 +249,7 @@ export function RailShelfGrid({
       className={`oc-shelf-wrap oc-dim${detOpen ? ' is-det-open' : ''}`}
       onMouseLeave={() => onHoverId(null)}
     >
-      <div className="oc-wood-pegboard oc-wood-pegboard--centered" aria-label="LINOX Caps Birch Wood Pegboard">
+      <div className="oc-wood-pegboard oc-wood-pegboard--centered" aria-label="LINØX Caps Birch Wood Pegboard">
         <div className="oc-pegboard-holes" aria-hidden="true" />
         <div className="oc-pegboard-grid">
           {items.map((cap, idx) => (

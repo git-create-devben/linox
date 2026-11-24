@@ -8,7 +8,7 @@ import { getStudioProducts } from '@/lib/studio-store';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'LINOX Studio — Build Your Look',
+  title: 'LINØX Studio — Build Your Look',
   description:
     'Mix tops, bottoms, shoes and bags live across dynamic catalog looks with 360° turntable and AR preview.',
 };

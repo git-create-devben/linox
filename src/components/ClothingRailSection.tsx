@@ -309,7 +309,7 @@ export function ClothingRailSection({
         const activeCenter = RAIL_CX + (hov - (RAIL_N - 1) / 2) * RAIL_SLOT;
         cap!.style.left = `${clampVal(activeCenter, 220, 1280)}px`;
         capName!.textContent = ITEMS[hov].name;
-        capPrice!.textContent = ITEMS[hov].price;
+        capPrice!.textContent = ITEMS[hov].soldOut ? `${ITEMS[hov].price} · Sold out` : ITEMS[hov].price;
         cap!.classList.add('on');
       } else {
         cap!.classList.remove('on');
@@ -436,7 +436,7 @@ export function ClothingRailSection({
     function fill(k: number) {
       numEl!.textContent = `${String(k + 1).padStart(2, '0')} / ${String(RAIL_N).padStart(2, '0')}`;
       nameEl!.textContent = ITEMS[k].name;
-      priceEl!.textContent = ITEMS[k].price;
+      priceEl!.textContent = ITEMS[k].soldOut ? `${ITEMS[k].price} · Sold out` : ITEMS[k].price;
       setActivePageIdx(k);
     }
 
@@ -536,6 +536,7 @@ export function ClothingRailSection({
     const addGarmentIdxToBag = (idx: number, sourceEl: HTMLElement | null) => {
       if (idx < 0 || idx >= ITEMS.length) return;
       const item = ITEMS[idx];
+      if (item.soldOut) return;
       const size = selectedSizeRef.current;
       const cwLabel = colorwayRef.current.toUpperCase();
       addRailItemRef.current({
@@ -850,6 +851,7 @@ export function ClothingRailSection({
 
   const addProductToBag = useCallback(
     (item: ShelfProduct, size: string, sourceEl: HTMLElement | null) => {
+      if (item.soldOut) return;
       const cwLabel = colorway.toUpperCase();
       addRailItem({
         id: `${item.id}-${size}-${cwLabel}`,
@@ -932,6 +934,13 @@ export function ClothingRailSection({
   const activeShelfDetailItem =
     isShelfMode && shelfDetailIdx !== null ? (shelfItems[shelfDetailIdx] ?? null) : null;
   const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
+  const activeRailItem = isShelfMode
+    ? undefined
+    : categories[activeSubKey as RailCategoryKey]?.items[activePageIdx];
+  const railSoldOut = Boolean(activeRailItem?.soldOut);
+  const detailSoldOut = activeShelfDetailItem
+    ? Boolean(activeShelfDetailItem.soldOut)
+    : railSoldOut;
 
   return (
     <section
@@ -1004,12 +1013,13 @@ export function ClothingRailSection({
                   type="button"
                   className="oc-cap-add oc-glass-btn"
                   data-oc-cap-add
+                  disabled={railSoldOut}
                   onClick={(e) => {
                     e.stopPropagation();
                     railApiRef.current?.addHoverToBag();
                   }}
                 >
-                  + Add to bag
+                  {railSoldOut ? 'Sold out' : '+ Add to bag'}
                 </button>
               </div>
             </div>
@@ -1135,6 +1145,7 @@ export function ClothingRailSection({
         viewFace={viewFace}
         shelfDetailItem={activeShelfDetailItem}
         shelfIndexLabel={activePageLabel}
+        soldOut={detailSoldOut}
         onSelectSize={(sz) => {
           setSelectedSize(sz);
           if (activeShelfDetailItem) {
@@ -1157,6 +1168,7 @@ export function ClothingRailSection({
 
       <RailMobileDrawer
         target={mobileDrawerTarget}
+        soldOut={mobileDrawerTarget?.kind === 'shelf' && Boolean(mobileDrawerTarget.item.soldOut)}
         sizes={activeSizes}
         selectedSize={selectedSize}
         onSelectSize={(sz) => {

@@ -1,5 +1,5 @@
 /* =========================================================
-   LINOX Studio Admin Portal (/admin)
+   LINØX Studio Admin Portal (/admin)
    ========================================================= */
 
 .adm-page {
@@ -918,7 +918,7 @@
 
 .adm-rail-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 92px;
+  grid-template-columns: auto minmax(0, 1fr) 92px auto;
   gap: 8px;
   align-items: center;
   padding: 8px 10px;

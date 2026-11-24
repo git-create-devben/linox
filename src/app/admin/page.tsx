@@ -8,8 +8,8 @@ import { getServerSession } from '@/lib/session';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'LINOX Admin — Catalog & Home Page Manager',
-  description: 'Private administrator workspace for LINOX catalog items and Home Page edits.',
+  title: 'LINØX Admin — Catalog & Home Page Manager',
+  description: 'Private administrator workspace for LINØX catalog items and Home Page edits.',
   robots: {
     index: false,
     follow: false,

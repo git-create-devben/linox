@@ -65,7 +65,7 @@ export function AdminPortal({
       const isErr = /fail|error|unable|enter a|upload a|keep at least/i.test(msg);
       toast.show({
         tone: isErr ? 'error' : 'success',
-        eyebrow: 'LINOX ADMIN',
+        eyebrow: 'LINØX ADMIN',
         title: isErr ? 'Action required' : 'Workspace updated',
         message: msg,
       });
@@ -282,7 +282,7 @@ export function AdminPortal({
             <span className="adm-banner-kicker">
               PRIVATE ADMIN WORKSPACE · {adminEmail}
             </span>
-            <h1>LINOX Catalog &amp; Home Page Admin</h1>
+            <h1>LINØX Catalog &amp; Home Page Admin</h1>
             <p>
               Upload items, customize Home Page Runway looks &amp; store shelves, and run the 360° Studio pipeline.
             </p>

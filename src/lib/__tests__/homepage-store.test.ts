@@ -19,6 +19,7 @@ import {
   resetHomePageConfig,
   saveHomePageConfig,
 } from '@/lib/homepage-store';
+import { DEFAULT_HOME_ANNOUNCEMENT } from '@/types/homepage';
 
 beforeEach(() => db.docs.clear());
 
@@ -48,6 +49,61 @@ describe('homepage store (Firestore)', () => {
     });
     const loaded = await getHomePageConfig();
     expect(loaded.runwayProducts.tee.price).toBe(0);
+  });
+
+  it('keeps the sold-out flag on runway, rail and shelf items and drops non-boolean values', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {
+        tee: { id: 'tee', name: 'Tee', price: 1000, soldOut: true },
+        cap: { id: 'cap', name: 'Cap', price: 1000, soldOut: 'yes' },
+      },
+      railCategories: { shirts: { items: [{ name: 'A', price: '₦1', spriteIndex: 0, soldOut: true }] } },
+      shelfProducts: { caps: [{ id: 'c1', name: 'C', price: 1000, soldOut: true }] },
+    });
+    const loaded = await getHomePageConfig();
+    expect(loaded.runwayProducts.tee.soldOut).toBe(true);
+    expect(loaded.runwayProducts.cap.soldOut).toBeUndefined();
+    expect(loaded.railCategories.shirts.items[0].soldOut).toBe(true);
+    expect(loaded.shelfProducts.caps[0].soldOut).toBe(true);
+  });
+
+  it('shows the welcome banner by default, including for saved pages that predate it', async () => {
+    const fresh = (await getHomePageConfig()).announcement;
+    expect(fresh.enabled).toBe(true);
+    expect(fresh.message).toBe(DEFAULT_HOME_ANNOUNCEMENT.message);
+
+    db.docs.set(HOMEPAGE_DOC_PATH, { hero: { title: 'Old save' } });
+    expect((await getHomePageConfig()).announcement).toEqual(DEFAULT_HOME_ANNOUNCEMENT);
+  });
+
+  it('respects an admin who switched the banner off', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      announcement: { ...DEFAULT_HOME_ANNOUNCEMENT, enabled: false },
+    });
+    expect((await getHomePageConfig()).announcement.enabled).toBe(false);
+  });
+
+  it('cleans what admins save', async () => {
+
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      announcement: {
+        enabled: true,
+        eyebrow: '  Drop 02  ',
+        message: 'x'.repeat(500),
+        linkLabel: 'Shop now',
+        linkUrl: 'javascript:alert(1)',
+      },
+    });
+    const loaded = (await getHomePageConfig()).announcement;
+    expect(loaded.enabled).toBe(true);
+    expect(loaded.eyebrow).toBe('Drop 02');
+    expect(loaded.message.length).toBe(160);
+    expect(loaded.linkUrl).toBe('');
+  });
+
+  it('turns the announcement off when it has no message', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, { announcement: { enabled: true, message: '   ' } });
+    expect((await getHomePageConfig()).announcement.enabled).toBe(false);
   });
 
   it('reset writes defaults with the editor recorded', async () => {

@@ -142,7 +142,7 @@ function shortenDestination(customerName: string, address: string): string {
 
 /**
  * Customer-facing order tracking experience (`/orders`).
- * - View 1 (`grid`): 3-column order cards grid inspired by Image 1 in LINOX Porcelain & Glacier Mist palette.
+ * - View 1 (`grid`): 3-column order cards grid inspired by Image 1 in LINØX Porcelain & Glacier Mist palette.
  * - View 2 (`detail`): Track Order Preview with live van route canvas + Recent Orders switcher inspired by Image 2.
  */
 export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClientProps) {
@@ -333,11 +333,11 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
         {/* Top Bar: Title + Search + Actions */}
         <header className="ord-topbar">
           <div className="ord-topbar__title">
-            <span className="ord-kicker">LINOX CLIENT CARE</span>
+            <span className="ord-kicker">LINØX CLIENT CARE</span>
             <h1>{viewMode === 'detail' && activeOrder ? 'Track Order' : 'Your Orders'}</h1>
             <p>
               {viewMode === 'detail' && activeOrder
-                ? 'Monitor the status, studio preparation, and courier progress of your LINOX pieces in real time.'
+                ? 'Monitor the status, studio preparation, and courier progress of your LINØX pieces in real time.'
                 : 'Select any order card below to open live studio tracking, courier progress, and delivery updates.'}
             </p>
           </div>
@@ -496,7 +496,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
           </section>
         ) : viewMode === 'grid' ? (
           /* ============================================================================
-             VIEW 1: ORDER CARDS GRID (Inspired by Image 1 in LINOX Brand Colors)
+             VIEW 1: ORDER CARDS GRID (Inspired by Image 1 in LINØX Brand Colors)
              ============================================================================ */
           <section aria-label="Your order cards">
             <div className="ord-cards-grid">
@@ -556,7 +556,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                           <circle cx="5.5" cy="18.5" r="2.5" />
                           <circle cx="18.5" cy="18.5" r="2.5" />
                         </svg>
-                        <span>LINOX Studio</span>
+                        <span>LINØX Studio</span>
                       </span>
 
                       <span className="ord-route-arrow" aria-hidden="true">
@@ -672,7 +672,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                   <div className="ord-spec-block">
                     <span className="ord-spec-label">COURIER / VEHICLE</span>
                     <span className="ord-spec-value">
-                      {activeOrder.carrier || 'LINOX Studio Dispatch Van'}
+                      {activeOrder.carrier || 'LINØX Studio Dispatch Van'}
                     </span>
                   </div>
 
@@ -710,7 +710,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
 
                   <div className="ord-spec-block">
                     <span className="ord-spec-label">FROM</span>
-                    <span className="ord-spec-value">LINOX Flagship Studio</span>
+                    <span className="ord-spec-value">LINØX Flagship Studio</span>
                   </div>
 
                   <div className="ord-spec-block">
@@ -780,7 +780,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                         <div className="ord-road-pole ord-road-pole--origin">
                           <span className="ord-road-pole__head" />
                           <span className="ord-road-pole__stem" />
-                          <span className="ord-road-pole__caption">LINOX Studio</span>
+                          <span className="ord-road-pole__caption">LINØX Studio</span>
                         </div>
 
                         <div className="ord-road-pole ord-road-pole--dest">
@@ -806,7 +806,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                             viewBox="0 0 240 112"
                             className="ord-van-svg"
                             role="img"
-                            aria-label="LINOX delivery van"
+                            aria-label="LINØX delivery van"
                           >
                             <defs>
                               <linearGradient id="linoxVanBody" x1="0" y1="0" x2="1" y2="1">
@@ -856,7 +856,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                               d="M152 38 H172 L189 58 H152 Z"
                               fill="url(#linoxVanGlass)"
                             />
-                            {/* LINOX Brand Monogram on Cargo Side */}
+                            {/* LINØX Brand Monogram on Cargo Side */}
                             <text
                               x="42"
                               y="62"
@@ -866,7 +866,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                               fontWeight="600"
                               letterSpacing="3"
                             >
-                              LINOX
+                              LINØX
                             </text>
                             {/* Tail lamp & Headlight */}
                             <rect x="16" y="62" width="4" height="16" rx="1.5" fill="#9E2A2B" />
@@ -1017,7 +1017,7 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
                           )}
                           <div>
                             <h3 className="ord-recent-card__name">
-                              {leadItem?.name ?? 'LINOX Order'}
+                              {leadItem?.name ?? 'LINØX Order'}
                             </h3>
                             <span className="ord-recent-card__link">SHOW DETAILS</span>
                           </div>
@@ -1049,9 +1049,9 @@ export function OrdersClient({ initialOrders, initialSelectedCode }: OrdersClien
 
               {/* Two-column Studio Updates & Pieces Breakdown */}
               <div className="ord-details-grid">
-                <section className="ord-glass" aria-label="Updates from LINOX">
+                <section className="ord-glass" aria-label="Updates from LINØX">
                   <div className="ord-section-head">
-                    <h2>Messages from LINOX</h2>
+                    <h2>Messages from LINØX</h2>
                     <span className="ord-section-sub">
                       {activeOrder.messages.length}{' '}
                       {activeOrder.messages.length === 1 ? 'note' : 'notes'}

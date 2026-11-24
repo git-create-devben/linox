@@ -22,6 +22,7 @@ export type MobileDrawerTarget = MobileRailTarget | MobileShelfTarget;
 
 export interface RailMobileDrawerProps {
   target: MobileDrawerTarget | null;
+  soldOut?: boolean;
   sizes: readonly string[];
   selectedSize: string;
   onSelectSize: (size: string) => void;
@@ -32,6 +33,7 @@ export interface RailMobileDrawerProps {
 
 export function RailMobileDrawer({
   target,
+  soldOut = false,
   sizes,
   selectedSize,
   onSelectSize,
@@ -134,8 +136,8 @@ export function RailMobileDrawer({
           </div>
         </div>
 
-        <button type="button" className="oc-mob-drawer-add" onClick={onAdd}>
-          Add to bag
+        <button type="button" className="oc-mob-drawer-add" onClick={onAdd} disabled={soldOut}>
+          {soldOut ? 'Sold out' : 'Add to bag'}
         </button>
       </div>
     </div>

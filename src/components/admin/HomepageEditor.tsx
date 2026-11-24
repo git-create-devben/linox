@@ -83,7 +83,7 @@ export function HomepageEditor({
 
   // Add Runway product form state
   const [newProdName, setNewProdName] = useState('');
-  const [newProdVendor, setNewProdVendor] = useState('LINOX | DROP 02');
+  const [newProdVendor, setNewProdVendor] = useState('LINØX | DROP 02');
   const [newProdPrice, setNewProdPrice] = useState('165');
   const [newProdPreset, setNewProdPreset] = useState<'apparel' | 'shoes'>('apparel');
   const [newProdImageUrl, setNewProdImageUrl] = useState('');
@@ -270,7 +270,7 @@ export function HomepageEditor({
     const created: RunwayProduct = {
       id,
       name: cleanName,
-      vendor: newProdVendor.trim() || 'LINOX',
+      vendor: newProdVendor.trim() || 'LINØX',
       type: 'Admin curated piece',
       price,
       priceStr: formatMoney(price),
@@ -323,7 +323,7 @@ export function HomepageEditor({
       price,
       priceStr: formatMoney(Math.round(price)),
       imageUrl: newShelfImageUrl,
-      story: newShelfStory.trim() || 'Uploaded via LINOX Admin.',
+      story: newShelfStory.trim() || 'Uploaded via LINØX Admin.',
     };
 
     updateDraft((prev) => ({
@@ -522,6 +522,102 @@ export function HomepageEditor({
                 />
                 <span>Enable automatic look rotation on page load</span>
               </label>
+            </div>
+          </section>
+
+          <section className="adm-panel">
+            <div className="adm-panel-head">
+              <div>
+                <h2>Announcement Tag</h2>
+                <span className="adm-panel-sub">
+                  Hangs under the logo on the home page. Visitors can close it; changing the
+                  text shows it to them again.
+                </span>
+              </div>
+            </div>
+
+            <div className="adm-form">
+              <label className="adm-check">
+                <input
+                  type="checkbox"
+                  checked={draft.announcement.enabled}
+                  onChange={(e) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      announcement: { ...p.announcement, enabled: e.target.checked },
+                    }))
+                  }
+                />
+                <span>Show the announcement (needs a message)</span>
+              </label>
+              <label className="adm-field">
+                <span className="adm-field-label">Small Label</span>
+                <input
+                  className="adm-input"
+                  type="text"
+                  maxLength={40}
+                  placeholder="New drop"
+                  value={draft.announcement.eyebrow}
+                  onChange={(e) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      announcement: { ...p.announcement, eyebrow: e.target.value },
+                    }))
+                  }
+                />
+              </label>
+
+              <label className="adm-field">
+                <span className="adm-field-label">Message</span>
+                <textarea
+                  className="adm-textarea"
+                  rows={2}
+                  maxLength={160}
+                  placeholder="Drop 02 lands this Friday"
+                  value={draft.announcement.message}
+                  onChange={(e) =>
+                    updateDraft((p) => ({
+                      ...p,
+                      announcement: { ...p.announcement, message: e.target.value },
+                    }))
+                  }
+                />
+              </label>
+
+              <div className="adm-field-row">
+                <label className="adm-field">
+                  <span className="adm-field-label">Button Label (optional)</span>
+                  <input
+                    className="adm-input"
+                    type="text"
+                    maxLength={40}
+                    placeholder="Shop now"
+                    value={draft.announcement.linkLabel}
+                    onChange={(e) =>
+                      updateDraft((p) => ({
+                        ...p,
+                        announcement: { ...p.announcement, linkLabel: e.target.value },
+                      }))
+                    }
+                  />
+                </label>
+                <label className="adm-field">
+                  <span className="adm-field-label">Button Link (optional)</span>
+                  <input
+                    className="adm-input"
+                    type="text"
+                    maxLength={300}
+                    placeholder="/builder or https://…"
+                    value={draft.announcement.linkUrl}
+                    onChange={(e) =>
+                      updateDraft((p) => ({
+                        ...p,
+                        announcement: { ...p.announcement, linkUrl: e.target.value },
+                      }))
+                    }
+                  />
+                </label>
+              </div>
             </div>
           </section>
 
@@ -949,7 +1045,7 @@ export function HomepageEditor({
                   type="text"
                   value={newProdName}
                   onChange={(e) => setNewProdName(e.target.value)}
-                  placeholder="e.g. LINOX Atelier Bomber"
+                  placeholder="e.g. LINØX Atelier Bomber"
                   required
                 />
               </label>
@@ -1110,6 +1206,22 @@ export function HomepageEditor({
                           />
                         </label>
                       </div>
+                      <label className="adm-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(prod.soldOut)}
+                          onChange={(e) =>
+                            updateDraft((p) => ({
+                              ...p,
+                              runwayProducts: {
+                                ...p.runwayProducts,
+                                [prod.id]: { ...prod, soldOut: e.target.checked },
+                              },
+                            }))
+                          }
+                        />
+                        <span>Sold out (shoppers can’t add it to their bag)</span>
+                      </label>
                     </div>
                     <button
                       type="button"
@@ -1301,6 +1413,24 @@ export function HomepageEditor({
                         }))
                       }
                     />
+                    <label className="adm-check">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(item.soldOut)}
+                        onChange={(e) =>
+                          updateDraft((p) => ({
+                            ...p,
+                            shelfProducts: {
+                              ...p.shelfProducts,
+                              [shelfDept]: p.shelfProducts[shelfDept].map((it, i) =>
+                                i === idx ? { ...it, soldOut: e.target.checked } : it
+                              ),
+                            },
+                          }))
+                        }
+                      />
+                      <span>Sold out</span>
+                    </label>
                   </div>
                   <button
                     type="button"
@@ -1388,6 +1518,28 @@ export function HomepageEditor({
                       }))
                     }
                   />
+                  <label className="adm-check">
+                    <input
+                      type="checkbox"
+                      aria-label={`${railCat} item ${idx + 1} sold out`}
+                      checked={Boolean(item.soldOut)}
+                      onChange={(e) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          railCategories: {
+                            ...p.railCategories,
+                            [railCat]: {
+                              ...p.railCategories[railCat],
+                              items: p.railCategories[railCat].items.map((it, i) =>
+                                i === idx ? { ...it, soldOut: e.target.checked } : it
+                              ),
+                            },
+                          },
+                        }))
+                      }
+                    />
+                    <span>Sold out</span>
+                  </label>
                 </div>
               ))}
             </div>

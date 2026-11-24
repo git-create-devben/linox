@@ -49,16 +49,16 @@ export function RailHeader({
         })}
       </div>
 
-      {/* Borderless Top-Center Architectural LINOX Showroom Header Mark */}
+      {/* Borderless Top-Center Architectural LINØX Showroom Header Mark */}
       <div className="oc-logo-wrap">
         <div
           className="oc-logo-brand"
           data-oc-logo
-          aria-label={`LINOX Virtual Store — ${departmentLabel}`}
+          aria-label={`LINØX Virtual Store — ${departmentLabel}`}
         >
           <img
             src="/assets/linox-wordmark.svg"
-            alt="LINOX"
+            alt="LINØX"
             width={88}
             height={24}
             className="oc-logo-mark"

@@ -23,7 +23,7 @@ function ordersCol() {
   return getFirebaseAdminDb().collection(ORDERS_COLLECTION);
 }
 
-/** True when `id` has the shape of a LINOX order id (safe to use as a Firestore doc id). */
+/** True when `id` has the shape of a LINØX order id (safe to use as a Firestore doc id). */
 export function isValidOrderId(id: unknown): id is string {
   return typeof id === 'string' && ORDER_ID_RE.test(id);
 }
@@ -137,7 +137,7 @@ export interface CreateOrderInput {
   expectedAmountKobo?: number;
 }
 
-/** Create and persist a new LINOX order. Paystack orders start pending until payment is confirmed. */
+/** Create and persist a new LINØX order. Paystack orders start pending until payment is confirmed. */
 export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> {
   const now = new Date().toISOString();
 
@@ -181,7 +181,7 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
     id,
     orderNumber: await generateUniqueOrderNumber(),
     userId: input.userId,
-    customerName: cleanText(input.customerName, 'LINOX Client', 100),
+    customerName: cleanText(input.customerName, 'LINØX Client', 100),
     customerEmail: cleanText(input.customerEmail, '', 254).toLowerCase(),
     customerPhone: cleanOptionalText(input.customerPhone, 32),
     shippingAddress: cleanText(input.shippingAddress, 'To be confirmed', 320),
@@ -203,7 +203,7 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
             title: 'Order Confirmed',
             note:
               cleanOptionalText(input.initialNote, 240) ??
-              'Payment received. Your LINOX pieces are queued for studio preparation.',
+              'Payment received. Your LINØX pieces are queued for studio preparation.',
             at: now,
             actor: 'system',
           },
@@ -426,7 +426,7 @@ export async function addAdminMessageToOrder(
       params.kind && VALID_MESSAGE_KINDS.has(params.kind) ? params.kind : 'update';
     const title = cleanText(
       params.title,
-      kind === 'delay' ? 'Delivery Update' : 'Message from LINOX',
+      kind === 'delay' ? 'Delivery Update' : 'Message from LINØX',
       100
     );
     const body = cleanText(params.body, '', 1000);

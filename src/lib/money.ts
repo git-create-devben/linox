@@ -1,4 +1,4 @@
-/** LINOX sells and charges in Nigerian naira (Paystack, NGN). Prices are stored as whole naira. */
+/** LINØX sells and charges in Nigerian naira (Paystack, NGN). Prices are stored as whole naira. */
 export const STORE_CURRENCY = 'NGN' as const;
 export type StoreCurrency = typeof STORE_CURRENCY;
 

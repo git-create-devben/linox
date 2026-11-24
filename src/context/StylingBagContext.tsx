@@ -16,6 +16,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import type { RunwayProduct, RunwayVariant } from '@/types/catalog';
 import { isPaystackCheckoutUrl } from '@/lib/paystack-url';
+import { useDraggableOffset } from '@/lib/use-draggable-offset';
 import {
   getProductThumbStyle,
   MAISON_PRODUCTS,
@@ -215,6 +216,8 @@ export function StylingBagProvider({ products, initialStudioProducts, children }
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const stickyBagRef = useRef<HTMLButtonElement | null>(null);
+  // Shoppers can drag the floating bag anywhere; the spot is remembered.
+  useDraggableOffset(stickyBagRef, 'linox:bag-position');
   const pulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {

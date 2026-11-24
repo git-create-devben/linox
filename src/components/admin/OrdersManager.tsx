@@ -205,7 +205,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
       setMsgTitle('Your Order Is On Its Way');
       setMsgNewEta('');
       setMsgBody(
-        `Hi ${activeOrder.customerName.split(' ')[0]}, your LINOX pieces have left our studio and are now with our courier.${
+        `Hi ${activeOrder.customerName.split(' ')[0]}, your LINØX pieces have left our studio and are now with our courier.${
           activeOrder.trackingNumber ? ` Tracking code: ${activeOrder.trackingNumber}.` : ''
         }`
       );
@@ -417,7 +417,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
                 <input
                   className="adm-input"
                   type="text"
-                  placeholder="LINOX Red Varsity Zip"
+                  placeholder="LINØX Red Varsity Zip"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
                 />

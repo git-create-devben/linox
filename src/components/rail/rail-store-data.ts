@@ -29,6 +29,7 @@ export interface ShelfProduct {
   imageUrl: string;
   blendMultiply?: boolean;
   story: string;
+  soldOut?: boolean;
 }
 
 export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
@@ -51,7 +52,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
               ? 'Dense 520gsm loop-back cotton fleece with tonal crest embroidery.'
               : k === 'outerwear'
                 ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
-                : 'Vaulted LINOX studio editions held back from the mainline drop.',
+                : 'Vaulted LINØX studio editions held back from the mainline drop.',
     })),
   },
   {
@@ -287,7 +288,7 @@ export const SHELF_PRODUCTS: Record<'caps' | 'bags' | 'shoes', readonly ShelfPro
       priceStr: '₦87,000',
       price: parseRailPrice('₦87,000'),
       imageUrl: '/assets/store/cap-rust-5panel.svg',
-      story: 'Soft ecru waffle knit beanie finished with LINOX cuff label.',
+      story: 'Soft ecru waffle knit beanie finished with LINØX cuff label.',
     },
     {
       id: 'cap-ecru-beanie',

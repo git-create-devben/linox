@@ -1,6 +1,6 @@
 export interface EmailConfig {
   apiKey: string;
-  /** Verified sender, e.g. `LINOX <orders@linox.ng>`. */
+  /** Verified sender, e.g. `LINØX <orders@linox.ng>`. */
   from: string;
   /** Optional address customers' replies go to. */
   replyTo?: string;

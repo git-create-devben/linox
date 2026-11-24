@@ -1,3 +1,4 @@
+import { AnnouncementTag } from '@/components/announcement/AnnouncementTag';
 import { ClothingRailSection } from '@/components/ClothingRailSection';
 import { RunwaySection } from '@/components/RunwaySection';
 import { SiteHeader } from '@/components/SiteHeader';
@@ -16,6 +17,7 @@ export default async function HomePage() {
   return (
     <StylingBagProvider products={homeConfig.runwayProducts}>
       <SiteHeader />
+      <AnnouncementTag announcement={homeConfig.announcement} />
       <main>
         <RunwaySection
           looks={homeConfig.looks}

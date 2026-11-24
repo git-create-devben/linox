@@ -5,7 +5,7 @@ import { CheckoutCallbackClient } from '@/components/checkout/CheckoutCallbackCl
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'LINOX — Confirming Payment',
+  title: 'LINØX — Confirming Payment',
   robots: { index: false },
 };
 

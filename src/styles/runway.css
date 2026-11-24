@@ -954,6 +954,36 @@ runway-section.rw {
   gap: 8px;
 }
 
+/* Sold-out piece: badge beside the price, faded photo, no add button */
+.rw__soldout {
+  align-self: center;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--rw-text);
+  color: var(--rw-stage, #fff);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  line-height: 1.5;
+}
+
+.rw__item.is-soldout .rw__price > span:first-child {
+  text-decoration: line-through;
+  color: var(--rw-muted);
+}
+
+.rw__item.is-soldout .rw__media img {
+  opacity: .45;
+  filter: grayscale(1);
+}
+
+.rw__item.is-soldout .rw__add {
+  opacity: .3;
+  cursor: not-allowed;
+}
+
 .rw__add {
   position: relative;
   width: 44px;
@@ -1438,7 +1468,7 @@ runway-section.rw {
 
 .rw__lb-stage {
   position: absolute;
-  inset: 88px 48px 48px;
+  inset: 140px 48px 48px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -1471,7 +1501,7 @@ runway-section.rw {
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding: 32px 32px 0 56px;
+  padding: 84px 32px 0 56px;
   z-index: 2;
   opacity: 0;
   transform: translateY(-10px);
@@ -1560,6 +1590,26 @@ runway-section.rw {
 .rw--zoom .rw__lb-hint {
   opacity: 1;
   transition: opacity 1s var(--rw-ease) 1.1s;
+}
+
+/* Desktop: keep the "In this look" panel visible beside the popup so pin taps
+   highlight the piece there, and fit the popup's model + controls to its left. */
+@media (min-width: 750px) {
+  .rw--zoom .rw__panel {
+    z-index: 41;
+  }
+
+  .rw__lb-stage {
+    right: calc(var(--rw-panel-w, 380px) + 40px);
+  }
+
+  .rw__lb-top {
+    padding-right: calc(var(--rw-panel-w, 380px) + 40px);
+  }
+
+  .rw__lb-hint {
+    right: calc(var(--rw-panel-w, 380px) + 20px);
+  }
 }
 
 /* Bag dialog & status toast */
@@ -2219,11 +2269,11 @@ runway-section.rw {
   }
 
   .rw__lb-stage {
-    inset: 72px 16px 40px;
+    inset: 128px 16px 40px;
   }
 
   .rw__lb-top {
-    padding: 16px 12px 0 20px;
+    padding: 64px 12px 0 20px;
   }
 
   .rw__lb-close {

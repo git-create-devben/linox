@@ -103,7 +103,7 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
       <div className="ord-shell" style={{ maxWidth: 760 }}>
         <header className="ord-hero">
           <div>
-            <span className="ord-kicker">LINOX MEMBER PROFILE</span>
+            <span className="ord-kicker">LINØX MEMBER PROFILE</span>
             <h1>Profile &amp; delivery</h1>
             <p>
               Save your delivery address and call number once so checkout asks to confirm your saved
@@ -124,7 +124,7 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
           <section className="ord-glass ord-empty">
             <h2>Sign in to manage your delivery details</h2>
             <p>
-              Sign in with your LINOX account to save your default delivery address and courier
+              Sign in with your LINØX account to save your default delivery address and courier
               call number across all your orders.
             </p>
             <div className="ord-hero-actions" style={{ marginTop: 8 }}>
@@ -145,7 +145,7 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
             <div className="ord-summary-head">
               <div>
                 <span className="ord-kicker">DEFAULT DELIVERY DETAILS</span>
-                <h2 className="ord-code">{user?.name ?? initialProfile?.name ?? 'LINOX Member'}</h2>
+                <h2 className="ord-code">{user?.name ?? initialProfile?.name ?? 'LINØX Member'}</h2>
                 <p className="ord-placed-at">
                   {user?.email ?? initialProfile?.email ?? ''} · Used automatically at checkout
                 </p>

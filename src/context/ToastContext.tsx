@@ -50,7 +50,7 @@ const DEFAULT_DURATION: Record<LinoxToastTone, number> = {
 };
 
 const DEFAULT_EYEBROW: Record<LinoxToastTone, string> = {
-  info: 'LINOX ATELIER',
+  info: 'LINØX ATELIER',
   success: 'CONFIRMED',
   error: 'ATTENTION',
 };
@@ -107,7 +107,7 @@ function ToastGlyph({ tone }: { tone: LinoxToastTone }) {
   );
 }
 
-/** Access the global LINOX high-fashion editorial toast API. */
+/** Access the global LINØX high-fashion editorial toast API. */
 export function useToast(): ToastApi {
   const ctx = useContext(ToastContext);
   if (!ctx) {
@@ -313,7 +313,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         ref={viewportRef}
         popover="manual"
         className={`lx-toast-viewport${toasts.length > 0 ? ' is-fallback-open' : ''}`}
-        aria-label="LINOX notifications"
+        aria-label="LINØX notifications"
       >
         {toasts.map((item) => (
           <div

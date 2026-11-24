@@ -1,0 +1,212 @@
+/* =========================================================================
+   Home page announcement: a wide black card hung on two strings that run up
+   and out from its top corners, just under the logo. It drops in, then sways
+   gently around the point where the strings meet the top of the page.
+   ========================================================================= */
+
+.ann-tag {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  z-index: 55;
+  width: min(380px, calc(100vw - 120px));
+  --ann-string: 150px;
+  --ann-angle: 58deg;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.ann-tag-swing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: 50% -90px;
+  animation:
+    ann-drop 1.1s cubic-bezier(.22, 1.2, .36, 1) both,
+    ann-sway 5s ease-in-out 1.1s infinite;
+}
+
+.ann-tag:hover .ann-tag-swing,
+.ann-tag:focus-within .ann-tag-swing {
+  animation-play-state: running, paused;
+}
+
+/* The pull lives on its own layer so the idle sway never restarts. */
+.ann-tag-tug {
+  width: 100%;
+  transform-origin: 50% -90px;
+}
+
+.ann-tag-swing:has(.is-tugging) {
+  animation-play-state: running, paused;
+}
+
+.ann-tag-card {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ann-tag-tug.is-tugging {
+  will-change: transform;
+}
+
+.ann-tag-tug.is-tugging .ann-tag-card {
+  cursor: grabbing;
+}
+
+.ann-tag.is-leaving .ann-tag-swing {
+  animation: ann-lift .42s cubic-bezier(.55, 0, .7, .2) forwards;
+}
+
+.ann-tag-string {
+  position: absolute;
+  bottom: 100%;
+  width: 1px;
+  height: var(--ann-string);
+  background: rgba(22, 26, 28, .48);
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.ann-tag-string--left {
+  left: 10px;
+  transform: rotate(calc(var(--ann-angle) * -1));
+}
+
+.ann-tag-string--right {
+  right: 10px;
+  transform: rotate(var(--ann-angle));
+}
+
+.ann-tag-card {
+  position: relative;
+  width: 100%;
+  padding: 18px 44px 18px;
+  border-radius: 12px;
+  background: #161A1C;
+  color: #F7F2EB;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .08),
+    0 22px 40px -18px rgba(22, 26, 28, .55);
+  pointer-events: auto;
+}
+
+.ann-tag-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(247, 242, 235, .1);
+  color: rgba(247, 242, 235, .8);
+  cursor: pointer;
+  transition: background-color .2s, color .2s;
+}
+
+.ann-tag-close:hover {
+  background: rgba(247, 242, 235, .22);
+  color: #F7F2EB;
+}
+
+.ann-tag-close:focus-visible,
+.ann-tag-link:focus-visible {
+  outline: 2px solid #3D6EEB;
+  outline-offset: 2px;
+}
+
+.ann-tag-mark {
+  filter: invert(1) brightness(1.9);
+}
+
+.ann-tag-eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: rgba(247, 242, 235, .62);
+}
+
+.ann-tag-message {
+  margin: 0;
+  font-family: var(--font-heading--family);
+  font-size: 1.125rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ann-tag-link {
+  margin-top: 8px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: #F7F2EB;
+  color: #161A1C;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: transform .2s;
+}
+
+.ann-tag-link:hover {
+  transform: translateY(-1px);
+}
+
+@keyframes ann-drop {
+  0% { opacity: 0; transform: translateY(-36px) rotate(-6deg); }
+  55% { opacity: 1; transform: translateY(4px) rotate(3deg); }
+  80% { transform: translateY(0) rotate(-1.5deg); }
+  100% { transform: translateY(0) rotate(0deg); }
+}
+
+/* A small, slow sway: never more than 2 degrees either way. */
+@keyframes ann-sway {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(2deg); }
+  75% { transform: rotate(-2deg); }
+}
+
+@keyframes ann-lift {
+  to { opacity: 0; transform: translateY(-40px) rotate(4deg); }
+}
+
+@media (max-width: 749px) {
+  .ann-tag {
+    top: 76px;
+    width: min(300px, calc(100vw - 72px));
+    /* Steeper, shorter strings so they stay on screen. */
+    --ann-string: 90px;
+    --ann-angle: 28deg;
+  }
+
+  .ann-tag-swing,
+  .ann-tag-tug {
+    transform-origin: 50% -70px;
+  }
+
+  .ann-tag-card {
+    padding: 16px 38px;
+  }
+
+  .ann-tag-message {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ann-tag-swing,
+  .ann-tag.is-leaving .ann-tag-swing {
+    animation: none;
+  }
+}

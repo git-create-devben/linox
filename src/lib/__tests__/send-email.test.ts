@@ -26,7 +26,7 @@ afterEach(() => {
 
 function configure() {
   vi.stubEnv('RESEND_API_KEY', 're_test');
-  vi.stubEnv('EMAIL_FROM', 'LINOX <orders@linox.test>');
+  vi.stubEnv('EMAIL_FROM', 'LINØX <orders@linox.test>');
 }
 
 describe('sendEmail', () => {
@@ -41,7 +41,7 @@ describe('sendEmail', () => {
     resend.send.mockResolvedValue({ data: { id: 'em_1' }, error: null });
     expect(await sendEmail(MESSAGE)).toEqual({ sent: true, id: 'em_1' });
     expect(resend.send).toHaveBeenCalledWith(
-      expect.objectContaining({ from: 'LINOX <orders@linox.test>', to: 'ada@example.test' }),
+      expect.objectContaining({ from: 'LINØX <orders@linox.test>', to: 'ada@example.test' }),
       { idempotencyKey: 'order-confirmed/ord-1' }
     );
   });

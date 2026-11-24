@@ -62,7 +62,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** Access the LINOX authentication state, modal controls, and HttpOnly session handlers. */
+/** Access the LINØX authentication state, modal controls, and HttpOnly session handlers. */
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
@@ -583,7 +583,7 @@ export function AuthProvider({ children, handlers: customHandlers }: AuthProvide
       );
       setIsOpen(false);
       toast.success({
-        eyebrow: 'LINOX ACCOUNT',
+        eyebrow: 'LINØX ACCOUNT',
         title: 'Welcome back',
         message: toastMessage,
       });
@@ -658,9 +658,9 @@ export function AuthProvider({ children, handlers: customHandlers }: AuthProvide
       setAdminChecked(true);
       setAdminDenialReason(null);
       toast.info({
-        eyebrow: 'LINOX ACCOUNT',
+        eyebrow: 'LINØX ACCOUNT',
         title: 'Signed out',
-        message: 'Your LINOX session has been securely closed.',
+        message: 'Your LINØX session has been securely closed.',
       });
     }
   }, [mergedHandlers, toast]);

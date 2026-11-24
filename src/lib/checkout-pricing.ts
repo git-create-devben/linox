@@ -147,6 +147,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
       case 'runway': {
         const found = variantIndex.get(line.variantId);
         if (!found) return unavailable();
+        if (found.product.soldOut) return unavailable(found.product.name);
         if (!found.available) return unavailable(`${found.product.name} (${found.label})`);
         item = {
           id: `rw-${line.variantId}`,
@@ -180,6 +181,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           : undefined;
         const railItem = category?.items.find((it) => it.spriteIndex === line.spriteIndex);
         if (!category || !railItem) return unavailable();
+        if (railItem.soldOut) return unavailable(railItem.name);
         item = {
           id: `rail-${catKey}-${line.spriteIndex}-${line.size}-${line.colorway}`,
           name: railItem.name,
@@ -201,6 +203,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           ...catalog.shelfProducts.shoes,
         ].find((p) => p.id === productId);
         if (!product) return unavailable();
+        if (product.soldOut) return unavailable(product.name);
         item = {
           id: `shelf-${line.id}`,
           name: product.name,

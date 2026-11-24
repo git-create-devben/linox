@@ -55,10 +55,10 @@ beforeEach(() => {
 describe('readEmailConfig', () => {
   it('needs both an API key and a sender', () => {
     expect(readEmailConfig({ RESEND_API_KEY: 're_x' })).toBeNull();
-    expect(readEmailConfig({ EMAIL_FROM: 'LINOX <orders@linox.ng>' })).toBeNull();
+    expect(readEmailConfig({ EMAIL_FROM: 'LINØX <orders@linox.ng>' })).toBeNull();
     expect(
-      readEmailConfig({ RESEND_API_KEY: ' re_x ', EMAIL_FROM: 'LINOX <orders@linox.ng>', EMAIL_REPLY_TO: '' })
-    ).toEqual({ apiKey: 're_x', from: 'LINOX <orders@linox.ng>' });
+      readEmailConfig({ RESEND_API_KEY: ' re_x ', EMAIL_FROM: 'LINØX <orders@linox.ng>', EMAIL_REPLY_TO: '' })
+    ).toEqual({ apiKey: 're_x', from: 'LINØX <orders@linox.ng>' });
   });
 });
 
@@ -85,7 +85,7 @@ describe('order email templates', () => {
       order({ status: 'shipped', carrier: 'GIG', trackingNumber: 'GIG123', trackingUrl: 'https://gig.test/t' }),
       ORIGIN
     );
-    expect(shipped.subject).toBe('Your LINOX order LNX-2611-123456: Shipped');
+    expect(shipped.subject).toBe('Your LINØX order LNX-2611-123456: Shipped');
     expect(shipped.text).toContain('GIG tracking number: GIG123');
     expect(shipped.text).toContain('Estimated delivery: 2026-11-29');
 

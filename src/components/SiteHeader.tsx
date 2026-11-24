@@ -138,14 +138,14 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
           <Link
             href="/"
             className="brand brand--studio"
-            aria-label={isAdminRoute ? 'LINOX Admin — back to home' : 'LINOX Studio — back to home'}
+            aria-label={isAdminRoute ? 'LINØX Admin — back to home' : 'LINØX Studio — back to home'}
           >
-            <img src="/assets/linox-wordmark.svg" width={80} height={22} alt="LINOX" />
+            <img src="/assets/linox-wordmark.svg" width={80} height={22} alt="LINØX" />
             <span className="brand-studio-sub">{isAdminRoute ? 'ADMIN' : 'STUDIO'}</span>
           </Link>
         ) : (
-          <Link href="/" className="brand" aria-label="LINOX home">
-            <img src="/assets/linox-wordmark.svg" width={92} height={30} alt="LINOX" />
+          <Link href="/" className="brand" aria-label="LINØX home">
+            <img src="/assets/linox-wordmark.svg" width={92} height={30} alt="LINØX" />
           </Link>
         )}
       </div>

@@ -49,7 +49,7 @@ function deriveDisplayName(user: User, explicitName?: string): string {
     .split(/[._-]+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  if (words.length === 0) return 'LINOX Member';
+  if (words.length === 0) return 'LINØX Member';
   return clampString(
     words
       .slice(0, 2)

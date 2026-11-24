@@ -1,5 +1,5 @@
 /* =========================================================
-   LINOX Customer Order Tracking & Profile (/orders, /profile)
+   LINØX Customer Order Tracking & Profile (/orders, /profile)
    Porcelain Liquid Glass · Glacier Mist · Editorial Luxury
    ========================================================= */
 
@@ -902,7 +902,7 @@
   transform: translateY(-2px);
 }
 
-/* Active Selected Card in LINOX Asphalt (#161A1C) */
+/* Active Selected Card in LINØX Asphalt (#161A1C) */
 .ord-recent-card.is-active {
   background: linear-gradient(155deg, #161a1c 0%, #232a2e 100%);
   border-color: #161a1c;
@@ -1216,7 +1216,7 @@
   color: #5a6469;
 }
 
-/* Messages from LINOX */
+/* Messages from LINØX */
 .ord-msg-list {
   display: flex;
   flex-direction: column;

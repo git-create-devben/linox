@@ -122,7 +122,7 @@ export function BuilderShopPanel({
       {!standalone && (
         <div className="me-topbar">
           <div className="me-logo">
-            <img src="/assets/linox-wordmark.svg" alt="LINOX" className="me-logo-img" />
+            <img src="/assets/linox-wordmark.svg" alt="LINØX" className="me-logo-img" />
             <span className="me-logo-tag">STUDIO</span>
           </div>
           <div className="me-menu-wrap">

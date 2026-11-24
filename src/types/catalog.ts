@@ -22,6 +22,8 @@ export interface RunwayProduct {
   sizes: string[];
   variants: RunwayVariant[];
   url: string;
+  /** Admin switch: the whole piece is sold out, whatever the per-size flags say. */
+  soldOut?: boolean;
 }
 
 export interface RunwayPin {
@@ -46,6 +48,7 @@ export interface RailItem {
   name: string;
   price: string;
   spriteIndex: number;
+  soldOut?: boolean;
 }
 
 export interface RailCategory {

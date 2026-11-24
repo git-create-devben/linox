@@ -228,7 +228,7 @@ export function OutfitBuilderSection({
       const isErr = /fail|error|unable|missing|invalid|limit|quota/i.test(msg);
       globalToast.show({
         tone: isErr ? 'error' : 'info',
-        eyebrow: 'LINOX STUDIO',
+        eyebrow: 'LINØX STUDIO',
         title: isErr ? 'Studio notice' : 'Outfit Studio',
         message: msg,
         durationMs: Math.max(durationMs, 2600),
@@ -692,7 +692,7 @@ export function OutfitBuilderSection({
     <section
       id="outfit-builder"
       className={`me-section${standalone ? ' is-standalone' : ''}`}
-      aria-label="LINOX Studio — Outfit Builder"
+      aria-label="LINØX Studio — Outfit Builder"
     >
       <div className="me-app" id="app">
         <BuilderShopPanel

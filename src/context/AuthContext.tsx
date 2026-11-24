@@ -159,12 +159,35 @@ async function clearClientMemoryAuth(): Promise<void> {
 }
 
 /**
+ * Ask the server to send the verification link as a branded LINØX email (Resend).
+ * Returns false whenever it couldn't, so the caller can use Firebase's own email instead.
+ */
+async function sendBrandedVerificationEmail(fbUser: User): Promise<boolean> {
+  try {
+    const idToken = await fbUser.getIdToken();
+    const res = await fetch('/api/auth/verification-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { sent?: unknown };
+    return body.sent === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Send a Firebase email verification link safely across local dev and production hosts.
+ * Tries the branded Resend email first and falls back to Firebase's built-in one.
  * Normalizes raw `127.0.0.1` origins to `localhost` (which Firebase allowlists by default)
  * and falls back to Firebase's default hosted verification handler if a custom domain isn't
  * allowlisted yet.
  */
 async function sendVerificationLinkSafely(fbUser: User): Promise<void> {
+  if (await sendBrandedVerificationEmail(fbUser)) return;
   const origin = window.location.origin;
   const continueUrl =
     window.location.hostname === '127.0.0.1'

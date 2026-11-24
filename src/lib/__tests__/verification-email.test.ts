@@ -11,12 +11,14 @@ const LINK = 'https://linox-566da.firebaseapp.com/__/auth/action?mode=verifyEmai
 
 function deps(overrides: Partial<VerificationDeps> = {}): VerificationDeps {
   return {
-    verifyIdToken: vi.fn(async () => ({
-      uid: 'u1',
+    verifyIdToken: vi.fn(async () => ({ uid: 'u1' })),
+    getAccount: vi.fn(async () => ({
       email: 'ada@example.com',
-      email_verified: false,
-      name: 'Ada Obi',
+      emailVerified: false,
+      disabled: false,
+      displayName: 'Ada Obi',
     })),
+    reserve: vi.fn(async () => ({ allowed: true as const, history: [1] })),
     generateLink: vi.fn(async () => LINK),
     send: vi.fn(async () => ({ sent: true as const, id: 'em_1' })),
     ...overrides,
@@ -66,7 +68,7 @@ describe('sendVerificationEmail', () => {
 
   it('does nothing for an already verified user', async () => {
     const d = deps({
-      verifyIdToken: vi.fn(async () => ({ uid: 'u1', email: 'a@b.co', email_verified: true })),
+      getAccount: vi.fn(async () => ({ email: 'a@b.co', emailVerified: true, disabled: false })),
     });
     expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
       sent: false,
@@ -76,11 +78,61 @@ describe('sendVerificationEmail', () => {
   });
 
   it('reports no_email when the account has no email', async () => {
-    const d = deps({ verifyIdToken: vi.fn(async () => ({ uid: 'u1' })) });
+    const d = deps({
+      getAccount: vi.fn(async () => ({ emailVerified: false, disabled: false })),
+    });
     expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
       sent: false,
       reason: 'no_email',
     });
+  });
+
+  it('uses the live account email, not anything from the token', async () => {
+    const d = deps({ verifyIdToken: vi.fn(async () => ({ uid: 'u1', email: 'attacker@evil.test' })) });
+    await sendVerificationEmail('tok', 'https://linox.ng', d);
+    expect(d.getAccount).toHaveBeenCalledWith('u1');
+    expect(vi.mocked(d.send).mock.calls[0][0].to).toBe('ada@example.com');
+  });
+
+  it('refuses disabled accounts', async () => {
+    const d = deps({
+      getAccount: vi.fn(async () => ({ email: 'a@b.co', emailVerified: false, disabled: true })),
+    });
+    expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
+      sent: false,
+      reason: 'account_disabled',
+    });
+    expect(d.reserve).not.toHaveBeenCalled();
+  });
+
+  it('treats a deleted account as an invalid token', async () => {
+    const d = deps({ getAccount: vi.fn().mockRejectedValue({ code: 'auth/user-not-found' }) });
+    expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
+      sent: false,
+      reason: 'invalid_token',
+    });
+  });
+
+  it('stops when the account is over its limit', async () => {
+    const d = deps({ reserve: vi.fn(async () => ({ allowed: false as const, retryAfterSec: 42 })) });
+    expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
+      sent: false,
+      reason: 'rate_limited',
+      retryAfterSec: 42,
+    });
+    expect(d.generateLink).not.toHaveBeenCalled();
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the limiter is unavailable', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const d = deps({ reserve: vi.fn().mockRejectedValue(new Error('firestore down')) });
+    expect(await sendVerificationEmail('tok', 'https://linox.ng', d)).toEqual({
+      sent: false,
+      reason: 'rate_limit_unavailable',
+    });
+    expect(d.send).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('retries without a continue URL when Firebase rejects the domain', async () => {

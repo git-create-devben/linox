@@ -160,9 +160,12 @@ async function clearClientMemoryAuth(): Promise<void> {
 
 /**
  * Ask the server to send the verification link as a branded LINØX email (Resend).
- * Returns false whenever it couldn't, so the caller can use Firebase's own email instead.
+ * `fallback` means it couldn't, so the caller can use Firebase's own email instead.
+ * `throttled` means this account asked too often; falling back would dodge the limit.
  */
-async function sendBrandedVerificationEmail(fbUser: User): Promise<boolean> {
+async function sendBrandedVerificationEmail(
+  fbUser: User
+): Promise<'sent' | 'throttled' | 'fallback'> {
   try {
     const idToken = await fbUser.getIdToken();
     const res = await fetch('/api/auth/verification-email', {
@@ -171,11 +174,12 @@ async function sendBrandedVerificationEmail(fbUser: User): Promise<boolean> {
       body: JSON.stringify({ idToken }),
       cache: 'no-store',
     });
-    if (!res.ok) return false;
+    if (res.status === 429) return 'throttled';
+    if (!res.ok) return 'fallback';
     const body = (await res.json()) as { sent?: unknown };
-    return body.sent === true;
+    return body.sent === true ? 'sent' : 'fallback';
   } catch {
-    return false;
+    return 'fallback';
   }
 }
 
@@ -187,7 +191,14 @@ async function sendBrandedVerificationEmail(fbUser: User): Promise<boolean> {
  * allowlisted yet.
  */
 async function sendVerificationLinkSafely(fbUser: User): Promise<void> {
-  if (await sendBrandedVerificationEmail(fbUser)) return;
+  const branded = await sendBrandedVerificationEmail(fbUser);
+  if (branded === 'sent') return;
+  if (branded === 'throttled') {
+    // Shown as "Too many attempts" by mapFirebaseAuthError.
+    throw Object.assign(new Error('Verification email rate limited'), {
+      code: 'auth/too-many-requests',
+    });
+  }
   const origin = window.location.origin;
   const continueUrl =
     window.location.hostname === '127.0.0.1'

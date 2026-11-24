@@ -1,0 +1,39 @@
+import type { LinoxOrder, OrderStatus } from '@/types/orders';
+import { orderConfirmedEmail, orderStatusEmail } from './order-email-templates';
+import { sendEmail, type SendEmailResult } from './send-email';
+
+/** Stages worth an email; 'preparing' happens too soon after confirmation to need one. */
+const EMAILED_STAGES: ReadonlySet<OrderStatus> = new Set(['shipped', 'out_for_delivery', 'delivered']);
+
+/** Whether moving a paid order from `previous` to its current stage should email the customer. */
+export function shouldEmailStatusChange(previous: OrderStatus, order: LinoxOrder): boolean {
+  return order.paymentStatus === 'paid' && previous !== order.status && EMAILED_STAGES.has(order.status);
+}
+
+/** Email the receipt for a newly paid order. */
+export async function notifyOrderConfirmed(
+  order: LinoxOrder,
+  origin: string
+): Promise<SendEmailResult> {
+  return sendEmail({
+    to: order.customerEmail,
+    ...orderConfirmedEmail(order, origin),
+    idempotencyKey: `order-confirmed/${order.id}`,
+  });
+}
+
+/** Email a delivery-stage update when the stage changed to one customers care about. */
+export async function notifyOrderStatusChange(
+  previous: OrderStatus,
+  order: LinoxOrder,
+  origin: string
+): Promise<SendEmailResult> {
+  if (!shouldEmailStatusChange(previous, order)) {
+    return { sent: false, reason: 'not_notifiable' };
+  }
+  return sendEmail({
+    to: order.customerEmail,
+    ...orderStatusEmail(order, origin),
+    idempotencyKey: `order-status/${order.id}/${order.status}`,
+  });
+}

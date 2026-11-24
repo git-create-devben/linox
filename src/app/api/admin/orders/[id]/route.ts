@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
-import { updateOrderTracking, type UpdateOrderTrackingInput } from '@/lib/orders-store';
+import { resolveAppOrigin } from '@/lib/app-origin';
+import { notifyOrderStatusChange } from '@/lib/email/order-notifications';
+import {
+  getOrderById,
+  updateOrderTracking,
+  type UpdateOrderTrackingInput,
+} from '@/lib/orders-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,13 +29,15 @@ export async function PATCH(
       );
     }
 
-    const order = await updateOrderTracking(id, body);
-    if (!order) {
+    const previous = await getOrderById(id);
+    const order = previous ? await updateOrderTracking(id, body) : null;
+    if (!previous || !order) {
       return NextResponse.json(
         { error: 'ORDER_NOT_FOUND', message: 'Order not found.' },
         { status: 404 }
       );
     }
+    await notifyOrderStatusChange(previous.status, order, resolveAppOrigin(req.url));
 
     return NextResponse.json({ order });
   } catch (err) {

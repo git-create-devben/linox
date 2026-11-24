@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { resolveAppOrigin } from '@/lib/app-origin';
+import { notifyOrderConfirmed } from '@/lib/email/order-notifications';
 import { confirmOrderPayment, getOrderById, isValidOrderId } from '@/lib/orders-store';
 import { verifyTransaction } from '@/lib/paystack';
 import { getSessionFromRequest } from '@/lib/session';
@@ -37,6 +39,10 @@ export async function GET(req: Request) {
   try {
     const charge = await verifyTransaction(reference);
     const result = await confirmOrderPayment(charge, 'verify');
+    if (result.status === 'paid') {
+      // Only the request that flips the order to paid sends the receipt.
+      await notifyOrderConfirmed(result.order, resolveAppOrigin(req.url));
+    }
     if (result.status === 'paid' || result.status === 'already_paid') {
       return NextResponse.json(
         { status: 'paid', orderNumber: result.order.orderNumber },

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { resolveAppOrigin } from '@/lib/app-origin';
+import { notifyOrderConfirmed } from '@/lib/email/order-notifications';
 import { confirmOrderPayment, isValidOrderId } from '@/lib/orders-store';
 import { isPaystackConfigured, verifyTransaction, verifyWebhookSignature } from '@/lib/paystack';
 
@@ -44,7 +46,10 @@ export async function POST(req: Request) {
   try {
     const charge = await verifyTransaction(reference);
     const result = await confirmOrderPayment(charge, 'webhook');
-    if (result.status === 'rejected') {
+    if (result.status === 'paid') {
+      // Only the request that flips the order to paid sends the receipt.
+      await notifyOrderConfirmed(result.order, resolveAppOrigin(req.url));
+    } else if (result.status === 'rejected') {
       console.error(`[LINOX Paystack] Charge ${reference} rejected: ${result.reason}`);
     } else if (result.status === 'not_found') {
       console.error(`[LINOX Paystack] Charge ${reference} has no matching order.`);

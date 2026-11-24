@@ -1,5 +1,6 @@
-import type { LinoxOrder, OrderStatus } from '@/types/orders';
+import type { LinoxOrder, OrderMessage, OrderStatus } from '@/types/orders';
 import { orderConfirmedEmail, orderStatusEmail } from './order-email-templates';
+import { orderMessageEmail } from './order-message-email-template';
 import { sendEmail, type SendEmailResult } from './send-email';
 
 /** Stages worth an email; 'preparing' happens too soon after confirmation to need one. */
@@ -35,5 +36,21 @@ export async function notifyOrderStatusChange(
     to: order.customerEmail,
     ...orderStatusEmail(order, origin),
     idempotencyKey: `order-status/${order.id}/${order.status}`,
+  });
+}
+
+/** Email the customer when an admin sends them a message about their order. */
+export async function notifyOrderMessage(
+  order: LinoxOrder,
+  message: OrderMessage,
+  origin: string
+): Promise<SendEmailResult> {
+  if (message.sender !== 'admin' || !order.customerEmail) {
+    return { sent: false, reason: 'not_notifiable' };
+  }
+  return sendEmail({
+    to: order.customerEmail,
+    ...orderMessageEmail(order, message, origin),
+    idempotencyKey: `order-message/${order.id}/${message.id}`,
   });
 }

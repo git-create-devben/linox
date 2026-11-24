@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
+import { resolveAppOrigin } from '@/lib/app-origin';
+import { notifyOrderMessage } from '@/lib/email/order-notifications';
 import { addAdminMessageToOrder } from '@/lib/orders-store';
 import type { OrderMessageKind } from '@/types/orders';
 
@@ -51,7 +53,11 @@ export async function POST(
       );
     }
 
-    return NextResponse.json(result, { status: 201 });
+    // Awaited so the serverless function doesn't stop before the email is handed to Resend.
+    // sendEmail never throws, so a failed email can't undo the saved message.
+    const email = await notifyOrderMessage(result.order, result.message, resolveAppOrigin(req.url));
+
+    return NextResponse.json({ ...result, emailed: email.sent }, { status: 201 });
   } catch (err) {
     console.error('[LINOX Admin Orders] Failed to send order message:', err);
     return NextResponse.json(

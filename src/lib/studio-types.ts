@@ -153,3 +153,28 @@ export function normalizeLegacyProduct(
     updatedAt: timestamp,
   };
 }
+
+/** Repair older imported records at the catalog boundary, preserving authored data. */
+export function normalizeStudioProduct(product: StudioProduct): StudioProduct {
+  const tags = Array.isArray(product.tags)
+    ? product.tags.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim())).map((tag) => tag.trim())
+    : [];
+  const legacy = product as StudioProduct & { img?: string; col?: string };
+  const model = product.model3d as Partial<MaisonProduct['model3d']> | undefined;
+  const model3d: MaisonProduct['model3d'] = {
+    ...model,
+    style: model?.style ?? (product.cat === 'k' ? 'wide' : product.cat === 'g' ? 'crossbody' : 'classic'),
+    color: model?.color ?? legacy.col ?? '#30343A',
+    fabric: model?.fabric ?? 'cotton',
+    swatches: Array.isArray(model?.swatches) ? model.swatches : [legacy.col ?? '#30343A'],
+  };
+  const base = normalizeLegacyProduct({ ...product, tags, model3d });
+  return {
+    ...base, ...product, tags, model3d,
+    store: product.store ?? 'linox', storeLabel: product.storeLabel ?? 'LINØX',
+    c: product.c ?? 0, r: product.r ?? 0,
+    imageUrl: product.imageUrl ?? product.assets?.cutoutUrl ?? legacy.img,
+    assets: { ...base.assets, ...product.assets, spinFrames: Array.isArray(product.assets?.spinFrames) ? product.assets.spinFrames : [], overrides: product.assets?.overrides ?? {} },
+    processing: { ...base.processing, ...product.processing },
+  };
+}

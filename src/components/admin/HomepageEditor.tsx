@@ -21,6 +21,7 @@ type ShelfDept = 'caps' | 'bags' | 'shoes';
 const RAIL_TAB_ORDER: readonly { key: RailCategoryKey; label: string }[] = [
   { key: 'shirts', label: 'Shirts' },
   { key: 'trousers', label: 'Trousers' },
+  { key: 'jorts', label: 'Jorts' },
   { key: 'hoodies', label: 'Hoodies' },
   { key: 'outerwear', label: 'Outerwear' },
   { key: 'archive', label: 'Archive' },
@@ -1292,7 +1293,7 @@ export function HomepageEditor({
                   type="number"
                   min={0}
                   step="1"
-                  placeholder="Price ($)"
+                  placeholder="Price (NGN)"
                   value={newShelfPrice}
                   onChange={(e) => setNewShelfPrice(e.target.value)}
                   required
@@ -1475,29 +1476,52 @@ export function HomepageEditor({
             </div>
 
             <div className="adm-list">
-              {draft.railCategories[railCat].items.map((item, idx) => (
+              {(draft.railCategories[railCat]?.items ?? []).map((item, idx) => (
                 <div className="adm-rail-row" key={`${railCat}-${idx}`}>
-                  <span className="adm-badge">#{String(idx + 1).padStart(2, '0')}</span>
-                  <input
-                    className="adm-input"
-                    type="text"
-                    aria-label={`${railCat} item ${idx + 1} name`}
-                    value={item.name}
-                    onChange={(e) =>
-                      updateDraft((p) => ({
-                        ...p,
-                        railCategories: {
-                          ...p.railCategories,
-                          [railCat]: {
-                            ...p.railCategories[railCat],
-                            items: p.railCategories[railCat].items.map((it, i) =>
-                              i === idx ? { ...it, name: e.target.value } : it
-                            ),
+                  {item.imageUrl ? (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.name}
+                      style={{
+                        width: 40,
+                        height: 44,
+                        objectFit: 'contain',
+                        borderRadius: 8,
+                        background: '#f1f4f6',
+                        padding: 2,
+                        flexShrink: 0,
+                      }}
+                    />
+                  ) : (
+                    <span className="adm-badge">#{String(idx + 1).padStart(2, '0')}</span>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
+                    <input
+                      className="adm-input"
+                      type="text"
+                      aria-label={`${railCat} item ${idx + 1} name`}
+                      value={item.name}
+                      onChange={(e) =>
+                        updateDraft((p) => ({
+                          ...p,
+                          railCategories: {
+                            ...p.railCategories,
+                            [railCat]: {
+                              ...p.railCategories[railCat],
+                              items: p.railCategories[railCat].items.map((it, i) =>
+                                i === idx ? { ...it, name: e.target.value } : it
+                              ),
+                            },
                           },
-                        },
-                      }))
-                    }
-                  />
+                        }))
+                      }
+                    />
+                    {item.colorways && item.colorways.length > 0 && (
+                      <span className="adm-meta-line" style={{ fontSize: 11 }}>
+                        {item.colorways.length} colorways: {item.colorways.map((c) => c.label).join(' · ')}
+                      </span>
+                    )}
+                  </div>
                   <input
                     className="adm-input"
                     type="text"

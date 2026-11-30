@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ docs: new Map<string, unknown>() }));
 
@@ -22,6 +22,7 @@ import {
 import { DEFAULT_HOME_ANNOUNCEMENT } from '@/types/homepage';
 
 beforeEach(() => db.docs.clear());
+afterEach(() => vi.unstubAllEnvs());
 
 describe('homepage store (Firestore)', () => {
   it('returns seeded defaults when no document exists', async () => {
@@ -49,6 +50,41 @@ describe('homepage store (Firestore)', () => {
     });
     const loaded = await getHomePageConfig();
     expect(loaded.runwayProducts.tee.price).toBe(0);
+  });
+
+  it('round-trips untagged campaign portraits without inventing a product pin', async () => {
+    const config = await getHomePageConfig();
+    const look = {
+      ...config.looks[0],
+      imageWidth: 1024,
+      imageHeight: 1536,
+      framing: 'portrait' as const,
+      outfitPieces: [{ name: 'Matching tee', image: '/assets/campaign/pieces/black-graphic-tee.webp' }],
+      pins: [],
+    };
+    await saveHomePageConfig({ ...config, looks: [look] });
+    const loaded = (await getHomePageConfig()).looks[0];
+    expect(loaded.pins).toEqual([]);
+    expect(loaded.framing).toBe('portrait');
+    expect(loaded.outfitPieces).toEqual(look.outfitPieces);
+    expect([loaded.imageWidth, loaded.imageHeight]).toEqual([1024, 1536]);
+  });
+
+  it('previews campaign photos locally without writing pending image URLs into Firestore', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    vi.stubEnv('LINOX_CAMPAIGN_PREVIEW', '1');
+    const original = { looks: [{ key: 'existing', name: 'Existing', pins: [] }] };
+    db.docs.set(HOMEPAGE_DOC_PATH, original);
+    const preview = await getHomePageConfig();
+    expect(preview.looks.slice(0, 3).map((look) => look.key)).toEqual([
+      'campaign-street-uniform', 'campaign-graphic-rib', 'campaign-embellished-denim',
+    ]);
+    expect(preview.looks).toHaveLength(6);
+    expect(preview.looks.some((look) => look.key === 'existing')).toBe(false);
+    expect(db.docs.get(HOMEPAGE_DOC_PATH)).toEqual(original);
+
+    vi.stubEnv('NODE_ENV', 'production');
+    expect((await getHomePageConfig()).looks.map((look) => look.key)).toEqual(['existing']);
   });
 
   it('keeps the sold-out flag on runway, rail and shelf items and drops non-boolean values', async () => {

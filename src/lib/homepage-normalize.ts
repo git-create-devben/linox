@@ -22,6 +22,7 @@ import {
 const RAIL_KEYS: readonly RailCategoryKey[] = [
   'shirts',
   'trousers',
+  'jorts',
   'hoodies',
   'outerwear',
   'archive',
@@ -226,7 +227,27 @@ function normalizeLooks(
       description: cleanText(look.description, seed?.description ?? '', 240),
       image640,
       image1080,
-      pins: pins.length > 0 ? pins : [{ productId: firstProductId, x: 50, y: 45 }],
+      ...(Number(look.imageWidth) > 0 && Number(look.imageHeight) > 0
+        ? {
+            imageWidth: Math.round(clampNumber(look.imageWidth, 1, 12000, 1100)),
+            imageHeight: Math.round(clampNumber(look.imageHeight, 1, 12000, 1956)),
+          }
+        : {}),
+      ...(look.framing === 'portrait' ? { framing: 'portrait' as const } : {}),
+      ...(look.pose === 'crouching' ? { pose: 'crouching' as const } : {}),
+      ...(Array.isArray(look.outfitPieces) ? {
+        outfitPieces: look.outfitPieces
+          .filter((piece) => piece && typeof piece.name === 'string' && typeof piece.image === 'string')
+          .slice(0, 8)
+          .map((piece) => ({
+            name: cleanText(piece.name, 'LINØX piece', 120),
+            image: cleanAssetUrl(piece.image, '/assets/source-tshirt.webp'),
+          })),
+      } : {}),
+      // An explicitly untagged campaign photo must never acquire an unrelated shop item.
+      pins: Array.isArray(look.pins) && look.pins.length === 0
+        ? []
+        : pins.length > 0 ? pins : [{ productId: firstProductId, x: 50, y: 45 }],
     });
   }
 
@@ -247,14 +268,49 @@ function normalizeRailCategories(
     const rawItems = Array.isArray(rawCat?.items) ? rawCat.items : [];
     const items =
       rawItems.length > 0
-        ? rawItems.slice(0, 10).map((it, idx) => {
+        ? rawItems.slice(0, 30).map((it, idx) => {
             const fallbackItem = seedCat.items[idx] ?? seedCat.items[0];
+            const imageUrl =
+              typeof it?.imageUrl === 'string' && it.imageUrl.trim()
+                ? cleanAssetUrl(it.imageUrl, '')
+                : '';
+            const backImageUrl =
+              typeof it?.backImageUrl === 'string' && it.backImageUrl.trim()
+                ? cleanAssetUrl(it.backImageUrl, '')
+                : '';
+            const rawColorways = Array.isArray(it?.colorways) ? it.colorways : [];
+            const colorways = rawColorways
+              .slice(0, 8)
+              .map((cw, cIdx) => {
+                if (!cw || typeof cw !== 'object') return null;
+                const cwImg = cleanAssetUrl(cw.imageUrl, '');
+                if (!cwImg) return null;
+                const cwBack =
+                  typeof cw.backImageUrl === 'string' && cw.backImageUrl.trim()
+                    ? cleanAssetUrl(cw.backImageUrl, '')
+                    : '';
+                return {
+                  key: cleanText(cw.key, `color-${cIdx + 1}`, 32),
+                  label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 32),
+                  swatch:
+                    typeof cw.swatch === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(cw.swatch.trim())
+                      ? cw.swatch.trim()
+                      : '#161A1C',
+                  imageUrl: cwImg,
+                  ...(cwBack ? { backImageUrl: cwBack } : {}),
+                };
+              })
+              .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
+
             return {
-              name: cleanText(it?.name, fallbackItem.name, 90),
+              name: cleanText(it?.name, fallbackItem.name, 120),
               price: cleanText(it?.price, fallbackItem.price, 24),
               spriteIndex: Math.round(
-                clampNumber(it?.spriteIndex, 0, 9, fallbackItem.spriteIndex)
+                clampNumber(it?.spriteIndex, 0, 29, fallbackItem.spriteIndex)
               ),
+              ...(imageUrl ? { imageUrl } : {}),
+              ...(backImageUrl ? { backImageUrl } : {}),
+              ...(colorways.length > 0 ? { colorways } : {}),
               ...(it?.soldOut === true ? { soldOut: true } : {}),
             };
           })

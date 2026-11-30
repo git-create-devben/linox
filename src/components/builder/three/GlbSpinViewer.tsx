@@ -1,10 +1,12 @@
 'use client';
 
+import { loadGlbBuffer } from '@/lib/glb-buffer-cache';
+
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CAMERA_PRESETS, type CameraPresetKey } from './studio-3d-types';
 
 interface GlbSpinViewerProps {
@@ -86,6 +88,7 @@ export function GlbSpinViewer({
   onError,
 }: GlbSpinViewerProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const loadModelRef = useRef<((url: string) => void) | null>(null);
   const autoSpinRef = useRef(autoSpin);
   autoSpinRef.current = autoSpin;
   const onLoadedRef = useRef(onLoaded);
@@ -214,10 +217,16 @@ export function GlbSpinViewer({
     controls.addEventListener('start', onControlStart);
 
     const loader = new GLTFLoader();
-    loader.load(
-      glbUrl,
-      (gltf) => {
-        if (disposed) {
+    let loadSequence = 0;
+    loadModelRef.current = (url) => {
+    const sequence = ++loadSequence;
+    setLoading(true);
+    loadGlbBuffer(url)
+      .then((buffer) => new Promise<GLTF>((resolve, reject) => loader.parse(
+        buffer, new URL('.', new URL(url, window.location.href)).href, resolve, reject
+      )))
+      .then((gltf) => {
+        if (disposed || sequence !== loadSequence) {
           disposeObject3D(gltf.scene);
           return;
         }
@@ -229,16 +238,18 @@ export function GlbSpinViewer({
         box.getCenter(center);
 
         const maxH = Math.max(size.y, 0.001);
-        const normScale = 1.74 / maxH;
+        const normScale = Math.min(1.74 / maxH, 1.3 / Math.max(size.x, 0.001));
         loaded.scale.setScalar(normScale);
         loaded.updateMatrixWorld(true);
 
         const scaledBox = new THREE.Box3().setFromObject(loaded);
         const scaledCenter = new THREE.Vector3();
         scaledBox.getCenter(scaledCenter);
+        const scaledHeight = scaledBox.max.y - scaledBox.min.y;
+        const verticalLift = Math.max(0, (1.28 - scaledHeight) * 0.45);
         loaded.position.x -= scaledCenter.x;
         loaded.position.z -= scaledCenter.z;
-        loaded.position.y -= scaledBox.min.y;
+        loaded.position.y += verticalLift - scaledBox.min.y;
 
         loaded.traverse((child) => {
           if (child instanceof THREE.Mesh) {
@@ -247,18 +258,23 @@ export function GlbSpinViewer({
           }
         });
 
+        for (const previous of [...modelRoot.children]) {
+          modelRoot.remove(previous);
+          disposeObject3D(previous);
+        }
         modelRoot.add(loaded);
         setLoading(false);
         onLoadedRef.current?.();
       },
-      undefined,
       (err) => {
-        if (disposed) return;
+        if (disposed || sequence !== loadSequence) return;
         setLoading(false);
         const msg = err instanceof Error ? err.message : 'Unable to load 3D GLB model';
         onErrorRef.current?.(msg);
       }
     );
+
+    };
 
     const ro =
       typeof ResizeObserver !== 'undefined'
@@ -298,6 +314,7 @@ export function GlbSpinViewer({
 
     return () => {
       disposed = true;
+      loadModelRef.current = null;
       cancelAnimationFrame(rafId);
       ro?.disconnect();
       controls.removeEventListener('start', onControlStart);
@@ -311,6 +328,10 @@ export function GlbSpinViewer({
         host.removeChild(renderer.domElement);
       }
     };
+  }, []);
+
+  useEffect(() => {
+    loadModelRef.current?.(glbUrl);
   }, [glbUrl]);
 
   return (

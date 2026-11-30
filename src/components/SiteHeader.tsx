@@ -83,6 +83,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
             Runway
           </a>
         )}
+        {isStudio ? <Link href="/#new-arrivals" className="nav-arrivals">New Arrivals</Link> : <a href="#new-arrivals" className="nav-arrivals">New Arrivals</a>}
         {isStudio ? (
           <Link href="/#store-clothing">Clothing</Link>
         ) : (

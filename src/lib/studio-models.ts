@@ -31,6 +31,13 @@ export const STUDIO_INFLUENCERS: StudioInfluencer[] = [
     defaultLookMatchesImage: true,
   },
   {
+    id: 'kofi',
+    gender: 'male',
+    name: 'Kofi',
+    subtitle: 'Beyond Limits',
+    imageUrl: '/assets/drop/model-beyond-limits-1080.webp',
+  },
+  {
     id: 'zion',
     gender: 'male',
     name: 'Zion',

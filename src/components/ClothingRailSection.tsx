@@ -17,9 +17,9 @@ import {
   RAIL_CX,
   RAIL_EASE,
   RAIL_N,
+  RAIL_SLOT,
   RAIL_OPEN_GAP,
   RAIL_SIZES,
-  RAIL_SLOT,
   RAIL_STORIES,
   type RailColorway,
 } from './rail/rail-constants';
@@ -77,6 +77,30 @@ export function ClothingRailSection({
   const secRef = useRef<HTMLElement | null>(null);
   const { addRailItem, getBagTargetEl, stickyVisible } = useStylingBag();
 
+  const [storeInView, setStoreInView] = useState(false);
+  useEffect(() => {
+    const section = secRef.current;
+    if (!section) return;
+    let frame = 0;
+    const measure = () => {
+      const rect = section.getBoundingClientRect();
+      const arrivalsTop = document.getElementById('new-arrivals')?.getBoundingClientRect().top ?? Infinity;
+      setStoreInView(rect.top < innerHeight * .55 && rect.bottom > innerHeight * .45 && arrivalsTop >= innerHeight);
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, []);
+
   const [activeDept, setActiveDept] = useState<StoreDepartmentKey>('clothing');
   const [activeSubKey, setActiveSubKey] = useState<string>('shirts');
   const [selectedSize, setSelectedSize] = useState<string>('M');
@@ -133,6 +157,7 @@ export function ClothingRailSection({
     addDetailToBag: () => void;
     closeDetail: () => void;
     openDetailAt: (idx: number) => void;
+    repaintDetail: (face: 'front' | 'back', cwKey: string) => void;
     getCurrentHoverInfo: () => { idx: number; name: string; priceStr: string; spriteIndex: number } | null;
   } | null>(null);
 
@@ -180,14 +205,40 @@ export function ClothingRailSection({
       return;
     }
 
-    const paint = (el: HTMLElement, spriteIdx: number) =>
-      paintRailSprite(el, spriteIdx, sheetUrl, RAIL_POLY);
+    const resolveItemFaceUrl = (
+      item: RailCategory['items'][number] | undefined,
+      face: 'front' | 'back' = 'front',
+      cwKey?: string
+    ): string | undefined => {
+      if (!item) return undefined;
+      if (item.colorways && item.colorways.length > 0) {
+        const matched =
+          (cwKey ? item.colorways.find((c) => c.key === cwKey) : undefined) ?? item.colorways[0];
+        if (face === 'back' && matched.backImageUrl) return matched.backImageUrl;
+        return matched.imageUrl;
+      }
+      if (face === 'back' && item.backImageUrl) return item.backImageUrl;
+      return item.imageUrl;
+    };
+
+    const paint = (
+      el: HTMLElement,
+      item: RailCategory['items'][number],
+      face: 'front' | 'back' = 'front',
+      cwKey?: string
+    ) => paintRailSprite(el, item.spriteIndex, sheetUrl, RAIL_POLY, resolveItemFaceUrl(item, face, cwKey));
 
     let activeCat: RailCategoryKey = 'shirts';
-    let ITEMS = categories[activeCat].items;
+    let ITEMS = categories[activeCat]?.items ?? [];
+
+    const itemCount = () => Math.max(1, ITEMS.length);
+    let carouselIndex = 0;
+    const relativeSlot = (idx: number) => {
+      const count = itemCount();
+      return ((idx - carouselIndex + Math.floor(count / 2) + count) % count) - Math.floor(count / 2);
+    };
 
     let isMob = window.innerWidth <= 749;
-    let panNorm = isMob ? 0.04 : 0.5;
     let currentK = 1;
     let detK = 1;
     let hov = isMob ? 0 : -1;
@@ -207,8 +258,7 @@ export function ClothingRailSection({
       if (!vw || !vh) return;
 
       if (isMob && !prevMob) {
-        if (open < 0) hov = 0;
-        panNorm = 0.04;
+        if (open < 0) hov = carouselIndex;
       } else if (!isMob && prevMob) {
         if (open < 0) hov = -1;
       }
@@ -219,8 +269,7 @@ export function ClothingRailSection({
         const k = Math.min(vw / 540, (vh - 90) / 590) * 1.02;
         currentK = k;
         art.style.transform = `scale(${k})`;
-        const span = 1430 * k - vw;
-        art.style.left = `${span > 0 ? -(35 * k + span * panNorm) : (vw - 1500 * k) / 2}px`;
+        art.style.left = `${(vw - 1500 * k) / 2}px`;
         art.style.top = `${Math.max(-88, (vh - 760 * k) / 2 - 34)}px`;
       } else {
         sec.classList.remove('is-zoomed');
@@ -237,76 +286,109 @@ export function ClothingRailSection({
       detArt.style.transform = `scale(${detK})`;
       detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
       detArt.style.top = `${(vh - 860 * detK) / 2}px`;
+      layout();
     };
 
     const panToGarment = (k: number) => {
-      if (!isMob || k < 0) return;
-      const vw = stageEl.clientWidth || sec.clientWidth;
-      const gx = RAIL_CX + (k - (RAIL_N - 1) / 2) * RAIL_SLOT;
-      const span = Math.max(1, 1430 * currentK - vw);
-      panNorm = clampVal((gx * currentK - vw / 2 - 35 * currentK) / span, 0, 1);
-      fit();
+      if (k < 0) return;
+      carouselIndex = k;
+      layout();
     };
 
-    const G: HTMLElement[] = [];
-    rack.innerHTML = '';
-
-    for (let i = 0; i < RAIL_N; i++) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'oc-g';
-      btn.dataset.index = String(i);
-      btn.setAttribute('aria-label', ITEMS[i].name);
-
-      const inner = document.createElement('i');
-
-      btn.appendChild(inner);
-
-      btn.addEventListener('pointerenter', (e) => {
-        if (open >= 0 || isMob || e.pointerType === 'touch') return;
-        clearTimeout(leaveTimer);
-        if (hov !== i) {
-          hov = i;
-          layout();
-        }
-      });
-
-      btn.addEventListener('pointerleave', (e) => {
-        if (open >= 0 || isMob || e.pointerType === 'touch') return;
-        scheduleLeave();
-      });
-
-      btn.addEventListener('click', () => {
-        if (performance.now() < suppressClickUntil) return;
-        if (isMob && open < 0 && hov !== i) {
-          hov = i;
-          layout();
-          panToGarment(i);
-          return;
-        }
-        openG(i);
-      });
-
-      rack.appendChild(btn);
-      paint(inner, ITEMS[i].spriteIndex);
-      G.push(btn);
+    function moveCarousel(dir: number) {
+      if (!ITEMS.length) return;
+      carouselIndex = (carouselIndex + dir + itemCount()) % itemCount();
+      hov = isMob ? carouselIndex : -1;
+      layout();
     }
 
+    let G: HTMLElement[] = [];
+
+    const buildRack = (animate = false) => {
+      rack!.innerHTML = '';
+      G = [];
+      for (let i = 0; i < ITEMS.length; i++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'oc-g';
+        btn.dataset.index = String(i);
+        // Lookbook cutouts have no hanger; keep their hardware separate from the product photo.
+        const faceUrl = resolveItemFaceUrl(ITEMS[i]);
+        if (faceUrl?.includes('/drop/lookbook/') && !faceUrl.includes('cartoon-cap-tee')) {
+          btn.dataset.hanger = activeCat === 'jorts' || activeCat === 'trousers'
+            ? 'clip'
+            : faceUrl.includes('womens-tank') ? 'tank' : 'shoulder';
+        }
+        btn.setAttribute('aria-label', ITEMS[i].name);
+
+        const inner = document.createElement('i');
+        const garment = document.createElement('span');
+        garment.className = 'oc-garment';
+        inner.appendChild(garment);
+        btn.appendChild(inner);
+
+        btn.addEventListener('pointerenter', (e) => {
+          if (open >= 0 || isMob || e.pointerType === 'touch') return;
+          clearTimeout(leaveTimer);
+          if (hov !== i) {
+            hov = i;
+            layout();
+          }
+        });
+
+        btn.addEventListener('pointerleave', (e) => {
+          if (open >= 0 || isMob || e.pointerType === 'touch') return;
+          scheduleLeave();
+        });
+
+        btn.addEventListener('click', () => {
+          if (performance.now() < suppressClickUntil) return;
+          if (isMob && open < 0 && hov !== i) {
+            hov = i;
+            layout();
+            panToGarment(i);
+            return;
+          }
+          openG(i);
+        });
+
+        rack!.appendChild(btn);
+        paint(garment, ITEMS[i], 'front');
+        if (animate) {
+          inner.animate(
+            [
+              { transform: 'rotateY(-92deg)', opacity: 0.4 },
+              { transform: 'rotateY(-48deg)', opacity: 1 },
+            ],
+            { duration: 480, delay: Math.min(i, 12) * 30, easing: RAIL_EASE }
+          );
+        }
+        G.push(btn);
+      }
+    };
+
     function layout() {
-      const activeIdx = hov >= 0 ? hov : 0;
+      const activeIdx = hov >= 0 ? Math.min(hov, itemCount() - 1) : carouselIndex;
       setActivePageIdx(activeIdx);
+      const stepPx = RAIL_SLOT;
 
       G.forEach((g, i) => {
-        let dx = 0;
-        if (hov >= 0) dx = (i < hov ? -1 : i > hov ? 1 : 0) * RAIL_OPEN_GAP;
-        const x = RAIL_CX + (i - (RAIL_N - 1) / 2) * RAIL_SLOT + dx;
-        g.style.left = `${x}px`;
-        g.style.zIndex = i === hov ? '30' : String(10 - Math.abs(i - (hov >= 0 ? hov : 4)));
+        const offset = relativeSlot(i);
+        const hoverOffset = hov >= 0 ? relativeSlot(hov) : 0;
+        const dx = hov >= 0 ? Math.sign(offset - hoverOffset) * RAIL_OPEN_GAP : 0;
+        const visible = Math.abs(offset) <= (isMob ? 1 : 3);
+        g.style.left = `${RAIL_CX + offset * stepPx + dx}px`;
+        g.style.zIndex = i === hov ? '30' : String(20 - Math.abs(offset));
+        g.style.visibility = visible && i !== open ? 'visible' : 'hidden';
+        g.style.opacity = visible ? '1' : '0';
+        g.style.pointerEvents = visible ? '' : 'none';
+        g.tabIndex = visible ? 0 : -1;
+        g.setAttribute('aria-hidden', String(!visible));
         g.classList.toggle('face', i === hov);
       });
 
-      if (hov >= 0) {
-        const activeCenter = RAIL_CX + (hov - (RAIL_N - 1) / 2) * RAIL_SLOT;
+      if (hov >= 0 && ITEMS[hov]) {
+        const activeCenter = RAIL_CX + relativeSlot(hov) * stepPx;
         cap!.style.left = `${clampVal(activeCenter, 220, 1280)}px`;
         capName!.textContent = ITEMS[hov].name;
         capPrice!.textContent = ITEMS[hov].soldOut ? `${ITEMS[hov].price} · Sold out` : ITEMS[hov].price;
@@ -332,6 +414,8 @@ export function ClothingRailSection({
       clearTimeout(leaveTimer);
     };
 
+    buildRack(false);
+
     rack.addEventListener('pointerleave', scheduleLeave);
     stageEl.addEventListener('pointerleave', scheduleLeave);
     cap.addEventListener('pointerenter', cancelLeave);
@@ -356,74 +440,60 @@ export function ClothingRailSection({
         storyTrEl.textContent = RAIL_STORIES[cat];
       }
 
+      carouselIndex = 0;
       hov = isMob ? 0 : -1;
       setActivePageIdx(Math.max(0, hov));
+      buildRack(true);
       layout();
-
-      G.forEach((g, idx) => {
-        const inner = g.querySelector('i') as HTMLElement | null;
-        if (!inner) return;
-        paint(inner, ITEMS[idx].spriteIndex);
-        inner.animate(
-          [
-            { transform: 'rotateY(-92deg)', opacity: 0.4 },
-            { transform: 'rotateY(-74deg)', opacity: 1 },
-          ],
-          { duration: 480, delay: idx * 32, easing: RAIL_EASE }
-        );
-      });
     }
 
     let dragPid: number | null = null;
     let dragStartX = 0;
-    let dragStartPan = 0;
+    let dragDistance = 0;
     let didPan = false;
+    let lastWheelAt = 0;
 
     const onPointerDown = (e: PointerEvent) => {
-      if (!isMob || open >= 0 || sec.dataset.ocMode === 'shelf') return;
+      if (open >= 0 || sec.dataset.ocMode === 'shelf') return;
       if ((e.target as HTMLElement | null)?.closest('.oc-cap')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       dragPid = e.pointerId;
       dragStartX = e.clientX;
-      dragStartPan = panNorm;
+      dragDistance = 0;
       didPan = false;
     };
 
     const onPointerMove = (e: PointerEvent) => {
       if (dragPid === null || e.pointerId !== dragPid) return;
-      const dx = e.clientX - dragStartX;
-      if (!didPan && Math.abs(dx) > 8) {
+      dragDistance = e.clientX - dragStartX;
+      if (!didPan && Math.abs(dragDistance) > 10) {
         didPan = true;
         stageEl.classList.add('is-panning');
-        try {
-          stageEl.setPointerCapture(dragPid);
-        } catch {
-          // ignore
-        }
+        stageEl.setPointerCapture(dragPid);
       }
-      if (!didPan) return;
-      const span = Math.max(1, 1430 * currentK - stageEl.clientWidth);
-      panNorm = clampVal(dragStartPan - dx / span, 0, 1);
-      fit();
+      if (didPan) rack.style.transform = `translateX(${Math.max(-140, Math.min(140, dragDistance / currentK))}px)`;
     };
 
     const endPan = (e: PointerEvent) => {
       if (dragPid === null || e.pointerId !== dragPid) return;
+      if (stageEl.hasPointerCapture(dragPid)) stageEl.releasePointerCapture(dragPid);
       dragPid = null;
       stageEl.classList.remove('is-panning');
+      rack.style.transform = '';
       if (didPan) {
-        suppressClickUntil = performance.now() + 80;
+        suppressClickUntil = performance.now() + 200;
+        if (e.type !== 'pointercancel' && Math.abs(dragDistance) > 40) moveCarousel(dragDistance < 0 ? 1 : -1);
         didPan = false;
       }
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (!isMob || open >= 0 || sec.dataset.ocMode === 'shelf') return;
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-        e.preventDefault();
-        const span = Math.max(1, 1430 * currentK - stageEl.clientWidth);
-        panNorm = clampVal(panNorm + e.deltaX / span, 0, 1);
-        fit();
+      if (open >= 0 || sec.dataset.ocMode === 'shelf') return;
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      if (Math.abs(e.deltaX) > 12 && performance.now() - lastWheelAt > 350) {
+        lastWheelAt = performance.now();
+        moveCarousel(e.deltaX > 0 ? 1 : -1);
       }
     };
 
@@ -434,7 +504,8 @@ export function ClothingRailSection({
     stageEl.addEventListener('wheel', onWheel, { passive: false });
 
     function fill(k: number) {
-      numEl!.textContent = `${String(k + 1).padStart(2, '0')} / ${String(RAIL_N).padStart(2, '0')}`;
+      const count = itemCount();
+      numEl!.textContent = `${String(k + 1).padStart(2, '0')} / ${String(count).padStart(2, '0')}`;
       nameEl!.textContent = ITEMS[k].name;
       priceEl!.textContent = ITEMS[k].soldOut ? `${ITEMS[k].price} · Sold out` : ITEMS[k].price;
       setActivePageIdx(k);
@@ -455,15 +526,19 @@ export function ClothingRailSection({
     }
 
     function openG(k: number) {
-      if (open >= 0 || sec!.dataset.ocMode === 'shelf') return;
+      if (!ITEMS[k]) return;
+      if (open >= 0 || sec!.dataset.ocMode === 'shelf' || !ITEMS[k]) return;
       clearTimeout(closeTimer);
       clearTimeout(leaveTimer);
       open = k;
       hov = k;
+      const defaultCw = ITEMS[k].colorways?.[0]?.key ?? 'black';
+      setColorway(defaultCw);
+      colorwayRef.current = defaultCw;
       setViewFace('front');
       layout();
       big!.getAnimations().forEach((a) => a.cancel());
-      paint(big!, ITEMS[k].spriteIndex);
+      paint(big!, ITEMS[k], 'front', defaultCw);
       fill(k);
       const fromTrans = getLiftTransform(k);
       setRailDetOpen(true);
@@ -479,8 +554,12 @@ export function ClothingRailSection({
 
     function step(d: number) {
       if (open < 0) return;
+      const count = itemCount();
       const from = open;
-      open = (open + d + RAIL_N) % RAIL_N;
+      open = (open + d + count) % count;
+      const nextDefaultCw = ITEMS[open]?.colorways?.[0]?.key ?? 'black';
+      setColorway(nextDefaultCw);
+      colorwayRef.current = nextDefaultCw;
       setViewFace('front');
       fill(open);
       G[from].style.visibility = '';
@@ -489,7 +568,7 @@ export function ClothingRailSection({
       layout();
       panToGarment(open);
 
-      paint(big2!, ITEMS[from].spriteIndex);
+      paint(big2!, ITEMS[from], 'front', colorwayRef.current);
       big2!.getAnimations().forEach((a) => a.cancel());
       big2!.animate(
         [
@@ -500,7 +579,7 @@ export function ClothingRailSection({
       );
 
       big!.getAnimations().forEach((a) => a.cancel());
-      paint(big!, ITEMS[open].spriteIndex);
+      paint(big!, ITEMS[open], 'front', nextDefaultCw);
       big!.animate(
         [
           { transform: `translateX(${d * 120}px) scale(.94)`, opacity: 0, filter: 'blur(6px)' },
@@ -538,7 +617,9 @@ export function ClothingRailSection({
       const item = ITEMS[idx];
       if (item.soldOut) return;
       const size = selectedSizeRef.current;
-      const cwLabel = colorwayRef.current.toUpperCase();
+      const matchedCw = item.colorways?.find((c) => c.key === colorwayRef.current) ?? item.colorways?.[0];
+      const cwLabel = (matchedCw?.label ?? colorwayRef.current).toUpperCase();
+      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
       addRailItemRef.current({
         id: `${activeCat}-${item.spriteIndex}-${size}-${cwLabel}`,
         name: item.name,
@@ -548,9 +629,10 @@ export function ClothingRailSection({
         size,
         colorway: cwLabel,
         spriteIndex: item.spriteIndex,
+        imageUrl: activeImg,
         sourceType: 'rail',
       });
-      flyRailToBag(sourceEl, getBagTargetElRef.current(), sheetUrl, item.spriteIndex);
+      flyRailToBag(sourceEl, getBagTargetElRef.current(), sheetUrl, item.spriteIndex, activeImg);
     };
 
     railApiRef.current = {
@@ -571,12 +653,10 @@ export function ClothingRailSection({
           return;
         }
         clearTimeout(leaveTimer);
-        hov = hov < 0 ? (dir > 0 ? 0 : RAIL_N - 1) : (hov + dir + RAIL_N) % RAIL_N;
-        layout();
-        panToGarment(hov);
+        moveCarousel(dir);
       },
       addHoverToBag() {
-        const idx = hov >= 0 ? hov : 0;
+        const idx = hov >= 0 ? hov : carouselIndex;
         addGarmentIdxToBag(idx, G[idx] || cap);
       },
       addDetailToBag() {
@@ -589,8 +669,12 @@ export function ClothingRailSection({
       openDetailAt(idx: number) {
         if (idx >= 0 && idx < ITEMS.length) openG(idx);
       },
+      repaintDetail(face: 'front' | 'back', cwKey: string) {
+        if (open < 0 || !ITEMS[open]) return;
+        paint(big!, ITEMS[open], face, cwKey);
+      },
       getCurrentHoverInfo() {
-        const idx = hov >= 0 ? hov : 0;
+        const idx = hov >= 0 ? hov : carouselIndex;
         const item = ITEMS[idx];
         if (!item) return null;
         return {
@@ -651,15 +735,11 @@ export function ClothingRailSection({
           return;
         }
         if (key === 'ArrowRight') {
-          hov = Math.min(RAIL_N - 1, hov + 1);
-          layout();
-          panToGarment(hov);
+          moveCarousel(1);
         } else if (key === 'ArrowLeft') {
-          hov = hov < 0 ? RAIL_N - 1 : Math.max(0, hov - 1);
-          layout();
-          panToGarment(hov);
-        } else if (key === 'Enter' && hov >= 0) {
-          openG(hov);
+          moveCarousel(-1);
+        } else if (key === 'Enter') {
+          openG(hov >= 0 ? hov : carouselIndex);
         }
       },
     };
@@ -678,6 +758,7 @@ export function ClothingRailSection({
         return;
       }
       if (sec.dataset.ocMode === 'shelf') return;
+      if (e.key === 'Enter' && target?.closest('button, a')) return;
       if (!['ArrowRight', 'ArrowLeft', 'Enter', 'Escape'].includes(e.key)) return;
       if (open >= 0) {
         api.handleKey(e.key);
@@ -921,22 +1002,44 @@ export function ClothingRailSection({
     [selectedShelfSizes]
   );
 
+  // Repaint the enlarged rail garment whenever the user switches colorway hangtag or Front/Back view
+  useEffect(() => {
+    if (!railDetOpen || isShelfMode) return;
+    railApiRef.current?.repaintDetail(viewFace, colorway);
+  }, [railDetOpen, isShelfMode, viewFace, colorway]);
+
   const shelfCount = Math.max(1, shelfItems.length);
   const activeShelfIdx = shelfDetailIdx ?? shelfFocusedIdx;
+  const activeRailCatItems = categories[activeSubKey as RailCategoryKey]?.items ?? [];
+  const railCount = Math.max(1, activeRailCatItems.length);
   const activePageLabel = isShelfMode
     ? `${String((activeShelfIdx % shelfCount) + 1).padStart(2, '0')} / ${String(shelfItems.length).padStart(2, '0')}`
-    : `${String(activePageIdx + 1).padStart(2, '0')} / ${String(RAIL_N).padStart(2, '0')}`;
+    : `${String((activePageIdx % railCount) + 1).padStart(2, '0')} / ${String(railCount).padStart(2, '0')}`;
   const pageProgress = isShelfMode
     ? ((activeShelfIdx % shelfCount) + 1) / shelfCount
-    : (activePageIdx + 1) / RAIL_N;
+    : ((activePageIdx % railCount) + 1) / railCount;
 
   const detOpen = isShelfMode ? shelfDetailIdx !== null : railDetOpen;
   const activeShelfDetailItem =
     isShelfMode && shelfDetailIdx !== null ? (shelfItems[shelfDetailIdx] ?? null) : null;
   const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
-  const activeRailItem = isShelfMode
-    ? undefined
-    : categories[activeSubKey as RailCategoryKey]?.items[activePageIdx];
+  const activeRailItem = isShelfMode ? undefined : activeRailCatItems[activePageIdx];
+  const activeRailColorways = useMemo(
+    () =>
+      activeRailItem?.colorways && activeRailItem.colorways.length > 0
+        ? activeRailItem.colorways.map((c) => ({ key: c.key, label: c.label, swatch: c.swatch }))
+        : undefined,
+    [activeRailItem]
+  );
+  const hasDedicatedBackImage = useMemo(() => {
+    if (isShelfMode || !activeRailItem) return false;
+    if (activeRailItem.colorways && activeRailItem.colorways.length > 0) {
+      const cw =
+        activeRailItem.colorways.find((c) => c.key === colorway) ?? activeRailItem.colorways[0];
+      return Boolean(cw?.backImageUrl);
+    }
+    return Boolean(activeRailItem.backImageUrl);
+  }, [activeRailItem, colorway, isShelfMode]);
   const railSoldOut = Boolean(activeRailItem?.soldOut);
   const detailSoldOut = activeShelfDetailItem
     ? Boolean(activeShelfDetailItem.soldOut)
@@ -964,7 +1067,7 @@ export function ClothingRailSection({
       </div>
 
       <RailHeader
-        subTabs={deptMeta.subTabs}
+        subTabs={deptMeta.subTabs.filter((tab) => !tab.railCat || categories[tab.railCat]?.items.length > 0)}
         activeSubKey={activeSubKey}
         onSelectSubTab={handleSelectSubTab}
         departmentLabel={activeSubMeta.label}
@@ -976,7 +1079,7 @@ export function ClothingRailSection({
         detOpen={detOpen}
       />
 
-      <div className="oc-stage" data-oc-stage>
+      <div className="oc-stage" data-oc-stage role="region" aria-roledescription="carousel" aria-label="Virtual store carousel" tabIndex={0}>
         {/* Horizontal 4-Pane Carousel Track (Store/Clothing | Caps | Bags | Shoes) */}
         <div
           className="oc-carousel-track"
@@ -1084,7 +1187,7 @@ export function ClothingRailSection({
         </div>
 
         {/* Store Info Popover (triggered by bottom 'i' button) */}
-        {infoOpen && stickyVisible && !detOpen && !mobileDrawerTarget && (
+        {infoOpen && stickyVisible && storeInView && !detOpen && !mobileDrawerTarget && (
           <div className="oc-info-popover oc-dimmer" role="dialog" aria-label="Virtual store guide">
             <div className="oc-info-popover-head">
               <span>{storefront.guideTitle}</span>
@@ -1101,9 +1204,10 @@ export function ClothingRailSection({
 
         {/* Bottom-Center Floating Sticky Apple Liquid Glass Product Switcher Bar */}
         <nav
-          className={`oc-dept-bar oc-dimmer${stickyVisible && !detOpen && !mobileDrawerTarget ? ' is-visible' : ''}`}
+          className={`oc-dept-bar oc-dimmer${stickyVisible && storeInView && !detOpen && !mobileDrawerTarget ? ' is-visible' : ''}`}
           role="tablist"
           aria-label="Store product switch"
+          inert={!stickyVisible || !storeInView || detOpen || Boolean(mobileDrawerTarget)}
         >
           {STORE_DEPARTMENTS.map((dept) => {
             const active = activeDept === dept.key;
@@ -1142,6 +1246,8 @@ export function ClothingRailSection({
         sizes={activeSizes}
         selectedSize={selectedSize}
         colorway={colorway}
+        colorways={activeRailColorways}
+        hasDedicatedBackImage={hasDedicatedBackImage}
         viewFace={viewFace}
         shelfDetailItem={activeShelfDetailItem}
         shelfIndexLabel={activePageLabel}

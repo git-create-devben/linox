@@ -5,6 +5,7 @@ import type {
   RunwayProduct,
   StoreCatalog,
 } from '@/types/catalog';
+import { CAMPAIGN_LOOKS } from './campaign-looks';
 
 const ASSET_BASE = (process.env.NEXT_PUBLIC_ASSET_BASE_URL ?? '/assets').replace(/\/$/, '');
 const asset = (file: string) => `${ASSET_BASE}/${file}`;
@@ -219,7 +220,10 @@ export const RUNWAY_PRODUCTS: Record<string, RunwayProduct> = {
   },
 };
 
-export const RUNWAY_LOOKS: RunwayLook[] = [
+export const RUNWAY_LOOKS: RunwayLook[] = CAMPAIGN_LOOKS;
+
+// Disabled legacy placeholders: retained for reference, excluded from the hero.
+export const ARCHIVED_RUNWAY_LOOKS: RunwayLook[] = [
   {
     key: '8KREEE',
     name: 'LINØX Drop 01',
@@ -340,6 +344,16 @@ export const RAIL_CATEGORIES: Record<RailCategoryKey, RailCategory> = {
       { name: 'Heavy Sweatpant', price: '₦132,500', spriteIndex: 7 },
       { name: 'Pleated Wool Trouser', price: '₦246,500', spriteIndex: 8 },
       { name: 'Parachute Pant', price: '₦195,500', spriteIndex: 5 },
+    ],
+  },
+  jorts: {
+    key: 'jorts',
+    label: 'Jorts',
+    title: 'Jorts.',
+    items: [
+      { name: 'Wide Cargo Jort', price: '₦145,000', spriteIndex: 1 },
+      { name: 'Washed Carpenter Jort', price: '₦135,000', spriteIndex: 3 },
+      { name: 'Drawstring Sweat Short', price: '₦110,000', spriteIndex: 7 },
     ],
   },
   hoodies: {

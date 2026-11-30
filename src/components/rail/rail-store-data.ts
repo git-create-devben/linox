@@ -38,6 +38,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
     label: 'Clothing',
     viewMode: 'rail',
     sizes: ['S', 'M', 'L', 'XL'],
+    // Jorts is temporarily hidden; its inventory remains available for later.
     subTabs: RAIL_TAB_KEYS.map((k) => ({
       key: k,
       label: k.charAt(0).toUpperCase() + k.slice(1),
@@ -47,13 +48,15 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
         k === 'shirts'
           ? 'Heavyweight washed jersey and studio tees cut with dropped shoulders.'
           : k === 'trousers'
-            ? 'Wide-cut pleated wool trousers and washed carpenter denim.'
-            : k === 'hoodies'
-              ? 'Dense 520gsm loop-back cotton fleece with tonal crest embroidery.'
-              : k === 'outerwear'
-                ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
-                : 'Vaulted LINØX studio editions held back from the mainline drop.',
-    })),
+            ? 'Wide-cut pleated wool trousers, camo cargos, and washed carpenter denim.'
+            : k === 'jorts'
+              ? 'Below-the-knee carpenter jorts, zip cargos, and heavyweight sweat shorts.'
+              : k === 'hoodies'
+                ? 'Dense 520gsm loop-back cotton fleece with tonal crest embroidery.'
+                : k === 'outerwear'
+                  ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
+                  : 'Vaulted LINØX studio editions held back from the mainline drop.',
+    })).filter((tab) => tab.key !== 'jorts'),
   },
   {
     key: 'caps',

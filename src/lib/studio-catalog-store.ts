@@ -8,7 +8,7 @@ import {
   sortByOrder,
   type StoredStudioProduct,
 } from './studio-catalog-order';
-import type { StudioProduct } from './studio-types';
+import { normalizeStudioProduct, type StudioProduct } from './studio-types';
 
 export const STUDIO_PRODUCTS_COLLECTION = 'studio_products';
 
@@ -40,7 +40,7 @@ async function loadCatalog(): Promise<StoredStudioProduct[]> {
 export async function getStudioProducts(options?: {
   includeUnpublished?: boolean;
 }): Promise<StudioProduct[]> {
-  const products = (await loadCatalog()).map((d) => d.product);
+  const products = (await loadCatalog()).map((d) => normalizeStudioProduct(d.product));
   return options?.includeUnpublished ? products : products.filter((p) => p.published);
 }
 
@@ -57,7 +57,7 @@ export async function getStudioProductByKey(key: string): Promise<StudioProduct 
 }
 
 export async function upsertStudioProduct(product: StudioProduct): Promise<StudioProduct> {
-  const updated: StudioProduct = { ...product, updatedAt: new Date().toISOString() };
+  const updated: StudioProduct = { ...normalizeStudioProduct(product), updatedAt: new Date().toISOString() };
   const ref = productRef(product.key);
   await getFirebaseAdminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);

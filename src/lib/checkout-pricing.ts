@@ -179,9 +179,16 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
         const category = Object.prototype.hasOwnProperty.call(catalog.railCategories, catKey)
           ? catalog.railCategories[catKey]
           : undefined;
-        const railItem = category?.items.find((it) => it.spriteIndex === line.spriteIndex);
+        const railItem =
+          category?.items.find((it) => it.spriteIndex === line.spriteIndex) ??
+          category?.items[line.spriteIndex];
         if (!category || !railItem) return unavailable();
         if (railItem.soldOut) return unavailable(railItem.name);
+        const matchedCw = railItem.colorways?.find(
+          (cw) =>
+            cw.label.toUpperCase() === line.colorway.toUpperCase() ||
+            cw.key.toUpperCase() === line.colorway.toUpperCase()
+        );
         item = {
           id: `rail-${catKey}-${line.spriteIndex}-${line.size}-${line.colorway}`,
           name: railItem.name,
@@ -189,6 +196,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           category: category.label,
           quantity: line.quantity,
           price: parsePriceString(railItem.price),
+          imageUrl: matchedCw?.imageUrl ?? railItem.imageUrl,
         };
         break;
       }

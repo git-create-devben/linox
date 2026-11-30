@@ -30,6 +30,7 @@ interface BuilderPhotoStageProps {
   photoSrc: string;
   spinFrames?: StudioSpinFrame[];
   instantOverlays?: InstantSlotOverlay[];
+  avatarLayers?: Partial<Record<MaisonCategoryKey, string>>;
   renderBadge?: string;
   zoomed: boolean;
 }
@@ -46,6 +47,7 @@ export function BuilderPhotoStage({
   photoSrc,
   spinFrames = [],
   instantOverlays = [],
+  avatarLayers,
   renderBadge,
   zoomed,
 }: BuilderPhotoStageProps) {
@@ -70,10 +72,20 @@ export function BuilderPhotoStage({
   const imagesCacheRef = useRef<Partial<Record<AssetKey, HTMLImageElement>>>({});
   const masksCacheRef = useRef<Partial<Record<string, HTMLImageElement>>>({});
   const maskedLayersRef = useRef<Partial<Record<string, HTMLCanvasElement>>>({});
+  const dynamicImagesCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const glintRef = useRef<HTMLDivElement | null>(null);
   const animRafRef = useRef(0);
   const [ready, setReady] = useState(false);
+  const [dynamicReadyTick, setDynamicReadyTick] = useState(0);
+
+  const hasAvatarLayers = useMemo(
+    () => Boolean(avatarLayers && Object.values(avatarLayers).some(Boolean)),
+    [avatarLayers]
+  );
+  const useCompositeCanvas = useInstantFemaleMasks || hasAvatarLayers;
+  const allowFemaleBuiltinMasks =
+    useInstantFemaleMasks || (hasAvatarLayers && photoSrc === MAISON_MODEL_IMAGES.base);
 
   const modelFrames = useMemo(
     () => spinFrames.filter((f) => f.kind === 'model'),
@@ -128,7 +140,7 @@ export function BuilderPhotoStage({
     stageRef,
     () => ({
       captureCurrentDataUrl: () => {
-        if (useInstantFemaleMasks && canvasRef.current) {
+        if (useCompositeCanvas && canvasRef.current) {
           try {
             return canvasRef.current.toDataURL('image/png');
           } catch {
@@ -138,7 +150,7 @@ export function BuilderPhotoStage({
         return null;
       },
     }),
-    [useInstantFemaleMasks]
+    [useCompositeCanvas]
   );
 
   // Preload instant Female high-res photo cutouts & soft region masks once
@@ -197,9 +209,45 @@ export function BuilderPhotoStage({
     };
   }, []);
 
-  // Draw photorealistic Female composite when wearing Sora pieces
+  // Preload dynamic base photo & pre-baked per-garment avatar layers
   useEffect(() => {
-    if (!useInstantFemaleMasks || !ready) return;
+    if (!hasAvatarLayers) return;
+    let cancelled = false;
+    const urls = [photoSrc, ...Object.values(avatarLayers ?? {}).filter((u): u is string => Boolean(u))];
+    const missing = urls.filter((url) => !dynamicImagesCacheRef.current.has(url));
+    if (missing.length === 0) return;
+
+    for (const url of missing) {
+      const im = new Image();
+      im.onload = () => {
+        dynamicImagesCacheRef.current.set(url, im);
+        if (!cancelled) setDynamicReadyTick((t) => t + 1);
+      };
+      im.onerror = () => {
+        if (!cancelled) setDynamicReadyTick((t) => t + 1);
+      };
+      im.src = url;
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hasAvatarLayers, photoSrc, avatarLayers]);
+
+  const dynamicAssetsLoaded = useMemo(() => {
+    void dynamicReadyTick;
+    if (!hasAvatarLayers) return true;
+    if (!dynamicImagesCacheRef.current.has(photoSrc)) return false;
+    return Object.values(avatarLayers ?? {}).every(
+      (url) => !url || dynamicImagesCacheRef.current.has(url)
+    );
+  }, [hasAvatarLayers, photoSrc, avatarLayers, dynamicReadyTick]);
+
+  const canRenderComposite = useCompositeCanvas && (useInstantFemaleMasks ? ready : dynamicAssetsLoaded && (!allowFemaleBuiltinMasks || ready));
+
+  // Draw photorealistic composite when wearing Sora masks or pre-baked avatar layers
+  useEffect(() => {
+    if (!canRenderComposite) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -213,21 +261,28 @@ export function BuilderPhotoStage({
     const offCtx = offscreenRef.current.getContext('2d');
     if (!offCtx) return;
 
-    const getLayerSource = (itemKey: string): CanvasImageSource | undefined =>
-      itemKey.endsWith('1')
-        ? imagesCacheRef.current.base
-        : maskedLayersRef.current[itemKey];
+    const getLayerSource = (cat: MaisonCategoryKey, itemKey: string): CanvasImageSource | undefined => {
+      const dynamicUrl = avatarLayers?.[cat];
+      if (dynamicUrl) {
+        return dynamicImagesCacheRef.current.get(dynamicUrl);
+      }
+      if (!allowFemaleBuiltinMasks || itemKey.endsWith('1')) return undefined;
+      return maskedLayersRef.current[itemKey];
+    };
+
+    const baseSource =
+      dynamicImagesCacheRef.current.get(photoSrc) ??
+      (allowFemaleBuiltinMasks ? imagesCacheRef.current.base : undefined);
 
     const renderFrame = (sweepCat: MaisonCategoryKey | null, progress: number) => {
       ctx.clearRect(0, 0, 1360, 2048);
-      const base = imagesCacheRef.current.base;
-      if (base) ctx.drawImage(base, 0, 0, 1360, 2048);
+      if (baseSource) ctx.drawImage(baseSource, 0, 0, 1360, 2048);
 
       const drawOrder: MaisonCategoryKey[] = ['s', 'k', 't', 'g'];
       for (const c of drawOrder) {
         const itemKey = look[c];
-        if (!itemKey || itemKey.endsWith('1')) continue;
-        const layer = getLayerSource(itemKey);
+        if (!itemKey) continue;
+        const layer = getLayerSource(c, itemKey);
         if (!layer) continue;
 
         if (c === sweepCat && progress < 1) {
@@ -238,7 +293,7 @@ export function BuilderPhotoStage({
 
           offCtx.clearRect(0, 0, 1360, 2048);
           offCtx.globalCompositeOperation = 'source-over';
-          offCtx.drawImage(layer, 0, 0);
+          offCtx.drawImage(layer, 0, 0, 1360, 2048);
           offCtx.globalCompositeOperation = 'destination-in';
           const fade = 44;
           const grad = offCtx.createLinearGradient(0, sweepY - fade, 0, sweepY + 2);
@@ -297,7 +352,7 @@ export function BuilderPhotoStage({
       }
     };
     animRafRef.current = requestAnimationFrame(tick);
-  }, [useInstantFemaleMasks, ready, look, lastChangedCat, swapTick]);
+  }, [canRenderComposite, allowFemaleBuiltinMasks, photoSrc, avatarLayers, look, lastChangedCat, swapTick]);
 
   const safeIdx = hasMultiAngle
     ? ((angleIdx % activeFrames.length) + activeFrames.length) % activeFrames.length
@@ -361,7 +416,7 @@ export function BuilderPhotoStage({
   const rxPx = `${((hasMultiAngle ? Math.sin((activeAngleDeg * Math.PI) / 180) * 14 : ryDeg * 0.35)).toFixed(1)}px`;
   const showingModelSpinFrame =
     Boolean(activeFrame && activeFrame.kind === 'model') &&
-    (!useInstantFemaleMasks || safeIdx !== 0);
+    (!useCompositeCanvas || safeIdx !== 0);
   const displayedImgSrc = showingModelSpinFrame && activeFrame ? activeFrame.url : photoSrc;
   const showOverlays = !showingModelSpinFrame && instantOverlays.length > 0;
 
@@ -449,13 +504,13 @@ export function BuilderPhotoStage({
             } as React.CSSProperties
           }
         >
-          {useInstantFemaleMasks && !showingModelSpinFrame ? (
+          {useCompositeCanvas && !showingModelSpinFrame ? (
             <>
               <img
-                src={MAISON_MODEL_IMAGES.base}
+                src={photoSrc}
                 alt={figureAlt}
                 className="me-fallback-img"
-                style={{ opacity: ready ? 0 : 1 }}
+                style={{ opacity: canRenderComposite ? 0 : 1 }}
               />
               <canvas
                 ref={canvasRef}

@@ -34,6 +34,7 @@ function catalog(): PricingCatalog {
     railCategories: {
       shirts: { key: 'shirts', label: 'Shirts', title: 'Shirts.', items: [{ name: 'Skull Tee', price: '₦81,500', spriteIndex: 0 }] },
       trousers: { key: 'trousers', label: 'Trousers', title: 'Trousers.', items: [] },
+      jorts: { key: 'jorts', label: 'Jorts', title: 'Jorts.', items: [] },
       hoodies: { key: 'hoodies', label: 'Hoodies', title: 'Hoodies.', items: [] },
       outerwear: { key: 'outerwear', label: 'Outerwear', title: 'Outerwear.', items: [] },
       archive: { key: 'archive', label: 'Archive', title: 'Archive.', items: [] },

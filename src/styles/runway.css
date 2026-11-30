@@ -193,14 +193,15 @@ runway-section.rw {
 
 .rw__figure {
   position: relative;
-  height: var(--rw-model-h);
+  height: calc(var(--rw-model-h) * var(--rw-height-scale, 1));
   aspect-ratio: var(--rw-ar, 0.5625);
 }
 
-[data-rw-model][data-index="0"] .rw__figure,
-[data-rw-hero][data-index="0"] .rw__figure {
-  --rw-ar: 0.78;
+.rw [data-framing='portrait'] .rw__art {
+  mask-image: linear-gradient(#000 0 88%, transparent 100%);
 }
+
+.rw [data-framing='portrait'] .rw__shadow { display: none; }
 
 .rw__art {
   position: absolute;
@@ -292,10 +293,6 @@ runway-section.rw {
   inset: 0;
   z-index: 2;
   pointer-events: none;
-}
-
-.rw--popup .rw__hero .rw__pins {
-  display: none !important;
 }
 
 .rw__pin {
@@ -753,6 +750,37 @@ runway-section.rw {
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.rw__campaign {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 24px;
+  padding: 32px var(--rw-panel-pad);
+}
+
+.rw__campaign h3 {
+  margin: 0;
+  font-family: var(--rw-hf);
+  font-size: clamp(28px, 3.3vw, 56px);
+  font-weight: var(--rw-hw);
+  line-height: 1.08;
+}
+
+.rw__campaign p {
+  margin: 0 0 24px;
+  color: var(--rw-muted);
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.rw__campaign .rw__cta {
+  width: 100%;
+  text-decoration: none;
+  gap: 16px;
 }
 
 .rw__mhead {
@@ -2568,4 +2596,3 @@ runway-section.rw {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
 }
-

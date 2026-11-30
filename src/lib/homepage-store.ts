@@ -1,6 +1,7 @@
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { getDefaultHomePageConfig, normalizeHomePageConfig } from '@/lib/homepage-normalize';
 import { DEFAULT_HOME_HERO, DEFAULT_HOME_STOREFRONT, type HomePageConfig } from '@/types/homepage';
+import { buildCampaignCatalog } from '@/lib/campaign-looks';
 
 export { DEFAULT_HOME_HERO, DEFAULT_HOME_STOREFRONT };
 export { getDefaultHomePageConfig, normalizeHomePageConfig };
@@ -20,7 +21,16 @@ async function writeHomepage(config: HomePageConfig): Promise<void> {
 export async function getHomePageConfig(): Promise<HomePageConfig> {
   const snap = await homepageDoc().get();
   const raw = snap.exists ? (snap.data() as Partial<HomePageConfig>) : null;
-  return raw ? normalizeHomePageConfig(raw) : getDefaultHomePageConfig();
+  const config = raw ? normalizeHomePageConfig(raw) : getDefaultHomePageConfig();
+  // Preview local photos without publishing CMS URLs before the asset files ship.
+  if (process.env.NODE_ENV === 'development' && process.env.LINOX_CAMPAIGN_PREVIEW === '1') {
+    return {
+      ...config,
+      hero: { ...config.hero, subtitle: 'Six looks. The street edit. Discover the details.' },
+      ...buildCampaignCatalog(config.looks, config.runwayProducts, config.railCategories),
+    };
+  }
+  return config;
 }
 
 /** Validate and persist updated Home Page CMS configuration. */

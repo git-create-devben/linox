@@ -1,0 +1,153 @@
+import { NEW_ARRIVAL_PRODUCTS } from './new-arrivals';
+import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
+
+/** Photo-based campaign portraits; product tags are added separately in the CMS. */
+export const CAMPAIGN_LOOKS: RunwayLook[] = [
+  {
+    key: 'campaign-street-uniform',
+    name: 'Street Uniform — Black',
+    description: 'The graphic tee. Eyelet detailing. Wide-cut jorts and wheat boots. LINØX on the street.',
+    image640: '/assets/campaign/street-uniform.webp',
+    image1080: '/assets/campaign/street-uniform.webp',
+    imageWidth: 1024,
+    imageHeight: 1536,
+    outfitPieces: [
+      { name: 'LINØX Black Sunburst Graphic Tee', image: '/assets/campaign/pieces/black-graphic-tee.webp' },
+      { name: 'LINØX Black Eyelet Jorts', image: '/assets/campaign/pieces/black-eyelet-jorts.webp' },
+    ],
+    pins: [],
+  },
+  {
+    key: 'campaign-graphic-rib',
+    name: 'Graphic Rib — White',
+    description: 'Black-trim ribbing, illustrated graphics and woodland camo cargo jorts.',
+    image640: '/assets/campaign/graphic-rib-standing-v3.webp',
+    image1080: '/assets/campaign/graphic-rib-standing-v3.webp',
+    imageWidth: 1024,
+    imageHeight: 1536,
+    outfitPieces: [
+      { name: 'LINØX Illustrated Rib Tank', image: '/assets/campaign/pieces/white-graphic-tank.webp' },
+      { name: 'LINØX Camo Zip Cargo Jorts', image: '/assets/drop/linox-camo-zip-cargo-jorts.webp' },
+    ],
+    pins: [],
+  },
+  {
+    key: 'campaign-embellished-denim',
+    name: 'Embellished Denim',
+    description: 'A clean white tee above extra-wide denim. Rhinestones, embroidery and patches make every detail count.',
+    image640: '/assets/campaign/embellished-denim.webp',
+    image1080: '/assets/campaign/embellished-denim.webp',
+    imageWidth: 871,
+    imageHeight: 1806,
+    outfitPieces: [
+      { name: 'LINØX White Sunburst Tee', image: '/assets/campaign/pieces/white-lx-tee.webp' },
+      { name: 'LINØX Embellished Wide Jeans', image: '/assets/campaign/pieces/embellished-jeans.webp' },
+    ],
+    pins: [],
+  },
+  {
+    key: 'beyond-limits-01',
+    name: 'Beyond Limits — Charcoal',
+    description: 'Washed charcoal jersey, camo jorts and the original LINØX look.',
+    image640: '/assets/campaign/charcoal-camo-bag-v2.webp',
+    image1080: '/assets/campaign/charcoal-camo-bag-v2.webp',
+    imageWidth: 1024,
+    imageHeight: 1536,
+    outfitPieces: [
+      { name: 'LINØX Washed Charcoal Bucket Hat', image: '/assets/drop/linox-washed-charcoal-bucket-hat.webp' },
+      { name: 'LINØX Vintage Washed Tee — Charcoal', image: '/assets/drop/linox-vintage-washed-tee-charcoal-front.webp' },
+      { name: 'LINØX Camo Utility Crossbody', image: '/assets/drop/linox-camo-utility-crossbody.webp' },
+      { name: 'LINØX Camo Zip Cargo Jorts', image: '/assets/drop/linox-camo-zip-cargo-jorts.webp' },
+    ],
+    pins: [],
+  },
+  {
+    key: 'campaign-pink-star',
+    name: 'Beyond the Limit — Pink',
+    description: 'A boxy pink star tee and black carpenter jorts, finished with neon-green LINØX lettering.',
+    image640: '/assets/campaign/pink-star-styled-v2.webp',
+    image1080: '/assets/campaign/pink-star-styled-v2.webp',
+    imageWidth: 1024,
+    imageHeight: 1536,
+    outfitPieces: [
+      { name: 'LINØX Beyond the Limit Star Tee — Pink', image: '/assets/drop/lookbook/beyond-the-limit-star-tee-soft-pink-front.webp' },
+      { name: 'LINØX Classic Carpenter Jorts — Black & Neon', image: '/assets/drop/lookbook/carpenter-jorts-classic-black-neon-front.webp' },
+    ],
+    pins: [],
+  },
+  {
+    key: 'campaign-ash-cartoon',
+    name: 'Beyond the Limit — Ash',
+    description: 'Washed ash-grey graphics. A cropped cartoon tee paired with the slash-edition carpenter jorts.',
+    image640: '/assets/campaign/ash-cartoon-standing-v3.webp',
+    image1080: '/assets/campaign/ash-cartoon-standing-v3.webp',
+    imageWidth: 1024,
+    imageHeight: 1536,
+    outfitPieces: [
+      { name: 'LINØX Cartoon Cap Tee — Washed Ash', image: '/assets/drop/lookbook/beyond-the-limit-cartoon-cap-tee-washed-ash-front.webp' },
+      { name: 'LINØX Slash Carpenter Jorts — Ash Grey', image: '/assets/drop/lookbook/carpenter-jorts-slash-ash-grey-front.webp' },
+    ],
+    pins: [],
+  },
+];
+
+/** An explicit six-look selection replaces the disabled prototype avatars. */
+export function buildCampaignLineup(stored: readonly RunwayLook[]): RunwayLook[] {
+  return CAMPAIGN_LOOKS.map((look) => ({
+    ...look,
+    pins: stored.find((candidate) => candidate.key === look.key)?.pins ?? look.pins,
+  }));
+}
+
+/** Connect every campaign garment to the original product-card and bag flow.
+ * Existing catalog prices/variants win; new garments start at the admin's ₦0 placeholder.
+ * Sprite-only prototype clothes stay in the stored config, but are disabled in this drop.
+ */
+export function buildCampaignCatalog(
+  storedLooks: readonly RunwayLook[],
+  storedProducts: Record<string, RunwayProduct>,
+  storedRails: Record<RailCategoryKey, RailCategory>,
+) {
+  const products: Record<string, RunwayProduct> = Object.fromEntries(
+    Object.entries(NEW_ARRIVAL_PRODUCTS).map(([id, product]) => [id, storedProducts[id] ?? { ...product }]),
+  );
+  const rails = Object.fromEntries(Object.entries(storedRails).map(([key, category]) => [key, {
+    ...category,
+    items: category.items.filter((item) => Boolean(item.imageUrl && /\/assets\/(drop|campaign)\//.test(item.imageUrl))),
+  }])) as Record<RailCategoryKey, RailCategory>;
+  const pieces = [...new Map(CAMPAIGN_LOOKS.flatMap((look) => look.outfitPieces ?? []).map((piece) => [piece.image, piece])).values()];
+  const ids = new Map<string, string>();
+  pieces.forEach((piece, index) => {
+    const existing = Object.values(storedProducts).find((product) => product.image === piece.image);
+    const rail = Object.values(rails).flatMap((category) => category.items).find((item) =>
+      item.imageUrl === piece.image || item.colorways?.some((color) => color.imageUrl === piece.image));
+    const id = existing?.id ?? `campaign-${piece.image.split('/').pop()!.replace(/\.[^.]+$/, '')}`;
+    const sizes = /hat|crossbody/i.test(piece.name) ? ['OS'] : ['S', 'M', 'L', 'XL'];
+    const railPrice = Number((rail?.price ?? '0').replace(/[^\d.]/g, '')) || 0;
+    const price = existing?.price ?? railPrice;
+    products[id] = existing ? { ...existing } : {
+      id, name: piece.name, vendor: 'LINØX', type: 'LINØX Collection',
+      price, priceStr: `₦${price.toLocaleString('en-NG')}`,
+      image: piece.image, w: 400, h: 500, sw: 160, sh: 200,
+      legend: 'Size', sizes,
+      // Reserved stable IDs for these campaign garments, independent of the old Shopify dummy IDs.
+      variants: sizes.map((size, sizeIndex) => ({ id: 79000000000000 + index * 100 + sizeIndex, a: true, o: [size] })),
+      url: '#store-clothing',
+      ...(rail?.soldOut ? { soldOut: true } : {}),
+    };
+    ids.set(piece.image, id);
+  });
+  const looks = buildCampaignLineup(storedLooks).map((look) => ({
+    ...look,
+    pins: (look.outfitPieces ?? []).map((piece, index) => {
+      const productId = ids.get(piece.image)!;
+      const savedPin = storedLooks.find((stored) => stored.key === look.key)?.pins.find((pin) => pin.productId === productId);
+      // The replacement portrait's hat crown is above the old face-level hotspot.
+      if (look.key === 'beyond-limits-01' && piece.image.endsWith('linox-washed-charcoal-bucket-hat.webp')) {
+        return { ...savedPin, productId, x: 50, y: 4 };
+      }
+      return savedPin ?? { productId, x: index === 0 ? 46 : 52, y: index === 0 ? 35 : 65 };
+    }),
+  }));
+  return { looks, runwayProducts: products, railCategories: rails };
+}

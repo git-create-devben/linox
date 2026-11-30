@@ -1,3 +1,4 @@
+import { NewArrivalsSection } from '@/components/NewArrivalsSection';
 import { AnnouncementTag } from '@/components/announcement/AnnouncementTag';
 import { ClothingRailSection } from '@/components/ClothingRailSection';
 import { RunwaySection } from '@/components/RunwaySection';
@@ -30,6 +31,7 @@ export default async function HomePage() {
           storefrontConfig={homeConfig.storefront}
           shelfProducts={homeConfig.shelfProducts}
         />
+        <NewArrivalsSection products={homeConfig.runwayProducts} />
       </main>
     </StylingBagProvider>
   );

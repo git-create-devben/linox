@@ -1,0 +1,322 @@
+{
+  "generator": "LINØX local garment patterns v1",
+  "approximate": true,
+  "rigged": false,
+  "products": [
+    {
+      "key": "linox-globe-heart-womens-tank",
+      "pattern": "tank",
+      "url": "/assets/3d/local/linox-globe-heart-womens-tank.34d6a61c2ee4.glb",
+      "bytes": 95440,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-crimson-bottom",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-tracksuit-black-crimson-bottom.39a295ca4525.glb",
+      "bytes": 77096,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-white-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-black-white-jacket.5bc2b2fc2a07.glb",
+      "bytes": 123432,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-black-graphic-tee",
+      "pattern": "tee",
+      "url": "/assets/3d/local/campaign-black-graphic-tee.90213df40195.glb",
+      "bytes": 83352,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-camo-zip-cargo-jorts",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-camo-zip-cargo-jorts.9d60385bf41f.glb",
+      "bytes": 95044,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-body-hug-womens-soft-pink",
+      "pattern": "crop",
+      "url": "/assets/3d/local/linox-body-hug-womens-soft-pink.1da6eaa64b45.glb",
+      "bytes": 86020,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-white-bottom",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-tracksuit-black-white-bottom.89d2c7479293.glb",
+      "bytes": 78892,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-crimson-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-black-crimson-jacket.72e18acf32b0.glb",
+      "bytes": 119028,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-body-hug-womens-black",
+      "pattern": "crop",
+      "url": "/assets/3d/local/linox-body-hug-womens-black.2fbfa1ef6eb1.glb",
+      "bytes": 87124,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-body-hug-womens-ash-grey",
+      "pattern": "crop",
+      "url": "/assets/3d/local/linox-body-hug-womens-ash-grey.32cd4ef0ab92.glb",
+      "bytes": 93324,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-vintage-washed-tee-charcoal",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-vintage-washed-tee-charcoal.4a3c37fc6e93.glb",
+      "bytes": 126752,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-varsity-chenille-carpenter-jorts",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-varsity-chenille-carpenter-jorts.76f5e0dbfe34.glb",
+      "bytes": 142024,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-carpenter-jorts-slash-black-neon-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-carpenter-jorts-slash-black-neon-front.837d900ea652.glb",
+      "bytes": 122336,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-drawstring-cargo-sweat-shorts",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-drawstring-cargo-sweat-shorts.27353a36f05d.glb",
+      "bytes": 76972,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-carpenter-jorts-slash",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-carpenter-jorts-slash.b644853903c3.glb",
+      "bytes": 123020,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-carpenter-jorts-slash-ash-grey-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/campaign-carpenter-jorts-slash-ash-grey-front.1f1aa423005d.glb",
+      "bytes": 89256,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-body-hug-mens-soft-pink",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-body-hug-mens-soft-pink.9715306f059e.glb",
+      "bytes": 93332,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-reflective-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-black-reflective-jacket.4e3bb53b5b36.glb",
+      "bytes": 129872,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-white-lx-tee",
+      "pattern": "tee",
+      "url": "/assets/3d/local/campaign-white-lx-tee.a71ba9fc149e.glb",
+      "bytes": 76732,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-varsity-chenille-carpenter-jorts-ash-grey-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-varsity-chenille-carpenter-jorts-ash-grey-front.100277cdeb4c.glb",
+      "bytes": 151720,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-rust-black-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-rust-black-jacket.9b79a951729e.glb",
+      "bytes": 136204,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-carpenter-jorts-classic-ash-grey-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-carpenter-jorts-classic-ash-grey-front.280a765f30c3.glb",
+      "bytes": 142616,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-black-reflective-bottom",
+      "pattern": "trousers",
+      "url": "/assets/3d/local/linox-tracksuit-black-reflective-bottom.7192f1952263.glb",
+      "bytes": 96496,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-rust-black-bottom",
+      "pattern": "trousers",
+      "url": "/assets/3d/local/linox-tracksuit-rust-black-bottom.bb749e064fe3.glb",
+      "bytes": 99704,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-black-eyelet-jorts",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/campaign-black-eyelet-jorts.bffbbbcc0eb0.glb",
+      "bytes": 79612,
+      "backArtwork": false
+    },
+    {
+      "key": "campaign-embellished-jeans",
+      "pattern": "trousers",
+      "url": "/assets/3d/local/campaign-embellished-jeans.8c4b1e05f265.glb",
+      "bytes": 119096,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-tracksuit-white-blue-bottom",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-tracksuit-white-blue-bottom.96a27f21186d.glb",
+      "bytes": 77920,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-white-blue-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-white-blue-jacket.a71ad5b83582.glb",
+      "bytes": 119500,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-carpenter-jorts-classic-black-neon-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/campaign-carpenter-jorts-classic-black-neon-front.9867064e07bb.glb",
+      "bytes": 67932,
+      "backArtwork": false
+    },
+    {
+      "key": "campaign-white-graphic-tank",
+      "pattern": "tank",
+      "url": "/assets/3d/local/campaign-white-graphic-tank.f9267464a13f.glb",
+      "bytes": 86096,
+      "backArtwork": false
+    },
+    {
+      "key": "linox-beyond-the-limit-star-tee-white-front",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-beyond-the-limit-star-tee-white-front.059b9474adfb.glb",
+      "bytes": 81232,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-carpenter-jorts-classic",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-carpenter-jorts-classic.84430dca7bf4.glb",
+      "bytes": 108084,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-pine-black-bottom",
+      "pattern": "trousers",
+      "url": "/assets/3d/local/linox-tracksuit-pine-black-bottom.0848dcf847c3.glb",
+      "bytes": 95720,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-varsity-chenille-carpenter-jorts-jet-black-front",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-varsity-chenille-carpenter-jorts-jet-black-front.b1d438296c6b.glb",
+      "bytes": 123316,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-beyond-the-limit-cartoon-cap-tee-washed-charcoal-front",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-beyond-the-limit-cartoon-cap-tee-washed-charcoal-front.9fc4679854a1.glb",
+      "bytes": 121300,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-pine-black-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-pine-black-jacket.fad0da5777ca.glb",
+      "bytes": 131288,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-beyond-the-limit-globe-tee",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-beyond-the-limit-globe-tee.b37277d12778.glb",
+      "bytes": 112772,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-blue-yellow-jacket",
+      "pattern": "jacket",
+      "url": "/assets/3d/local/linox-tracksuit-blue-yellow-jacket.82046c3df091.glb",
+      "bytes": 133324,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-tracksuit-blue-yellow-bottom",
+      "pattern": "shorts",
+      "url": "/assets/3d/local/linox-tracksuit-blue-yellow-bottom.008ae2ffd514.glb",
+      "bytes": 69968,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-beyond-the-limit-star-tee",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-beyond-the-limit-star-tee.5cd876d9ae0c.glb",
+      "bytes": 94324,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-globe-heart-womens-tank-soft-pink-front",
+      "pattern": "tank",
+      "url": "/assets/3d/local/linox-globe-heart-womens-tank-soft-pink-front.5088897e5693.glb",
+      "bytes": 112420,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-globe-heart-womens-tank-black-front",
+      "pattern": "tank",
+      "url": "/assets/3d/local/linox-globe-heart-womens-tank-black-front.f5c6225e2d1f.glb",
+      "bytes": 95720,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-body-hug-womens-white",
+      "pattern": "crop",
+      "url": "/assets/3d/local/linox-body-hug-womens-white.97eae527871a.glb",
+      "bytes": 78684,
+      "backArtwork": true
+    },
+    {
+      "key": "linox-beyond-the-limit-cartoon-cap-tee",
+      "pattern": "tee",
+      "url": "/assets/3d/local/linox-beyond-the-limit-cartoon-cap-tee.1b397e60dfcf.glb",
+      "bytes": 131376,
+      "backArtwork": true
+    },
+    {
+      "key": "campaign-beyond-the-limit-star-tee-soft-pink-front",
+      "pattern": "tee",
+      "url": "/assets/3d/local/campaign-beyond-the-limit-star-tee-soft-pink-front.dc9c5478bd4c.glb",
+      "bytes": 64524,
+      "backArtwork": false
+    }
+  ]
+}

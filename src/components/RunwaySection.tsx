@@ -18,7 +18,6 @@ interface BodyState {
   el: HTMLElement;
   a: number;
   w: number;
-  lastBlur: string;
   x: number;
   g: number;
   v: number;
@@ -178,7 +177,6 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
       el,
       a,
       w: 240,
-      lastBlur: '',
       x: a + startOffset,
       g: a + startOffset,
       v: 0,
@@ -487,7 +485,6 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
       bottom: number,
       scale: number,
       opacity: number,
-      blur: number,
       z: number
     ) => {
       const halfW = (s.w * scale) / 2;
@@ -501,13 +498,6 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
       el.style.zIndex = String(z);
       el.style.visibility = op < 0.01 ? 'hidden' : 'visible';
       el.style.pointerEvents = op < 0.5 ? 'none' : 'auto';
-
-      const bRounded = Math.round(blur * 10) / 10;
-      const nextFilter = bRounded <= 0.05 ? '' : `blur(${bRounded}px)`;
-      if (s.lastBlur !== nextFilter) {
-        s.lastBlur = nextFilter;
-        el.style.filter = nextFilter;
-      }
     };
 
     const renderRing = () => {
@@ -532,11 +522,10 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
         const x = cx + R * Math.sin(phi) * persp;
         const feet = horizon + (floor - horizon) * persp;
         const bottom = H - feet;
-        const blur = sl <= 1 ? 1.8 * sl : Math.min(1.8 + (sl - 1) * 2, 6.5);
         let op = clamp((Math.cos(phi) + 0.55) / 0.3, 0, 1);
         if (still && sl < 0.02) op = 0;
         const zIdx = Math.round(scale * 1000);
-        put(s, x, bottom, scale, op, blur, zIdx);
+        put(s, x, bottom, scale, op, zIdx);
       }
     };
 
@@ -573,17 +562,15 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
           const bottom = ay - 22 * e;
           const scale = 1 + 0.14 * e;
           const op = Math.max(0, 1 - 1.05 * e);
-          const blur = 4 * Math.min(e, 1);
-          put(s, x, bottom, scale, op, blur, 1100);
+          put(s, x, bottom, scale, op, 1100);
         } else {
           const x = W * (ax + sx * k);
           const bottom = ay + sy * k;
           const scale = Math.pow(sr, k);
           let op = k <= d - 1 ? 1 - 0.13 * k : Math.max(0, 0.61 * (d - k));
           if (still && Math.abs(k) < 0.02) op = 0;
-          const blur = Math.min(0.9 * k, 3.2);
           const zIdx = 1000 - Math.round(10 * k);
-          put(s, x, bottom, scale, op, blur, zIdx);
+          put(s, x, bottom, scale, op, zIdx);
         }
       }
     };
@@ -818,6 +805,9 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
         h.setAttribute('aria-hidden', hi === index ? 'false' : 'true');
         const zBtn = h.querySelector('[data-rw-zoom]') as HTMLElement | null;
         if (zBtn) zBtn.tabIndex = hi === index ? 0 : -1;
+        h.querySelectorAll<HTMLElement>('[data-rw-pin]').forEach((pin) => {
+          pin.tabIndex = hi === index ? 0 : -1;
+        });
       });
 
       triggerSweep();
@@ -1590,8 +1580,6 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
       id={RUNWAY_SECTION_ID}
       className="rw rw--add-icon rw--popup rw--list"
       data-feel="balanced"
-      data-blur="true"
-      data-mblur="true"
       data-style="ring"
       data-mstyle="classic"
       data-fit="true"
@@ -1634,22 +1622,26 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
                     key={look.key}
                     className="rw__model"
                     data-rw-model
+                    data-framing={look.framing}
                     data-index={i}
                     aria-hidden="true"
                   >
                     <span className="rw__shadow" />
                     <div
                       className="rw__figure"
-                      style={{ '--rw-ar': '0.5625' } as React.CSSProperties}
+                      style={{
+                        '--rw-ar': String((look.imageWidth ?? 1100) / (look.imageHeight ?? 1956)),
+                        '--rw-height-scale': look.pose === 'crouching' ? 0.7 : 1,
+                      } as React.CSSProperties}
                     >
                       <div className="rw__art">
                         <img
-                          src={look.image640}
+                          src={look.image1080 || look.image640}
                           sizes="(min-width: 1800px) 540px, (min-width: 750px) 420px, 320px"
                           loading="eager"
                           decoding="async"
-                          width={1100}
-                          height={1956}
+                          width={look.imageWidth ?? 1100}
+                          height={look.imageHeight ?? 1956}
                           draggable={false}
                           data-model-image=""
                           alt={look.name}
@@ -1673,26 +1665,31 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
                     key={look.key}
                     className={`rw__hero${i === 0 ? ' is-on' : ''}`}
                     data-rw-hero
+                    data-pose={look.pose}
+                    data-framing={look.framing}
                     data-index={i}
                     data-name={look.name}
                     data-label={`Look ${i + 1}: ${look.name}`}
-                    data-probe={look.image640}
+                    data-probe={look.image1080 || look.image640}
                     aria-hidden={i === 0 ? 'false' : 'true'}
                   >
                     <div className="rw__morph">
                       <span className="rw__shadow" />
                       <div
                         className="rw__figure"
-                        style={{ '--rw-ar': '0.5625' } as React.CSSProperties}
+                        style={{
+                        '--rw-ar': String((look.imageWidth ?? 1100) / (look.imageHeight ?? 1956)),
+                        '--rw-height-scale': look.pose === 'crouching' ? 0.7 : 1,
+                      } as React.CSSProperties}
                       >
                         <div className="rw__art">
                           <img
-                            src={look.image640}
+                            src={look.image1080 || look.image640}
                             sizes="(min-width: 1800px) 540px, (min-width: 750px) 420px, 320px"
                             loading="eager"
                             decoding="async"
-                            width={1100}
-                            height={1956}
+                            width={look.imageWidth ?? 1100}
+                            height={look.imageHeight ?? 1956}
                             draggable={false}
                             data-model-image=""
                             alt={look.name}
@@ -1724,7 +1721,7 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
                                     } as React.CSSProperties
                                   }
                                   aria-label={`${n}: ${prod.name}`}
-                                  tabIndex={-1}
+                                  tabIndex={i === 0 ? 0 : -1}
                                 >
                                   <span className="rw__pin-dot">{n}</span>
                                 </button>

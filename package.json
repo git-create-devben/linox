@@ -9,7 +9,10 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "studio:worker": "tsc -p tsconfig.scripts.json && node .linox-cache/.cli/scripts/studio-worker.js",
-    "studio:prebake": "tsc -p tsconfig.scripts.json && node .linox-cache/.cli/scripts/prebake-looks.js"
+    "studio:prebake": "tsc -p tsconfig.scripts.json && node .linox-cache/.cli/scripts/prebake-looks.js",
+    "prebuild": "node scripts/verify-local-garments.mjs",
+    "studio:local-glbs": "node scripts/build-local-garments.mjs",
+    "studio:avatar-layers": "node scripts/prebake-avatar-layers.mjs"
   },
   "dependencies": {
     "@fal-ai/client": "^1.11.0",

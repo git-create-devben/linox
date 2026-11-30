@@ -7,8 +7,8 @@ export const RAIL_CH = 530;
 export const RAIL_ROWY = [80, 700] as const;
 export const RAIL_PAD = 50;
 export const RAIL_BW = RAIL_CW + 2 * RAIL_PAD; // 509.6
-export const RAIL_SLOT = 126;
-export const RAIL_OPEN_GAP = 104;
+export const RAIL_SLOT = 220;
+export const RAIL_OPEN_GAP = 76;
 export const RAIL_CX = 750;
 export const RAIL_N = 10;
 export const RAIL_EASE = 'cubic-bezier(.2,.8,.2,1)';
@@ -16,6 +16,7 @@ export const RAIL_EASE = 'cubic-bezier(.2,.8,.2,1)';
 export const RAIL_TAB_KEYS: RailCategoryKey[] = [
   'shirts',
   'trousers',
+  'jorts',
   'hoodies',
   'outerwear',
   'archive',
@@ -25,8 +26,9 @@ export const RAIL_SIZES = ['S', 'M', 'L', 'XL'] as const;
 export type RailSize = (typeof RAIL_SIZES)[number];
 
 export interface RailColorway {
-  key: 'black' | 'ecru';
+  key: string;
   label: string;
+  swatch?: string;
 }
 
 export const RAIL_COLORWAYS: RailColorway[] = [
@@ -39,6 +41,8 @@ export const RAIL_STORIES: Record<RailCategoryKey, string> = {
     'Heavyweight washed jersey and studio tees cut with dropped shoulders for clean everyday layering.',
   trousers:
     'Wide-leg cargos, relaxed denim, and structured wool trousers engineered for crisp movement.',
+  jorts:
+    'Below-the-knee carpenter jorts, camo zip cargos, and heavyweight drawstring sweat shorts.',
   hoodies:
     'Brushed loopback fleece and heavyweight zip silhouettes finished with tonal LINØX embroidery.',
   outerwear:
@@ -56,26 +60,36 @@ export function paintRailSprite(
   el: HTMLElement,
   spriteIdx: number,
   sheetUrl: string,
-  railPoly: readonly string[]
+  railPoly: readonly string[],
+  customImageUrl?: string
 ) {
+  if (customImageUrl) {
+    el.style.backgroundImage = `url("${customImageUrl}")`;
+    el.style.backgroundSize = 'contain';
+    el.style.backgroundPosition = 'center top';
+    el.style.clipPath = 'none';
+    return;
+  }
   const ew = el.offsetWidth;
   const eh = el.offsetHeight;
   if (!ew || !eh) return;
+  const safeIdx = ((spriteIdx % 10) + 10) % 10;
   const sx = ew / RAIL_BW;
   const sy = eh / RAIL_CH;
-  const xBox = (spriteIdx % 5) * RAIL_CW - RAIL_PAD;
-  const yBox = RAIL_ROWY[Math.floor(spriteIdx / 5)];
+  const xBox = (safeIdx % 5) * RAIL_CW - RAIL_PAD;
+  const yBox = RAIL_ROWY[Math.floor(safeIdx / 5)];
   el.style.backgroundImage = `url("${sheetUrl}")`;
   el.style.backgroundSize = `${(RAIL_SW * sx).toFixed(2)}px ${(RAIL_SH * sy).toFixed(2)}px`;
   el.style.backgroundPosition = `${(-xBox * sx).toFixed(2)}px ${(-yBox * sy).toFixed(2)}px`;
-  el.style.clipPath = railPoly[spriteIdx];
+  el.style.clipPath = railPoly[safeIdx];
 }
 
 export function flyRailToBag(
   sourceEl: HTMLElement | null,
   targetEl: HTMLElement | null,
   sheetUrl: string,
-  spriteIdx: number
+  spriteIdx: number,
+  customImageUrl?: string
 ) {
   if (!sourceEl || !targetEl || typeof window === 'undefined') return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -84,8 +98,9 @@ export function flyRailToBag(
   const tRect = targetEl.getBoundingClientRect();
   if (sRect.width === 0 || tRect.width === 0) return;
 
-  const col = ((spriteIdx % 5) + 5) % 5;
-  const row = Math.floor(spriteIdx / 5) === 1 ? 1 : 0;
+  const safeIdx = ((spriteIdx % 10) + 10) % 10;
+  const col = ((safeIdx % 5) + 5) % 5;
+  const row = Math.floor(safeIdx / 5) === 1 ? 1 : 0;
   const w = Math.min(110, Math.max(64, sRect.width * 0.45));
   const h = w * 1.15;
 
@@ -101,9 +116,15 @@ export function flyRailToBag(
   clone.style.backgroundColor = 'rgba(255,255,255,0.72)';
   clone.style.border = '1px solid rgba(255,255,255,0.8)';
   clone.style.backdropFilter = 'blur(12px)';
-  clone.style.backgroundImage = `url("${sheetUrl}")`;
-  clone.style.backgroundSize = '500% 256.6%';
-  clone.style.backgroundPosition = `${col * 25}% ${row === 0 ? 9.64 : 84.34}%`;
+  if (customImageUrl) {
+    clone.style.backgroundImage = `url("${customImageUrl}")`;
+    clone.style.backgroundSize = 'contain';
+    clone.style.backgroundPosition = 'center';
+  } else {
+    clone.style.backgroundImage = `url("${sheetUrl}")`;
+    clone.style.backgroundSize = '500% 256.6%';
+    clone.style.backgroundPosition = `${col * 25}% ${row === 0 ? 9.64 : 84.34}%`;
+  }
   clone.style.backgroundRepeat = 'no-repeat';
   clone.style.boxShadow = '0 14px 32px rgba(22, 26, 28, 0.22)';
   document.body.appendChild(clone);

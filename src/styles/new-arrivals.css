@@ -1,0 +1,66 @@
+.arrivals { position: relative; isolation: isolate; margin: 14px; padding: 50px 20px 24px; overflow: hidden; border-radius: 36px; color: var(--linox-asphalt); background: linear-gradient(155deg,#c4d6db,#dce7ea 55%,#cbdce0); scroll-margin-top: 14px; }
+.arrivals__heading { text-align: center; }
+.arrivals__heading h2 { margin: 0; font: 600 clamp(26px,3vw,42px)/1.2 'SFMono-Regular',Consolas,'Liberation Mono',monospace; text-transform: uppercase; letter-spacing: .06em; }
+.arrivals__counter { margin-top: 15px; font: 600 12px monospace; letter-spacing: .16em; }
+.arrivals__universe { position: relative; height: clamp(590px,59vw,850px); max-width: 1450px; margin: 0 auto 50px; touch-action: pan-y; cursor: grab; outline-offset: -4px; }
+.arrivals__universe:active { cursor: grabbing; }
+.arrivals__piece { position: absolute; width: clamp(200px,29vw,390px); height: clamp(300px,41vw,550px); padding: 0; border: 0; background: none; mix-blend-mode: multiply; cursor: pointer; transform-origin: center; -webkit-user-select: none; user-select: none; }
+.arrivals__piece img { width: 100%; height: 100%; object-fit: contain; filter: brightness(1.15); pointer-events: none; }
+.arrivals__piece--reflective img { filter: brightness(1.23); }
+.arrivals__piece:focus-visible { outline: 2px solid var(--linox-asphalt); outline-offset: 10px; border-radius: 20px; }
+.arrivals__arrow { position: absolute; top: auto; bottom: -44px; z-index: 110; width: 42px; height: 42px; border: 1px solid rgb(22 26 28/.2); border-radius: 50%; background: rgb(248 249 250/.35); font-size: 23px; cursor: pointer; }
+.arrivals__arrow:hover { background: var(--linox-ivory); }
+.arrivals__arrow--prev { left: 35%; }
+.arrivals__arrow--next { right: 35%; }
+.arrivals__caption { position: absolute; z-index: 110; left: 50%; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 9px; width: min(80%,500px); padding: 12px; border: 0; background: none; font: 600 clamp(13px,1.2vw,18px)/1.4 'SFMono-Regular',Consolas,monospace; text-transform: uppercase; cursor: pointer; }
+.arrivals__motion { display: flex; justify-content: space-between; gap: 16px; padding: 24px 14px 0; font-size: 9px; color: var(--linox-muted); letter-spacing: .06em; }
+.arrivals__motion button { border: 0; border-bottom: 1px solid currentColor; background: none; padding: 0 0 3px; font-size: inherit; color: inherit; cursor: pointer; }
+/* Reuse the store's detail popup, with the same hangtags, controls and glass CTA. */
+.arrivals-modal:not([open]) { display: none; }
+.arrivals-modal.oc-section { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: auto; }
+.arrivals-modal::backdrop { background: rgb(220 227 232/.7); backdrop-filter: blur(14px); }
+.arrivals-modal .oc-det-art { width: 100%; height: 100%; min-height: 650px; background: linear-gradient(180deg,rgb(234 237 241/.5),rgb(213 222 228/.6)); backdrop-filter: blur(14px); }
+.arrivals-modal .oc-shelf-big { left: 50%; top: 5%; width: min(42%,430px); height: 52%; margin-left: 0; transform: translateX(-50%); mix-blend-mode: normal; }
+.arrivals-modal .oc-shelf-big-img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; filter: url(#arrival-paper-key); mix-blend-mode: normal; }
+.arrivals-modal .oc-info { top: 60%; width: 90%; gap: 9px; }
+.arrivals-modal .oc-name { white-space: normal; font-size: clamp(26px,3vw,40px); }
+.arrivals-modal .oc-meta { max-width: 90%; line-height: 1.5; font-size: 10px; }
+.arrivals-modal .oc-arr { top: 30%; }
+.arrivals-modal .oc-prev { left: 22%; }
+.arrivals-modal .oc-next { left: auto; right: 22%; }
+.arrivals-modal .oc-hangtags { top: 24px; right: 120px; left: auto; transform: none; max-width: calc(100% - 150px); flex-wrap: nowrap; justify-content: flex-end; gap: 12px; }
+.arrivals-modal .oc-hangtag { width: 58px; }
+.arrivals-modal .oc-hangtag-card { width: 30px; height: 44px; }
+.arrivals-modal .oc-hangtag-name { max-width: 58px; font-size: 7px; letter-spacing: .05em; text-align: center; }
+.arrivals-modal .oc-close { z-index: 20; top: 20px; right: 20px; }
+.arrivals-modal .oc-detail-status { font-size: 11px; margin: 0; }
+@media (max-width: 749px) {
+  .arrivals { margin: 8px; padding: 36px 10px 20px; border-radius: 24px; }
+  .arrivals__heading h2 { font-size: 26px; }
+  .arrivals__universe { height: 540px; margin: 0 -8px 46px; }
+  .arrivals__piece { width: 205px; height: 310px; }
+  .arrivals__arrow { top: auto; bottom: -38px; width: 34px; height: 34px; font-size: 20px; }
+  .arrivals__arrow--prev { left: 30%; }
+  .arrivals__arrow--next { right: 30%; }
+  .arrivals__caption { font-size: 12px; bottom: 5px; }
+  .arrivals__motion { padding: 12px 3px 0; font-size: 8px; letter-spacing: 0; }
+  .site-header .nav-arrivals { font-size: 8px; letter-spacing: .02em; }
+  .site-header .nav-left { gap: 9px; }
+  .site-header .nav-left .nav-only-sm { display: none !important; }
+  .arrivals-modal .oc-det-art { min-height: 690px; }
+  .arrivals-modal .oc-shelf-big { top: 23%; height: 33%; width: 55%; }
+  .arrivals-modal .oc-info { top: 59%; gap: 7px; }
+  .arrivals-modal .oc-name { font-size: 26px; }
+  .arrivals-modal .oc-prev { left: 5%; }
+  .arrivals-modal .oc-next { right: 5%; }
+  .arrivals-modal .oc-hangtags { top: 70px; right: 14px; left: auto; width: auto; max-width: calc(100% - 28px); gap: 8px; flex-wrap: nowrap; justify-content: flex-end; }
+  .arrivals-modal .oc-hangtag { width: 47px; }
+  .arrivals-modal .oc-hangtag-card { width: 27px; height: 39px; }
+  .arrivals-modal .oc-hangtag-name { font-size: 6px; max-width: 46px; }
+  .arrivals-modal .oc-hangtag-mark { width: 14px; }
+  .arrivals-modal .oc-close { top: 17px; right: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .arrivals * { transition: none !important; animation: none !important; } }
+
+.arrivals__piece.is-cutout { mix-blend-mode: normal; }
+.arrivals__piece.is-cutout img, .arrivals-modal .oc-shelf-big-img[src*="cutout-v2"] { filter: none; }

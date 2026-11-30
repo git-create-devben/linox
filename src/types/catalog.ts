@@ -39,15 +39,33 @@ export interface RunwayLook {
   description: string;
   image640: string;
   image1080: string;
+  /** Intrinsic cutout dimensions keep campaign photos from being squeezed into the old sprite ratio. */
+  imageWidth?: number;
+  imageHeight?: number;
+  framing?: 'portrait';
+  pose?: 'crouching';
+  /** Matching garment imagery for looks whose catalog product links have not been set yet. */
+  outfitPieces?: Array<{ name: string; image: string }>;
   pins: RunwayPin[];
 }
 
-export type RailCategoryKey = 'shirts' | 'trousers' | 'hoodies' | 'outerwear' | 'archive';
+export type RailCategoryKey = 'shirts' | 'trousers' | 'jorts' | 'hoodies' | 'outerwear' | 'archive';
+
+export interface RailColorVariant {
+  key: string;
+  label: string;
+  swatch: string;
+  imageUrl: string;
+  backImageUrl?: string;
+}
 
 export interface RailItem {
   name: string;
   price: string;
   spriteIndex: number;
+  imageUrl?: string;
+  backImageUrl?: string;
+  colorways?: RailColorVariant[];
   soldOut?: boolean;
 }
 

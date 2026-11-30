@@ -3,6 +3,7 @@ import { OutfitBuilderSection } from '@/components/OutfitBuilderSection';
 import { SiteHeader } from '@/components/SiteHeader';
 import { StylingBagProvider } from '@/context/StylingBagContext';
 import { getStoreCatalog } from '@/lib/catalog';
+import { readAvatarLayerManifest } from '@/lib/studio-avatar-layers-server';
 import { getStudioProducts } from '@/lib/studio-store';
 
 export const dynamic = 'force-dynamic';
@@ -14,16 +15,21 @@ export const metadata: Metadata = {
 };
 
 export default async function BuilderPage() {
-  const [catalog, studioProducts] = await Promise.all([
+  const [catalog, studioProducts, initialAvatarLayers] = await Promise.all([
     getStoreCatalog(),
     getStudioProducts(),
+    readAvatarLayerManifest(),
   ]);
 
   return (
     <StylingBagProvider products={catalog.products} initialStudioProducts={studioProducts}>
       <SiteHeader variant="studio" />
       <main>
-        <OutfitBuilderSection standalone initialStudioProducts={studioProducts} />
+        <OutfitBuilderSection
+          standalone
+          initialStudioProducts={studioProducts}
+          initialAvatarLayers={initialAvatarLayers}
+        />
       </main>
     </StylingBagProvider>
   );

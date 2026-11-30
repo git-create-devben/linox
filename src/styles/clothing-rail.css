@@ -325,9 +325,9 @@
 .oc-g {
   position: absolute;
   top: 90px;
-  width: 120px;
+  width: 200px;
   height: 390px;
-  margin-left: -60px;
+  margin-left: -100px;
   perspective: 1000px;
   cursor: pointer;
   transition: left .75s cubic-bezier(.2, .8, .2, 1), width .2s, margin-left .2s;
@@ -348,14 +348,48 @@
   pointer-events: none;
   background-repeat: no-repeat;
   transform-origin: 50% 4%;
-  transform: rotateY(-74deg);
-  filter: brightness(.82) drop-shadow(0 18px 18px rgba(0, 0, 0, .22));
+  transform: rotateY(-48deg);
+  filter: brightness(1) drop-shadow(0 18px 18px rgba(0, 0, 0, .22));
   transition: transform .75s cubic-bezier(.2, .8, .2, 1), filter .75s;
 }
 
 .oc-g.face i {
   transform: rotateY(0deg);
   filter: brightness(1) drop-shadow(0 22px 26px rgba(0, 0, 0, .28));
+}
+
+.oc-garment {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+}
+
+/* Product photos keep their proportions. Hardware rotates with each garment,
+   with the hook anchored at the same height as the original sprite hangers. */
+.oc-g[data-hanger] .oc-garment {
+  background-size: auto 340px !important;
+  background-position: center 24px !important;
+}
+
+.oc-g[data-hanger] i::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 110px;
+  background: url('/assets/store/rail-hanger-shoulder.svg') center top / 100% 100% no-repeat;
+  z-index: -1;
+}
+
+.oc-g[data-hanger='tank'] i::before {
+  background-size: 70% 100%;
+}
+
+.oc-g[data-hanger='clip'] .oc-garment {
+  background-position: center 76px !important;
+}
+
+.oc-g[data-hanger='clip'] i::before {
+  background-image: url('/assets/store/rail-hanger-clip.svg');
 }
 
 /* Minimal Showroom Caption + Quick-Add below faced garment */

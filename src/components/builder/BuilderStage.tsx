@@ -32,6 +32,7 @@ interface BuilderStageProps {
   photoSrc: string;
   spinFrames?: StudioSpinFrame[];
   instantOverlays?: InstantSlotOverlay[];
+  avatarLayers?: Partial<Record<MaisonCategoryKey, string>>;
   renderBadge?: string;
   look: MaisonLookState;
   productMap?: Record<string, StudioProduct | MaisonProduct>;
@@ -82,6 +83,7 @@ export function BuilderStage({
   photoSrc,
   spinFrames = [],
   instantOverlays = [],
+  avatarLayers,
   renderBadge,
   look,
   productMap,
@@ -383,6 +385,7 @@ export function BuilderStage({
           photoSrc={photoSrc}
           spinFrames={spinFrames}
           instantOverlays={instantOverlays}
+          avatarLayers={avatarLayers}
           renderBadge={renderBadge}
           zoomed={photoZoomed}
         />

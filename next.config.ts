@@ -10,6 +10,13 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/admin/**': ['./public/assets/**'],
   },
+  async headers() {
+    return [{
+      // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
+      source: '/assets/3d/local/:file(.*\\.[a-f0-9]{12}\\.glb)',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+    }];
+  },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'reel-ref-try-the-look.vercel.app' },

@@ -7,6 +7,7 @@ import { useToast } from '@/context/ToastContext';
 import {
   buildLookSignature,
   normalizeLegacyProduct,
+  normalizeStudioProduct,
   type LookResolveResponse,
   type StudioProduct,
   type StudioSpinFrame,
@@ -26,6 +27,10 @@ import {
   type StudioGender,
 } from '@/lib/maison-data';
 import {
+  resolveLookAvatarLayers,
+  type AvatarLayerManifest,
+} from '@/lib/studio-avatar-layers';
+import {
   DEFAULT_INFLUENCER_BY_GENDER,
   getInfluencerById,
 } from '@/lib/studio-models';
@@ -43,16 +48,18 @@ import type { CameraPresetKey, StageViewMode } from './builder/three/studio-3d-t
 interface OutfitBuilderSectionProps {
   standalone?: boolean;
   initialStudioProducts?: StudioProduct[];
+  initialAvatarLayers?: AvatarLayerManifest;
 }
 
 export function OutfitBuilderSection({
   standalone = false,
   initialStudioProducts,
+  initialAvatarLayers,
 }: OutfitBuilderSectionProps) {
   const { addMaisonLook, openBag } = useStylingBag();
 
   const [studioProducts, setStudioProducts] = useState<StudioProduct[]>(
-    () => initialStudioProducts ?? MAISON_PRODUCTS.map((p) => normalizeLegacyProduct(p))
+    () => initialStudioProducts?.map(normalizeStudioProduct) ?? MAISON_PRODUCTS.map((p) => normalizeLegacyProduct(p))
   );
   const productMap = useMemo<Record<string, StudioProduct>>(() => {
     const map: Record<string, StudioProduct> = {};
@@ -60,7 +67,7 @@ export function OutfitBuilderSection({
       map[p.key] = normalizeLegacyProduct(p);
     }
     for (const p of studioProducts) {
-      map[p.key] = p;
+      map[p.key] = normalizeStudioProduct(p);
     }
     return map;
   }, [studioProducts]);
@@ -183,11 +190,17 @@ export function OutfitBuilderSection({
     return wornAdminSpinFrames;
   }, [resolvedEntry, wornAdminSpinFrames]);
 
+  const activeAvatarLayers = useMemo(
+    () => resolveLookAvatarLayers(initialAvatarLayers, influencer.id, look),
+    [initialAvatarLayers, influencer.id, look]
+  );
+
   const instantOverlays = useMemo<InstantSlotOverlay[]>(() => {
     if (cachedPrebakeUrl) return [];
     const zOrder: MaisonCategoryKey[] = ['s', 'k', 't', 'g'];
     const overlays: InstantSlotOverlay[] = [];
     for (const c of zOrder) {
+      if (activeAvatarLayers[c]) continue;
       const p = productMap[look[c]];
       if (!p) continue;
       if (p.source === 'admin') {
@@ -198,7 +211,7 @@ export function OutfitBuilderSection({
       }
     }
     return overlays;
-  }, [cachedPrebakeUrl, productMap, look]);
+  }, [cachedPrebakeUrl, activeAvatarLayers, productMap, look]);
 
   const renderBadge = useMemo(() => {
     if (cachedPrebakeUrl) {
@@ -207,21 +220,23 @@ export function OutfitBuilderSection({
         : 'Cached 360° Look';
     }
     if (instantOverlays.length > 0) return 'Layered Preview';
+    if (Object.keys(activeAvatarLayers).length > 0) return 'Studio Look';
     if (activeSpinFrames.length > 1) return '360° Turntable';
     return undefined;
-  }, [cachedPrebakeUrl, resolvedEntry, instantOverlays.length, activeSpinFrames.length]);
+  }, [cachedPrebakeUrl, resolvedEntry, instantOverlays.length, activeAvatarLayers, activeSpinFrames.length]);
 
   const wornProductGlbUrl = useMemo(() => {
-    for (const cat of MAISON_CAT_ORDER) {
+    const priority = lastChangedCat ? [lastChangedCat, ...MAISON_CAT_ORDER.filter((cat) => cat !== lastChangedCat)] : MAISON_CAT_ORDER;
+    for (const cat of priority) {
       const p = productMap[look[cat]];
       const g = p?.assets?.glbUrl ?? p?.model3d?.glbUrl;
       if (g) return g;
     }
     return null;
-  }, [productMap, look]);
+  }, [productMap, look, lastChangedCat]);
 
   const activeGlbUrl =
-    resolvedEntry?.glbUrl ?? resolvedProductGlb ?? wornProductGlbUrl ?? null;
+    resolvedEntry?.glbUrl ?? wornProductGlbUrl ?? resolvedProductGlb ?? null;
 
   const showToast = useCallback(
     (msg: string, durationMs = 2800) => {
@@ -245,7 +260,7 @@ export function OutfitBuilderSection({
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { products?: StudioProduct[] } | null) => {
           if (active && Array.isArray(data?.products)) {
-            setStudioProducts(data.products);
+            setStudioProducts(data.products.map(normalizeStudioProduct));
             setResolvedLookMap({});
           }
         })
@@ -353,7 +368,7 @@ export function OutfitBuilderSection({
       setLooksByGender((prev) => ({ ...prev, [gender]: nextLook }));
       setLastChangedCat(cat);
       setSwapTick((n) => n + 1);
-      setViewMode('photo');
+      setViewMode((mode) => mode === '3d' && Boolean(product.assets?.glbUrl ?? product.model3d?.glbUrl) ? '3d' : 'photo');
       setShopBtnAdded(false);
 
       if (opts?.syncTab) setActiveTab(cat);
@@ -519,7 +534,7 @@ export function OutfitBuilderSection({
       if (activeTab === 'acc') return false;
       if (activeTab !== 'all' && p.cat !== activeTab) return false;
       if (q) {
-        const hay = `${p.name} ${p.storeLabel} ${MAISON_CAT_NAMES[p.cat]} ${p.tags.join(' ')}`.toLowerCase();
+        const hay = `${p.name} ${p.storeLabel} ${MAISON_CAT_NAMES[p.cat]} ${(p.tags ?? []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -556,7 +571,7 @@ export function OutfitBuilderSection({
     const tagCounts: Record<string, number> = {};
     for (const p of wornPieces) {
       if (!p) continue;
-      for (const tag of p.tags) tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
+      for (const tag of p.tags ?? []) tagCounts[tag] = (tagCounts[tag] ?? 0) + 1;
     }
     const maxTagCount = Math.max(0, ...Object.values(tagCounts));
 
@@ -584,12 +599,12 @@ export function OutfitBuilderSection({
 
   const recommended = useMemo(() => {
     const wornSet = new Set([look.t, look.k, look.s, look.g]);
-    const topMood = productMap[look.t]?.tags[0] ?? MAISON_PRODUCT_MAP[look.t]?.tags[0] ?? 'minimal';
+    const topMood = productMap[look.t]?.tags?.[0] ?? MAISON_PRODUCT_MAP[look.t]?.tags?.[0] ?? 'minimal';
     return genderProducts
       .filter((p) => !wornSet.has(p.key))
       .sort((a, b) => {
-        const aMatch = a.tags.includes(topMood) ? 0 : 1;
-        const bMatch = b.tags.includes(topMood) ? 0 : 1;
+        const aMatch = (a.tags ?? []).includes(topMood) ? 0 : 1;
+        const bMatch = (b.tags ?? []).includes(topMood) ? 0 : 1;
         return aMatch !== bMatch ? aMatch - bMatch : a.key.localeCompare(b.key);
       })
       .slice(0, 3);
@@ -752,6 +767,7 @@ export function OutfitBuilderSection({
           photoSrc={currentPhotoSrc}
           spinFrames={activeSpinFrames}
           instantOverlays={instantOverlays}
+          avatarLayers={activeAvatarLayers}
           renderBadge={renderBadge}
           look={look}
           productMap={productMap}

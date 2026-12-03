@@ -11,7 +11,10 @@ export const NEW_ARRIVALS = [
   { key: 'black-reflective', sku: 'LNX-TRK-L02-BLKREF', name: 'Technical Long Tracksuit', color: 'Jet Black / Reflective Piping', swatch: '#202529', family: 'reflective' },
 ] as const;
 
-export const arrivalHasAlpha = (key: string) => key === 'white-blue' || key === 'black-white';
+export const arrivalHasAlpha = (_key: string) => {
+  void _key;
+  return true;
+};
 export const arrivalImage = (key: string, face: 'front' | 'back' = 'front') => `/assets/new-arrivals/${key}-${face}${arrivalHasAlpha(key) ? '-cutout-v2' : ''}.webp`;
 export const arrivalProductId = (key: string) => `linox-tracksuit-${key}`;
 

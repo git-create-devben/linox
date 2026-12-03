@@ -25,13 +25,13 @@ export default async function HomePage() {
           products={homeConfig.runwayProducts}
           heroConfig={homeConfig.hero}
         />
+        <NewArrivalsSection products={homeConfig.runwayProducts} />
         <ClothingRailSection
           sheetUrl={catalog.railSheetUrl}
           categories={homeConfig.railCategories}
           storefrontConfig={homeConfig.storefront}
           shelfProducts={homeConfig.shelfProducts}
         />
-        <NewArrivalsSection products={homeConfig.runwayProducts} />
       </main>
     </StylingBagProvider>
   );

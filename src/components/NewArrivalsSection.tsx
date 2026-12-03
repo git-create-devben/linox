@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RunwayProduct } from '@/types/catalog';
 import { useStylingBag } from '@/context/StylingBagContext';
 import { RailDetailModal } from './rail/RailDetailModal';
 import { NEW_ARRIVALS, arrivalHasAlpha, arrivalImage, arrivalProductId } from '@/lib/new-arrivals';
+import { getSimilarArrivalItems } from '@/lib/similar-clothes';
 
 const STEP = 2 * Math.PI / NEW_ARRIVALS.length;
 const PAPER_MASK = Array.from({ length: 256 }, (_, value) => value >= 218 && value <= 237 ? '0' : '1').join(' ');
@@ -35,6 +36,18 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
   const familyOptions = NEW_ARRIVALS.filter((option) => option.family === item.family);
   const selectedVariant = product?.variants.find((variant) => variant.o[0] === size);
   const available = Boolean(selectedVariant?.a && !product?.soldOut);
+  const similarArrivals = useMemo(
+    () =>
+      open
+        ? getSimilarArrivalItems({
+            arrivals: NEW_ARRIVALS,
+            products,
+            activeIndex: active,
+            limit: 4,
+          })
+        : [],
+    [open, products, active]
+  );
 
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
@@ -174,34 +187,40 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
           if (suppressClickRef.current) { event.preventDefault(); event.stopPropagation(); suppressClickRef.current = false; }
         }}
       >
-        {NEW_ARRIVALS.map((option, index) => {
-          const theta = angle + index * STEP;
-          const depth = (Math.cos(theta) + 1) / 2;
-          return (
-            <button
-              key={option.key}
-              className={`arrivals__piece arrivals__piece--${option.family}${arrivalHasAlpha(option.key) ? ' is-cutout' : ''}${active === index ? ' is-selected' : ''}`}
-              style={{ left: `${50 + Math.sin(theta) * 40}%`, top: `${15 + depth * 43}%`, transform: `translate(-50%, -50%) scale(${.25 + Math.pow(depth, 4) * .75})`, zIndex: Math.round(depth * 100) }}
-              aria-label={`Inspect ${option.name} — ${option.color}`}
-              aria-haspopup="dialog"
-              onClick={() => { select(index); setOpen(true); }}
-              type="button"
-            >
-              <img src={arrivalImage(option.key)} alt="" width={355} height={option.family === 'short' ? 530 : option.family === 'long' ? 680 : 950} loading="lazy" draggable={false} />
-            </button>
-          );
-        })}
-        <button type="button" className="arrivals__arrow arrivals__arrow--prev" aria-label="Previous arrival" onClick={() => select(active - 1)}>←</button>
-        <button type="button" className="arrivals__arrow arrivals__arrow--next" aria-label="Next arrival" onClick={() => select(active + 1)}>→</button>
-        <button type="button" className="arrivals__caption" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-          <span>{item.name}</span><span>{product?.priceStr ?? '₦0'}</span>
-        </button>
+        <div className="arrivals__orbit">
+          {NEW_ARRIVALS.map((option, index) => {
+            const theta = angle + index * STEP;
+            const depth = (Math.cos(theta) + 1) / 2;
+            return (
+              <button
+                key={option.key}
+                className={`arrivals__piece arrivals__piece--${option.family}${arrivalHasAlpha(option.key) ? ' is-cutout' : ''}${active === index ? ' is-selected' : ''}`}
+                style={{ left: `${50 + Math.sin(theta) * 40}%`, top: `${15 + depth * 43}%`, transform: `translate(-50%, -50%) scale(${.25 + Math.pow(depth, 4) * .75})`, zIndex: Math.round(depth * 100) }}
+                aria-label={`Inspect ${option.name} — ${option.color}`}
+                aria-haspopup="dialog"
+                onClick={() => { select(index); setOpen(true); }}
+                type="button"
+              >
+                <img src={arrivalImage(option.key)} alt="" width={355} height={option.family === 'short' ? 530 : option.family === 'long' ? 680 : 950} loading="lazy" draggable={false} />
+              </button>
+            );
+          })}
+        </div>
+        <div className="arrivals__controls">
+          <button type="button" className="arrivals__caption" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            <span>{item.name}</span><span>{product?.priceStr ?? '₦0'}</span>
+          </button>
+          <div className="arrivals__arrows">
+            <button type="button" className="arrivals__arrow arrivals__arrow--prev" aria-label="Previous arrival" onClick={() => select(active - 1)}>←</button>
+            <button type="button" className="arrivals__arrow arrivals__arrow--next" aria-label="Next arrival" onClick={() => select(active + 1)}>→</button>
+          </div>
+        </div>
       </div>
       <div className="arrivals__motion"><button type="button" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? 'Resume rotation' : 'Pause rotation'}</button><span>Drag to explore · Tap a set to inspect</span></div>
       <dialog ref={dialogRef} className="arrivals-modal oc-section is-open" aria-label={`${item.name} — ${item.color}`} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
         {open && <RailDetailModal
           instanceId="arrival"
-          standaloneDetail={{ name: item.name, imageUrl: arrivalImage(item.key, face), priceStr: product?.priceStr ?? '₦0' }}
+          standaloneDetail={{ name: item.name, imageUrl: arrivalImage(item.key, face), priceStr: product?.priceStr ?? '₦0', blendMultiply: false }}
           shelfDetailItem={null}
           sizes={product?.sizes ?? ['S', 'M', 'L', 'XL']}
           selectedSize={size}
@@ -213,6 +232,10 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
           adding={adding}
           status={status}
           shelfIndexLabel={`${String(active + 1).padStart(2, '0')} / 07`}
+          similarItems={similarArrivals}
+          onSelectSimilar={(rec) => {
+            if (rec.target.kind === 'arrival') select(rec.target.index);
+          }}
           onSelectSize={setSize}
           onSelectColorway={(key) => { const index = NEW_ARRIVALS.findIndex((option) => option.key === key); if (index >= 0) select(index); }}
           onSelectFace={setFace}

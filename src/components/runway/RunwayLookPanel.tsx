@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import type { StoreNavigateDetail } from '@/lib/collection-gallery';
 import { formatMoney } from '@/lib/money';
 import type { RunwayLook, RunwayProduct } from '@/types/catalog';
 import { RUNWAY_ID_BASE } from './runway-constants';
@@ -25,6 +26,33 @@ export function RunwayLookPanel({
   const firstValidCount = looks[0]
     ? looks[0].pins.filter((pin) => Boolean(products[pin.productId])).length
     : 0;
+
+  const navigateToStorePiece = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    prod: RunwayProduct
+  ) => {
+    if (prod.url.startsWith('http')) return;
+    e.preventDefault();
+    const clean = prod.url.replace(/^#/, '').toLowerCase();
+    const dept: StoreNavigateDetail['dept'] =
+      clean === 'store-caps'
+        ? 'caps'
+        : clean === 'store-bags'
+          ? 'bags'
+          : clean === 'store-shoes'
+            ? 'shoes'
+            : 'clothing';
+    window.dispatchEvent(
+      new CustomEvent<StoreNavigateDetail>('linox:navigate-store', {
+        detail: {
+          dept,
+          itemName: prod.name,
+          imageUrl: prod.image,
+          scroll: true,
+        },
+      })
+    );
+  };
 
   return (
     <div className="rw__panel">
@@ -108,6 +136,7 @@ export function RunwayLookPanel({
                         rel={isExternal ? 'noopener noreferrer' : undefined}
                         tabIndex={-1}
                         aria-hidden="true"
+                        onClick={(e) => navigateToStorePiece(e, prod)}
                       >
                         <img
                           src={prod.image}
@@ -126,6 +155,7 @@ export function RunwayLookPanel({
                           href={prod.url}
                           target={isExternal ? '_blank' : undefined}
                           rel={isExternal ? 'noopener noreferrer' : undefined}
+                          onClick={(e) => navigateToStorePiece(e, prod)}
                         >
                           {prod.name}
                         </a>

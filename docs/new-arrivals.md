@@ -22,11 +22,11 @@ Each set has a stable local catalog ID and reserved size variant IDs. New prices
 
 `src/lib/new-arrivals.ts` owns the seven definitions and original image paths. `buildCampaignCatalog` adds their product records to the local campaign preview, preserving saved records. `scripts/import-campaign-portraits.mjs` validates all 14 arrival images and installs them with the campaign catalog only when explicitly applied after deployment. It remains a dry run by default. At that stage no deployment or shared CMS write was performed.
 
-The section follows ClothingRailSection. New Arrivals links appear on desktop/mobile home and studio/admin headers. Clothing's fixed department switcher now only appears while the clothing section occupies the center of the viewport.
+The section sits between RunwaySection and ClothingRailSection. New Arrivals links appear on desktop/mobile home and studio/admin headers. Clothing's fixed department switcher now only appears while the clothing section occupies the center of the viewport.
 
 ## Modal and carousel corrections
 
-The user clarified the popup should fill the view like the existing rail detail overlay, with the collection blurred behind it. Removed the inset rounded dialog shell, kept the original shared controls, and moved the orbit arrows below the selected name/price. The department switcher is hidden as soon as New Arrivals enters the viewport and becomes inert while hidden.
+The user clarified the popup should fill the view like the existing rail detail overlay, with the collection blurred behind it. Removed the inset rounded dialog shell, kept the original shared controls, and moved the orbit arrows below the selected name/price. The department switcher stays hidden and inert unless ClothingRailSection occupies the center of the viewport.
 
 The two light-panel colorways use transparent front/back siblings (`black-white-*-cutout-v2.webp`, `white-blue-*-cutout-v2.webp`) so their white fabric remains intact over the blurred overlay. Built-in imagegen background-removal prompts specified retaining the original design, white panels, folds, logos and front/back orientation, and removing only the pale PDF background. Original PDF crops remain available. Other colorways use a narrow PDF-paper color key at render time in the popup. At that stage no shared CMS write or deployment was performed.
 

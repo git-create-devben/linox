@@ -14,6 +14,8 @@ export interface RailHeaderProps {
   onPagePrev: () => void;
   onPageNext: () => void;
   detOpen: boolean;
+  viewMode?: 'gallery' | 'rail';
+  onSelectViewMode?: (mode: 'gallery' | 'rail') => void;
 }
 
 export function RailHeader({
@@ -27,7 +29,11 @@ export function RailHeader({
   onPagePrev,
   onPageNext,
   detOpen,
+  viewMode,
+  onSelectViewMode,
 }: RailHeaderProps) {
+  const showViewSwitch = Boolean(viewMode && onSelectViewMode);
+
   return (
     <header className={`oc-head oc-dim${detOpen ? ' is-det-open' : ''}`}>
       <div className="oc-tabs" role="tablist" aria-label="Individual department categories">
@@ -67,55 +73,104 @@ export function RailHeader({
         </div>
       </div>
 
-      {/* Top-Right Apple Liquid Glass Pagination Capsule */}
-      <div className="oc-pager" role="group" aria-label="Piece pagination">
-        <button
-          type="button"
-          className="oc-pager-btn"
-          aria-label="Previous piece"
-          onClick={onPagePrev}
-        >
-          <svg
-            width={14}
-            height={14}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
+      {/* Top-Right View Switch + Apple Liquid Glass Pagination Capsule */}
+      <div className={`oc-head-right${showViewSwitch ? ' has-switch' : ''}`}>
+        {showViewSwitch && (
+          <div className="oc-view-switch" role="group" aria-label="Clothing display view">
+            <button
+              type="button"
+              className="oc-view-btn"
+              data-oc-view-btn="rail"
+              aria-pressed={viewMode === 'rail'}
+              onClick={() => onSelectViewMode?.('rail')}
+            >
+              <svg
+                width={13}
+                height={13}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              >
+                <path d="M3 7h18" />
+                <path d="M8 7v11M12 7v11M16 7v11" />
+              </svg>
+              <span>Rail</span>
+            </button>
+            <button
+              type="button"
+              className="oc-view-btn"
+              data-oc-view-btn="gallery"
+              aria-pressed={viewMode === 'gallery'}
+              onClick={() => onSelectViewMode?.('gallery')}
+            >
+              <svg
+                width={13}
+                height={13}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                aria-hidden="true"
+              >
+                <rect x="4" y="4" width="16" height="16" rx="3" />
+                <path d="M9 9h6v6H9z" />
+              </svg>
+              <span>Gallery</span>
+            </button>
+          </div>
+        )}
+
+        <div className="oc-pager" role="group" aria-label="Piece pagination">
+          <button
+            type="button"
+            className="oc-pager-btn"
+            aria-label="Previous piece"
+            onClick={onPagePrev}
           >
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-        <div className="oc-pager-meta">
-          <span className="oc-pager-num" aria-live="polite">
-            {activePageLabel}
-          </span>
-          <span className="oc-pager-track" aria-hidden="true">
-            <span
-              className="oc-pager-fill"
-              style={{ transform: `scaleX(${Math.max(0.08, Math.min(1, pageProgress))})` }}
-            />
-          </span>
+            <svg
+              width={14}
+              height={14}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <div className="oc-pager-meta">
+            <span className="oc-pager-num" aria-live="polite">
+              {activePageLabel}
+            </span>
+            <span className="oc-pager-track" aria-hidden="true">
+              <span
+                className="oc-pager-fill"
+                style={{ transform: `scaleX(${Math.max(0.08, Math.min(1, pageProgress))})` }}
+              />
+            </span>
+          </div>
+          <button
+            type="button"
+            className="oc-pager-btn"
+            aria-label="Next piece"
+            onClick={onPageNext}
+          >
+            <svg
+              width={14}
+              height={14}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            >
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
         </div>
-        <button
-          type="button"
-          className="oc-pager-btn"
-          aria-label="Next piece"
-          onClick={onPageNext}
-        >
-          <svg
-            width={14}
-            height={14}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
-        </button>
       </div>
     </header>
   );

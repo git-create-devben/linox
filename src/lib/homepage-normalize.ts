@@ -279,6 +279,7 @@ function normalizeRailCategories(
                 ? cleanAssetUrl(it.backImageUrl, '')
                 : '';
             const rawColorways = Array.isArray(it?.colorways) ? it.colorways : [];
+            const seenCwKeys = new Set<string>();
             const colorways = rawColorways
               .slice(0, 8)
               .map((cw, cIdx) => {
@@ -289,9 +290,16 @@ function normalizeRailCategories(
                   typeof cw.backImageUrl === 'string' && cw.backImageUrl.trim()
                     ? cleanAssetUrl(cw.backImageUrl, '')
                     : '';
+                const baseKey = cleanText(cw.key, `color-${cIdx + 1}`, 96);
+                let uniqueKey = baseKey;
+                let suffix = 2;
+                while (seenCwKeys.has(uniqueKey)) {
+                  uniqueKey = `${baseKey}-${suffix++}`;
+                }
+                seenCwKeys.add(uniqueKey);
                 return {
-                  key: cleanText(cw.key, `color-${cIdx + 1}`, 32),
-                  label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 32),
+                  key: uniqueKey,
+                  label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 48),
                   swatch:
                     typeof cw.swatch === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(cw.swatch.trim())
                       ? cw.swatch.trim()
@@ -355,6 +363,10 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         typeof item.priceStr === 'string' && item.priceStr.trim()
           ? item.priceStr.trim().slice(0, 24)
           : formatMoney(Math.round(priceNum));
+      const legacyImage =
+        typeof (entry as { image?: unknown }).image === 'string'
+          ? (entry as { image: string }).image
+          : undefined;
       normalized.push({
         id: cleanText(item.id, `${dept}-custom-${i + 1}`, 80),
         dept,
@@ -362,7 +374,10 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         name: cleanText(item.name, seed?.name ?? 'Studio Item', 100),
         priceStr,
         price: priceNum,
-        imageUrl: cleanAssetUrl(item.imageUrl, seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'),
+        imageUrl: cleanAssetUrl(
+          item.imageUrl ?? legacyImage,
+          seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'
+        ),
         ...(item.blendMultiply ? { blendMultiply: true } : {}),
         story: cleanText(item.story, seed?.story ?? '', 260),
         ...(item.soldOut === true ? { soldOut: true } : {}),

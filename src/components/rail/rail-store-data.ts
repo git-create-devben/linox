@@ -38,7 +38,6 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
     label: 'Clothing',
     viewMode: 'rail',
     sizes: ['S', 'M', 'L', 'XL'],
-    // Jorts is temporarily hidden; its inventory remains available for later.
     subTabs: RAIL_TAB_KEYS.map((k) => ({
       key: k,
       label: k.charAt(0).toUpperCase() + k.slice(1),
@@ -56,7 +55,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
                 : k === 'outerwear'
                   ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
                   : 'Vaulted LINØX studio editions held back from the mainline drop.',
-    })).filter((tab) => tab.key !== 'jorts'),
+    })),
   },
   {
     key: 'caps',

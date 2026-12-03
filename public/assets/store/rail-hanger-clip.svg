@@ -1,6 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 376 110" fill="none">
-  <path d="M181 20c0-17 22-18 22-4 0 9-15 12-15 22v30" stroke="#85898b" stroke-width="2.5" stroke-linecap="round"/>
-  <rect x="88" y="66" width="200" height="9" rx="4" fill="#a68055"/>
-  <path d="M109 70v29m158-29v29" stroke="#b6b9ba" stroke-width="9"/>
-  <path d="M106 74v21m158-21v21" stroke="#e5e7e7" stroke-width="2"/>
+  <defs>
+    <linearGradient id="clipBarDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#35393f"/>
+      <stop offset="0.55" stop-color="#1e2024"/>
+      <stop offset="1" stop-color="#121316"/>
+    </linearGradient>
+    <linearGradient id="clipHookMetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a8adb4"/>
+      <stop offset="1" stop-color="#6e737a"/>
+    </linearGradient>
+    <linearGradient id="clipJawMetal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d2d5da"/>
+      <stop offset="1" stop-color="#8b9097"/>
+    </linearGradient>
+  </defs>
+  <path d="M181 20c0-17 22-18 22-4 0 9-15 12-15 22v27" stroke="url(#clipHookMetal)" stroke-width="2.5" stroke-linecap="round"/>
+  <rect x="128" y="64" width="120" height="10" rx="3" fill="url(#clipBarDark)"/>
+  <line x1="130" y1="65.2" x2="246" y2="65.2" stroke="#4b5058" stroke-width="0.8" opacity="0.6"/>
+  <rect x="144" y="68" width="8" height="22" rx="1.8" fill="url(#clipJawMetal)"/>
+  <rect x="224" y="68" width="8" height="22" rx="1.8" fill="url(#clipJawMetal)"/>
+  <line x1="146" y1="71" x2="146" y2="87" stroke="#f0f2f4" stroke-width="1.2" stroke-linecap="round"/>
+  <line x1="226" y1="71" x2="226" y2="87" stroke="#f0f2f4" stroke-width="1.2" stroke-linecap="round"/>
 </svg>

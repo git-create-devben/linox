@@ -3,6 +3,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { RAIL_POLY } from '@/lib/catalog';
+import {
+  hasGarmentBackView,
+  resolveGarmentColorway,
+  resolveGarmentFaceUrl,
+  resolveStoreCollectionTarget,
+  type StoreNavigateDetail,
+} from '@/lib/collection-gallery';
+import {
+  getSimilarClothingItems,
+  getSimilarShelfItems,
+  type SimilarClothRecommendation,
+} from '@/lib/similar-clothes';
 import { useStylingBag } from '@/context/StylingBagContext';
 import type { RailCategory, RailCategoryKey } from '@/types/catalog';
 import {
@@ -10,17 +22,12 @@ import {
   type HomeShelfMap,
   type HomeStorefrontConfig,
 } from '@/types/homepage';
+import { ClothingHangerStage } from './rail/ClothingHangerStage';
+import { CollectionGalleryStage } from './rail/CollectionGalleryStage';
 import {
   flyRailToBag,
-  paintRailSprite,
   parseRailPrice,
-  RAIL_CX,
-  RAIL_EASE,
-  RAIL_N,
-  RAIL_SLOT,
-  RAIL_OPEN_GAP,
   RAIL_SIZES,
-  RAIL_STORIES,
   type RailColorway,
 } from './rail/rail-constants';
 import {
@@ -48,6 +55,8 @@ declare global {
       sec: HTMLElement;
       readonly open: number;
       readonly hov: number;
+      readonly view: 'gallery' | 'rail';
+      setView: (mode: 'gallery' | 'rail') => void;
       setCategory: (cat: RailCategoryKey) => void;
       openG: (k: number) => void;
       step: (d: number) => void;
@@ -84,8 +93,7 @@ export function ClothingRailSection({
     let frame = 0;
     const measure = () => {
       const rect = section.getBoundingClientRect();
-      const arrivalsTop = document.getElementById('new-arrivals')?.getBoundingClientRect().top ?? Infinity;
-      setStoreInView(rect.top < innerHeight * .55 && rect.bottom > innerHeight * .45 && arrivalsTop >= innerHeight);
+      setStoreInView(rect.top < window.innerHeight * 0.45 && rect.bottom > window.innerHeight * 0.45);
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -103,12 +111,14 @@ export function ClothingRailSection({
 
   const [activeDept, setActiveDept] = useState<StoreDepartmentKey>('clothing');
   const [activeSubKey, setActiveSubKey] = useState<string>('shirts');
+  const [clothingView, setClothingView] = useState<'gallery' | 'rail'>('rail');
+  const [activeClothingCat, setActiveClothingCat] = useState<RailCategoryKey>('shirts');
+  const [clothingIdx, setClothingIdx] = useState(0);
+  const [clothingDetOpen, setClothingDetOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<string>('M');
   const [selectedShelfSizes, setSelectedShelfSizes] = useState<Record<string, string>>({});
   const [colorway, setColorway] = useState<RailColorway['key']>('black');
   const [viewFace, setViewFace] = useState<'front' | 'back'>('front');
-  const [activePageIdx, setActivePageIdx] = useState(0);
-  const [railDetOpen, setRailDetOpen] = useState(false);
 
   // Shelf showroom view states (Caps / Bags / Shoes carousel panes)
   const [shelfFocusedIdx, setShelfFocusedIdx] = useState(0);
@@ -116,16 +126,6 @@ export function ClothingRailSection({
   const [shelfDetailIdx, setShelfDetailIdx] = useState<number | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [mobileDrawerTarget, setMobileDrawerTarget] = useState<MobileDrawerTarget | null>(null);
-
-  const selectedSizeRef = useRef<string>('M');
-  const colorwayRef = useRef<RailColorway['key']>('black');
-  const addRailItemRef = useRef(addRailItem);
-  const getBagTargetElRef = useRef(getBagTargetEl);
-
-  selectedSizeRef.current = selectedSize;
-  colorwayRef.current = colorway;
-  addRailItemRef.current = addRailItem;
-  getBagTargetElRef.current = getBagTargetEl;
 
   const deptMeta = useMemo(
     () => STORE_DEPARTMENTS.find((d) => d.key === activeDept) ?? STORE_DEPARTMENTS[0],
@@ -148,683 +148,52 @@ export function ClothingRailSection({
     return filtered.length > 0 ? filtered : all;
   }, [activeDept, activeShelfCatalog, activeSubKey, isShelfMode]);
 
-  const railApiRef = useRef<{
-    setCategory: (cat: RailCategoryKey) => void;
-    slideRack: (dir?: number) => void;
-    refit: () => void;
-    stepPager: (dir: number) => void;
-    addHoverToBag: () => void;
-    addDetailToBag: () => void;
-    closeDetail: () => void;
-    openDetailAt: (idx: number) => void;
-    repaintDetail: (face: 'front' | 'back', cwKey: string) => void;
-    getCurrentHoverInfo: () => { idx: number; name: string; priceStr: string; spriteIndex: number } | null;
-  } | null>(null);
+  const activeClothingCatObj = categories[activeClothingCat];
+  const clothingItems = useMemo(
+    () => activeClothingCatObj?.items ?? [],
+    [activeClothingCatObj]
+  );
+  const clothingCount = clothingItems.length;
+  const safeClothingIdx =
+    clothingCount > 0 ? ((clothingIdx % clothingCount) + clothingCount) % clothingCount : 0;
+  const activeClothingItem = clothingCount > 0 ? clothingItems[safeClothingIdx] : undefined;
 
+  const pendingColorwayRef = useRef<string | null>(null);
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+  const activeShelfCatalogRef = useRef(activeShelfCatalog);
+  activeShelfCatalogRef.current = activeShelfCatalog;
+
+  // Keep colorway and view face synchronized when switching garment or category
   useEffect(() => {
-    const sec = secRef.current;
-    if (!sec) return;
-
-    const stageEl = sec.querySelector('[data-oc-stage]') as HTMLElement | null;
-    const art = sec.querySelector('[data-oc-art]') as HTMLElement | null;
-    const bgWordEl = sec.querySelector('[data-oc-bg-word]') as HTMLElement | null;
-    const storyTrEl = sec.querySelector('[data-oc-story-tr]') as HTMLElement | null;
-    const rack = sec.querySelector('[data-oc-rack]') as HTMLElement | null;
-    const cap = sec.querySelector('[data-oc-cap]') as HTMLElement | null;
-    const capName = sec.querySelector('[data-oc-cap-name]') as HTMLElement | null;
-    const capPrice = sec.querySelector('[data-oc-cap-price]') as HTMLElement | null;
-    const detArt = sec.querySelector('[data-oc-det-art]') as HTMLElement | null;
-    const big = sec.querySelector('[data-oc-big]') as HTMLElement | null;
-    const big2 = sec.querySelector('[data-oc-big2]') as HTMLElement | null;
-    const hit = sec.querySelector('[data-oc-hit]') as HTMLElement | null;
-    const prevBtn = sec.querySelector('[data-oc-prev]') as HTMLElement | null;
-    const nextBtn = sec.querySelector('[data-oc-next]') as HTMLElement | null;
-    const numEl = sec.querySelector('[data-oc-num]') as HTMLElement | null;
-    const nameEl = sec.querySelector('[data-oc-name]') as HTMLElement | null;
-    const priceEl = sec.querySelector('[data-oc-price]') as HTMLElement | null;
-    const closeBtn = sec.querySelector('[data-oc-close]') as HTMLElement | null;
-
-    if (
-      !stageEl ||
-      !art ||
-      !rack ||
-      !cap ||
-      !capName ||
-      !capPrice ||
-      !detArt ||
-      !big ||
-      !big2 ||
-      !hit ||
-      !prevBtn ||
-      !nextBtn ||
-      !numEl ||
-      !nameEl ||
-      !priceEl ||
-      !closeBtn
-    ) {
+    const pending = pendingColorwayRef.current;
+    pendingColorwayRef.current = null;
+    if (pending && activeClothingItem?.colorways?.some((cw) => cw.key === pending)) {
+      setColorway(pending);
+      setViewFace('front');
       return;
     }
+    const defaultCw = activeClothingItem?.colorways?.[0]?.key ?? 'black';
+    setColorway(defaultCw);
+    setViewFace('front');
+  }, [activeClothingCat, safeClothingIdx, activeClothingItem]);
 
-    const resolveItemFaceUrl = (
-      item: RailCategory['items'][number] | undefined,
-      face: 'front' | 'back' = 'front',
-      cwKey?: string
-    ): string | undefined => {
-      if (!item) return undefined;
-      if (item.colorways && item.colorways.length > 0) {
-        const matched =
-          (cwKey ? item.colorways.find((c) => c.key === cwKey) : undefined) ?? item.colorways[0];
-        if (face === 'back' && matched.backImageUrl) return matched.backImageUrl;
-        return matched.imageUrl;
-      }
-      if (face === 'back' && item.backImageUrl) return item.backImageUrl;
-      return item.imageUrl;
-    };
-
-    const paint = (
-      el: HTMLElement,
-      item: RailCategory['items'][number],
-      face: 'front' | 'back' = 'front',
-      cwKey?: string
-    ) => paintRailSprite(el, item.spriteIndex, sheetUrl, RAIL_POLY, resolveItemFaceUrl(item, face, cwKey));
-
-    let activeCat: RailCategoryKey = 'shirts';
-    let ITEMS = categories[activeCat]?.items ?? [];
-
-    const itemCount = () => Math.max(1, ITEMS.length);
-    let carouselIndex = 0;
-    const relativeSlot = (idx: number) => {
-      const count = itemCount();
-      return ((idx - carouselIndex + Math.floor(count / 2) + count) % count) - Math.floor(count / 2);
-    };
-
-    let isMob = window.innerWidth <= 749;
-    let currentK = 1;
-    let detK = 1;
-    let hov = isMob ? 0 : -1;
-    let open = -1;
-    let closeTimer: ReturnType<typeof setTimeout> | undefined;
-    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
-    let suppressClickUntil = 0;
-    let roRaf = 0;
-
-    const clampVal = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-    const fit = () => {
-      const prevMob = isMob;
-      isMob = window.innerWidth <= 749;
-      const vw = stageEl.clientWidth || sec.clientWidth;
-      const vh = stageEl.clientHeight || Math.max(420, sec.clientHeight - 72);
-      if (!vw || !vh) return;
-
-      if (isMob && !prevMob) {
-        if (open < 0) hov = carouselIndex;
-      } else if (!isMob && prevMob) {
-        if (open < 0) hov = -1;
-      }
-
-      if (isMob) {
-        sec.classList.add('is-zoomed');
-        stageEl.classList.add('is-zoomed');
-        const k = Math.min(vw / 540, (vh - 90) / 590) * 1.02;
-        currentK = k;
-        art.style.transform = `scale(${k})`;
-        art.style.left = `${(vw - 1500 * k) / 2}px`;
-        art.style.top = `${Math.max(-88, (vh - 760 * k) / 2 - 34)}px`;
-      } else {
-        sec.classList.remove('is-zoomed');
-        stageEl.classList.remove('is-zoomed');
-        const k = Math.min(vw / 1500, vh / 780) * 1.1;
-        currentK = k;
-        art.style.transform = `scale(${k})`;
-        art.style.left = `${(vw - 1500 * k) / 2}px`;
-        art.style.top = `${(vh - 820 * k) / 2}px`;
-      }
-
-      detK = Math.min(vw / 1500, (vh + 40) / 880);
-      if (isMob) detK = Math.max(detK, vw / 640);
-      detArt.style.transform = `scale(${detK})`;
-      detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
-      detArt.style.top = `${(vh - 860 * detK) / 2}px`;
-      layout();
-    };
-
-    const panToGarment = (k: number) => {
-      if (k < 0) return;
-      carouselIndex = k;
-      layout();
-    };
-
-    function moveCarousel(dir: number) {
-      if (!ITEMS.length) return;
-      carouselIndex = (carouselIndex + dir + itemCount()) % itemCount();
-      hov = isMob ? carouselIndex : -1;
-      layout();
-    }
-
-    let G: HTMLElement[] = [];
-
-    const buildRack = (animate = false) => {
-      rack!.innerHTML = '';
-      G = [];
-      for (let i = 0; i < ITEMS.length; i++) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'oc-g';
-        btn.dataset.index = String(i);
-        // Lookbook cutouts have no hanger; keep their hardware separate from the product photo.
-        const faceUrl = resolveItemFaceUrl(ITEMS[i]);
-        if (faceUrl?.includes('/drop/lookbook/') && !faceUrl.includes('cartoon-cap-tee')) {
-          btn.dataset.hanger = activeCat === 'jorts' || activeCat === 'trousers'
-            ? 'clip'
-            : faceUrl.includes('womens-tank') ? 'tank' : 'shoulder';
-        }
-        btn.setAttribute('aria-label', ITEMS[i].name);
-
-        const inner = document.createElement('i');
-        const garment = document.createElement('span');
-        garment.className = 'oc-garment';
-        inner.appendChild(garment);
-        btn.appendChild(inner);
-
-        btn.addEventListener('pointerenter', (e) => {
-          if (open >= 0 || isMob || e.pointerType === 'touch') return;
-          clearTimeout(leaveTimer);
-          if (hov !== i) {
-            hov = i;
-            layout();
-          }
-        });
-
-        btn.addEventListener('pointerleave', (e) => {
-          if (open >= 0 || isMob || e.pointerType === 'touch') return;
-          scheduleLeave();
-        });
-
-        btn.addEventListener('click', () => {
-          if (performance.now() < suppressClickUntil) return;
-          if (isMob && open < 0 && hov !== i) {
-            hov = i;
-            layout();
-            panToGarment(i);
-            return;
-          }
-          openG(i);
-        });
-
-        rack!.appendChild(btn);
-        paint(garment, ITEMS[i], 'front');
-        if (animate) {
-          inner.animate(
-            [
-              { transform: 'rotateY(-92deg)', opacity: 0.4 },
-              { transform: 'rotateY(-48deg)', opacity: 1 },
-            ],
-            { duration: 480, delay: Math.min(i, 12) * 30, easing: RAIL_EASE }
-          );
-        }
-        G.push(btn);
-      }
-    };
-
-    function layout() {
-      const activeIdx = hov >= 0 ? Math.min(hov, itemCount() - 1) : carouselIndex;
-      setActivePageIdx(activeIdx);
-      const stepPx = RAIL_SLOT;
-
-      G.forEach((g, i) => {
-        const offset = relativeSlot(i);
-        const hoverOffset = hov >= 0 ? relativeSlot(hov) : 0;
-        const dx = hov >= 0 ? Math.sign(offset - hoverOffset) * RAIL_OPEN_GAP : 0;
-        const visible = Math.abs(offset) <= (isMob ? 1 : 3);
-        g.style.left = `${RAIL_CX + offset * stepPx + dx}px`;
-        g.style.zIndex = i === hov ? '30' : String(20 - Math.abs(offset));
-        g.style.visibility = visible && i !== open ? 'visible' : 'hidden';
-        g.style.opacity = visible ? '1' : '0';
-        g.style.pointerEvents = visible ? '' : 'none';
-        g.tabIndex = visible ? 0 : -1;
-        g.setAttribute('aria-hidden', String(!visible));
-        g.classList.toggle('face', i === hov);
-      });
-
-      if (hov >= 0 && ITEMS[hov]) {
-        const activeCenter = RAIL_CX + relativeSlot(hov) * stepPx;
-        cap!.style.left = `${clampVal(activeCenter, 220, 1280)}px`;
-        capName!.textContent = ITEMS[hov].name;
-        capPrice!.textContent = ITEMS[hov].soldOut ? `${ITEMS[hov].price} · Sold out` : ITEMS[hov].price;
-        cap!.classList.add('on');
-      } else {
-        cap!.classList.remove('on');
-      }
-    }
-
-    const scheduleLeave = () => {
-      if (open >= 0 || isMob) return;
-      clearTimeout(leaveTimer);
-      leaveTimer = setTimeout(() => {
-        if (open >= 0 || isMob) return;
-        hov = -1;
-        const focused = cap!.querySelector(':focus') as HTMLElement | null;
-        if (focused) focused.blur();
-        layout();
-      }, 150);
-    };
-
-    const cancelLeave = () => {
-      clearTimeout(leaveTimer);
-    };
-
-    buildRack(false);
-
-    rack.addEventListener('pointerleave', scheduleLeave);
-    stageEl.addEventListener('pointerleave', scheduleLeave);
-    cap.addEventListener('pointerenter', cancelLeave);
-    cap.addEventListener('pointerleave', scheduleLeave);
-
-    function setCategory(cat: RailCategoryKey) {
-      const data = categories[cat];
-      if (!data || cat === activeCat) return;
-      if (open >= 0) closeG();
-      activeCat = cat;
-      ITEMS = data.items;
-      sec!.dataset.ocRail = cat;
-
-      if (bgWordEl) {
-        bgWordEl.textContent = data.label.toUpperCase();
-        bgWordEl.classList.remove('is-swap');
-        void bgWordEl.offsetWidth;
-        bgWordEl.classList.add('is-swap');
-      }
-
-      if (storyTrEl) {
-        storyTrEl.textContent = RAIL_STORIES[cat];
-      }
-
-      carouselIndex = 0;
-      hov = isMob ? 0 : -1;
-      setActivePageIdx(Math.max(0, hov));
-      buildRack(true);
-      layout();
-    }
-
-    let dragPid: number | null = null;
-    let dragStartX = 0;
-    let dragDistance = 0;
-    let didPan = false;
-    let lastWheelAt = 0;
-
-    const onPointerDown = (e: PointerEvent) => {
-      if (open >= 0 || sec.dataset.ocMode === 'shelf') return;
-      if ((e.target as HTMLElement | null)?.closest('.oc-cap')) return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      dragPid = e.pointerId;
-      dragStartX = e.clientX;
-      dragDistance = 0;
-      didPan = false;
-    };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (dragPid === null || e.pointerId !== dragPid) return;
-      dragDistance = e.clientX - dragStartX;
-      if (!didPan && Math.abs(dragDistance) > 10) {
-        didPan = true;
-        stageEl.classList.add('is-panning');
-        stageEl.setPointerCapture(dragPid);
-      }
-      if (didPan) rack.style.transform = `translateX(${Math.max(-140, Math.min(140, dragDistance / currentK))}px)`;
-    };
-
-    const endPan = (e: PointerEvent) => {
-      if (dragPid === null || e.pointerId !== dragPid) return;
-      if (stageEl.hasPointerCapture(dragPid)) stageEl.releasePointerCapture(dragPid);
-      dragPid = null;
-      stageEl.classList.remove('is-panning');
-      rack.style.transform = '';
-      if (didPan) {
-        suppressClickUntil = performance.now() + 200;
-        if (e.type !== 'pointercancel' && Math.abs(dragDistance) > 40) moveCarousel(dragDistance < 0 ? 1 : -1);
-        didPan = false;
-      }
-    };
-
-    const onWheel = (e: WheelEvent) => {
-      if (open >= 0 || sec.dataset.ocMode === 'shelf') return;
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault();
-      if (Math.abs(e.deltaX) > 12 && performance.now() - lastWheelAt > 350) {
-        lastWheelAt = performance.now();
-        moveCarousel(e.deltaX > 0 ? 1 : -1);
-      }
-    };
-
-    stageEl.addEventListener('pointerdown', onPointerDown);
-    stageEl.addEventListener('pointermove', onPointerMove);
-    stageEl.addEventListener('pointerup', endPan);
-    stageEl.addEventListener('pointercancel', endPan);
-    stageEl.addEventListener('wheel', onWheel, { passive: false });
-
-    function fill(k: number) {
-      const count = itemCount();
-      numEl!.textContent = `${String(k + 1).padStart(2, '0')} / ${String(count).padStart(2, '0')}`;
-      nameEl!.textContent = ITEMS[k].name;
-      priceEl!.textContent = ITEMS[k].soldOut ? `${ITEMS[k].price} · Sold out` : ITEMS[k].price;
-      setActivePageIdx(k);
-    }
-
-    function getLiftTransform(k: number) {
-      const gRect = G[k].getBoundingClientRect();
-      const bRect = big!.getBoundingClientRect();
-      if (!bRect.width || !gRect.width) return 'none';
-      const gx = gRect.left + gRect.width * 0.5;
-      const gy = gRect.top + gRect.height * 0.04;
-      const bx = bRect.left + bRect.width * 0.5;
-      const by = bRect.top + bRect.height * 0.04;
-      const dx = (gx - bx) / detK;
-      const dy = (gy - by) / detK;
-      const sc = gRect.width / bRect.width;
-      return `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px) scale(${sc.toFixed(4)})`;
-    }
-
-    function openG(k: number) {
-      if (!ITEMS[k]) return;
-      if (open >= 0 || sec!.dataset.ocMode === 'shelf' || !ITEMS[k]) return;
-      clearTimeout(closeTimer);
-      clearTimeout(leaveTimer);
-      open = k;
-      hov = k;
-      const defaultCw = ITEMS[k].colorways?.[0]?.key ?? 'black';
-      setColorway(defaultCw);
-      colorwayRef.current = defaultCw;
-      setViewFace('front');
-      layout();
-      big!.getAnimations().forEach((a) => a.cancel());
-      paint(big!, ITEMS[k], 'front', defaultCw);
-      fill(k);
-      const fromTrans = getLiftTransform(k);
-      setRailDetOpen(true);
-      big!.animate(
-        [
-          { transform: fromTrans, opacity: 1 },
-          { transform: 'none', opacity: 1 },
-        ],
-        { duration: 750, easing: RAIL_EASE, fill: 'forwards' }
-      );
-      G[k].style.visibility = 'hidden';
-    }
-
-    function step(d: number) {
-      if (open < 0) return;
-      const count = itemCount();
-      const from = open;
-      open = (open + d + count) % count;
-      const nextDefaultCw = ITEMS[open]?.colorways?.[0]?.key ?? 'black';
-      setColorway(nextDefaultCw);
-      colorwayRef.current = nextDefaultCw;
-      setViewFace('front');
-      fill(open);
-      G[from].style.visibility = '';
-      G[open].style.visibility = 'hidden';
-      hov = open;
-      layout();
-      panToGarment(open);
-
-      paint(big2!, ITEMS[from], 'front', colorwayRef.current);
-      big2!.getAnimations().forEach((a) => a.cancel());
-      big2!.animate(
-        [
-          { transform: 'none', opacity: 1, filter: 'blur(0px)' },
-          { transform: `translateX(${-d * 120}px) scale(.94)`, opacity: 0, filter: 'blur(6px)' },
-        ],
-        { duration: 600, easing: RAIL_EASE }
-      );
-
-      big!.getAnimations().forEach((a) => a.cancel());
-      paint(big!, ITEMS[open], 'front', nextDefaultCw);
-      big!.animate(
-        [
-          { transform: `translateX(${d * 120}px) scale(.94)`, opacity: 0, filter: 'blur(6px)' },
-          { transform: 'none', opacity: 1, filter: 'blur(0px)' },
-        ],
-        { duration: 600, easing: RAIL_EASE, fill: 'forwards' }
-      );
-    }
-
-    function closeG() {
-      if (open < 0) return;
-      const k = open;
-      const toTrans = getLiftTransform(k);
-      big!.animate(
-        [
-          { transform: 'none', opacity: 1 },
-          { transform: toTrans, opacity: 1 },
-        ],
-        { duration: 650, easing: RAIL_EASE, fill: 'forwards' }
-      );
-      setRailDetOpen(false);
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => {
-        G[k].style.visibility = '';
-        big!.getAnimations().forEach((a) => a.cancel());
-        big!.style.opacity = '0';
-        open = -1;
-        hov = isMob ? k : -1;
-        layout();
-      }, 650);
-    }
-
-    const addGarmentIdxToBag = (idx: number, sourceEl: HTMLElement | null) => {
-      if (idx < 0 || idx >= ITEMS.length) return;
-      const item = ITEMS[idx];
-      if (item.soldOut) return;
-      const size = selectedSizeRef.current;
-      const matchedCw = item.colorways?.find((c) => c.key === colorwayRef.current) ?? item.colorways?.[0];
-      const cwLabel = (matchedCw?.label ?? colorwayRef.current).toUpperCase();
-      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
-      addRailItemRef.current({
-        id: `${activeCat}-${item.spriteIndex}-${size}-${cwLabel}`,
-        name: item.name,
-        category: categories[activeCat].label,
-        priceStr: item.price,
-        price: parseRailPrice(item.price),
-        size,
-        colorway: cwLabel,
-        spriteIndex: item.spriteIndex,
-        imageUrl: activeImg,
-        sourceType: 'rail',
-      });
-      flyRailToBag(sourceEl, getBagTargetElRef.current(), sheetUrl, item.spriteIndex, activeImg);
-    };
-
-    railApiRef.current = {
-      setCategory,
-      slideRack(dir = 1) {
-        rack!.animate(
-          [
-            { transform: `translateX(${dir * 64}px)`, opacity: 0.68 },
-            { transform: 'translateX(0)', opacity: 1 },
-          ],
-          { duration: 520, easing: RAIL_EASE }
-        );
-      },
-      refit: fit,
-      stepPager(dir: number) {
-        if (open >= 0) {
-          step(dir);
-          return;
-        }
-        clearTimeout(leaveTimer);
-        moveCarousel(dir);
-      },
-      addHoverToBag() {
-        const idx = hov >= 0 ? hov : carouselIndex;
-        addGarmentIdxToBag(idx, G[idx] || cap);
-      },
-      addDetailToBag() {
-        const idx = open >= 0 ? open : Math.max(0, hov);
-        addGarmentIdxToBag(idx, big);
-      },
-      closeDetail() {
-        closeG();
-      },
-      openDetailAt(idx: number) {
-        if (idx >= 0 && idx < ITEMS.length) openG(idx);
-      },
-      repaintDetail(face: 'front' | 'back', cwKey: string) {
-        if (open < 0 || !ITEMS[open]) return;
-        paint(big!, ITEMS[open], face, cwKey);
-      },
-      getCurrentHoverInfo() {
-        const idx = hov >= 0 ? hov : carouselIndex;
-        const item = ITEMS[idx];
-        if (!item) return null;
-        return {
-          idx,
-          name: item.name,
-          priceStr: item.price,
-          spriteIndex: item.spriteIndex,
-        };
-      },
-    };
-
-    const onPrev = () => {
-      if (open >= 0) step(-1);
-    };
-    const onNext = () => {
-      if (open >= 0) step(1);
-    };
-    const onClose = () => {
-      if (open >= 0) closeG();
-    };
-    prevBtn.addEventListener('click', onPrev);
-    nextBtn.addEventListener('click', onNext);
-    closeBtn.addEventListener('click', onClose);
-    hit.addEventListener('click', onClose);
-
-    window.addEventListener('resize', fit);
-    const stageRO = new ResizeObserver(() => {
-      cancelAnimationFrame(roRaf);
-      roRaf = requestAnimationFrame(fit);
-    });
-    stageRO.observe(stageEl);
-
-    fit();
-    layout();
-
-    const api = {
-      sec,
-      get open() {
-        return open;
-      },
-      get hov() {
-        return hov;
-      },
-      setCategory,
-      openG,
-      step,
-      closeG,
-      setHov(k: number) {
-        hov = k;
-        layout();
-        if (k >= 0) panToGarment(k);
-      },
-      handleKey(key: string) {
-        if (open >= 0) {
-          if (key === 'ArrowRight') step(1);
-          else if (key === 'ArrowLeft') step(-1);
-          else if (key === 'Escape') closeG();
-          return;
-        }
-        if (key === 'ArrowRight') {
-          moveCarousel(1);
-        } else if (key === 'ArrowLeft') {
-          moveCarousel(-1);
-        } else if (key === 'Enter') {
-          openG(hov >= 0 ? hov : carouselIndex);
-        }
-      },
-    };
-    window.__closet = api;
-
-    const onWindowKey = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (sec.dataset.ocMode === 'shelf') return;
-      if (e.key === 'Enter' && target?.closest('button, a')) return;
-      if (!['ArrowRight', 'ArrowLeft', 'Enter', 'Escape'].includes(e.key)) return;
-      if (open >= 0) {
-        api.handleKey(e.key);
-        return;
-      }
-      const rect = sec.getBoundingClientRect();
-      if (rect.bottom > 0 && rect.top < window.innerHeight) {
-        api.handleKey(e.key);
-      }
-    };
-    window.addEventListener('keydown', onWindowKey);
-
-    return () => {
-      clearTimeout(closeTimer);
-      clearTimeout(leaveTimer);
-      cancelAnimationFrame(roRaf);
-      stageRO.disconnect();
-      window.removeEventListener('resize', fit);
-      window.removeEventListener('keydown', onWindowKey);
-      rack.removeEventListener('pointerleave', scheduleLeave);
-      stageEl.removeEventListener('pointerleave', scheduleLeave);
-      cap.removeEventListener('pointerenter', cancelLeave);
-      cap.removeEventListener('pointerleave', scheduleLeave);
-      stageEl.removeEventListener('pointerdown', onPointerDown);
-      stageEl.removeEventListener('pointermove', onPointerMove);
-      stageEl.removeEventListener('pointerup', endPan);
-      stageEl.removeEventListener('pointercancel', endPan);
-      stageEl.removeEventListener('wheel', onWheel);
-      prevBtn.removeEventListener('click', onPrev);
-      nextBtn.removeEventListener('click', onNext);
-      closeBtn.removeEventListener('click', onClose);
-      hit.removeEventListener('click', onClose);
-      rack.innerHTML = '';
-      railApiRef.current = null;
-      delete window.__closet;
-    };
-  }, [categories, sheetUrl]);
-
-  // Refit rail when returning to rail view mode & support Escape in shelf detail mode
-  useEffect(() => {
-    if (!isShelfMode) {
-      requestAnimationFrame(() => railApiRef.current?.refit());
-      return;
-    }
-    if (shelfDetailIdx === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return;
-      if (e.key === 'Escape') {
-        setShelfDetailIdx(null);
-      } else if (e.key === 'ArrowRight' && shelfItems.length > 0) {
-        setShelfDetailIdx((prev) => (prev === null ? 0 : (prev + 1) % shelfItems.length));
-      } else if (e.key === 'ArrowLeft' && shelfItems.length > 0) {
-        setShelfDetailIdx((prev) =>
-          prev === null ? 0 : (prev - 1 + shelfItems.length) % shelfItems.length
-        );
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isShelfMode, shelfDetailIdx, shelfItems.length]);
+  const selectClothingCategory = useCallback(
+    (cat: RailCategoryKey) => {
+      if (!categories[cat]) return;
+      setClothingDetOpen(false);
+      setActiveClothingCat(cat);
+      setActiveSubKey(cat);
+      setClothingIdx(0);
+    },
+    [categories]
+  );
 
   const handleSelectDepartment = useCallback(
     (deptKey: StoreDepartmentKey) => {
       const nextDept = STORE_DEPARTMENTS.find((d) => d.key === deptKey);
       if (!nextDept) return;
-      if (railDetOpen) railApiRef.current?.closeDetail();
+      setClothingDetOpen(false);
       setShelfDetailIdx(null);
       setShelfHoveredId(null);
       setShelfFocusedIdx(0);
@@ -835,13 +204,11 @@ export function ClothingRailSection({
       setActiveSubKey(defaultSub.key);
       setSelectedSize(deptKey === 'shoes' ? '42' : nextDept.sizes[1] ?? nextDept.sizes[0]);
       if (nextDept.viewMode === 'rail' && defaultSub.railCat) {
-        railApiRef.current?.setCategory(defaultSub.railCat);
-        if (activeDept !== deptKey) {
-          railApiRef.current?.slideRack(1);
-        }
+        setActiveClothingCat(defaultSub.railCat);
+        setClothingIdx(0);
       }
     },
-    [activeDept, railDetOpen]
+    []
   );
 
   const handleSelectDepartmentRef = useRef(handleSelectDepartment);
@@ -869,9 +236,50 @@ export function ClothingRailSection({
     };
 
     const onNavigateStore = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ dept?: StoreDepartmentKey }>).detail;
-      if (detail?.dept) {
-        handleSelectDepartmentRef.current(detail.dept);
+      const detail = (evt as CustomEvent<StoreNavigateDetail>).detail;
+      if (!detail?.dept) return;
+      const hasTargetHint = Boolean(
+        detail.itemName || detail.imageUrl || detail.cat || detail.colorwayKey
+      );
+      if (hasTargetHint) {
+        const match = resolveStoreCollectionTarget(
+          categoriesRef.current,
+          activeShelfCatalogRef.current,
+          detail
+        );
+        if (match) {
+          setClothingDetOpen(false);
+          setShelfDetailIdx(null);
+          setShelfHoveredId(null);
+          setMobileDrawerTarget(null);
+          setInfoOpen(false);
+          if (match.dept === 'clothing') {
+            setActiveDept('clothing');
+            setActiveClothingCat(match.cat);
+            setActiveSubKey(match.cat);
+            setClothingIdx(match.index);
+            pendingColorwayRef.current = match.colorwayKey ?? null;
+            if (match.colorwayKey) {
+              setColorway(match.colorwayKey);
+            }
+            setViewFace('front');
+          } else {
+            handleSelectDepartmentRef.current(match.dept);
+            setShelfFocusedIdx(match.index);
+          }
+          if (detail.scroll) {
+            requestAnimationFrame(() => {
+              secRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+          }
+          return;
+        }
+      }
+      handleSelectDepartmentRef.current(detail.dept);
+      if (detail.scroll) {
+        requestAnimationFrame(() => {
+          secRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       }
     };
 
@@ -896,10 +304,10 @@ export function ClothingRailSection({
       setShelfFocusedIdx(0);
       setShelfDetailIdx(null);
       if (deptMeta.viewMode === 'rail' && sub.railCat) {
-        railApiRef.current?.setCategory(sub.railCat);
+        selectClothingCategory(sub.railCat);
       }
     },
-    [deptMeta]
+    [deptMeta, selectClothingCategory]
   );
 
   const handlePagePrev = useCallback(() => {
@@ -913,8 +321,9 @@ export function ClothingRailSection({
       }
       return;
     }
-    railApiRef.current?.stepPager(-1);
-  }, [isShelfMode, shelfItems.length, shelfDetailIdx]);
+    if (clothingCount <= 1) return;
+    setClothingIdx((prev) => (prev - 1 + clothingCount) % clothingCount);
+  }, [isShelfMode, shelfItems.length, shelfDetailIdx, clothingCount]);
 
   const handlePageNext = useCallback(() => {
     if (isShelfMode) {
@@ -927,8 +336,178 @@ export function ClothingRailSection({
       }
       return;
     }
-    railApiRef.current?.stepPager(1);
-  }, [isShelfMode, shelfItems.length, shelfDetailIdx]);
+    if (clothingCount <= 1) return;
+    setClothingIdx((prev) => (prev + 1) % clothingCount);
+  }, [isShelfMode, shelfItems.length, shelfDetailIdx, clothingCount]);
+
+  const addClothingItemToBag = useCallback(
+    (idx: number, sourceEl: HTMLElement | null) => {
+      const item = clothingItems[idx];
+      if (!item || item.soldOut) return;
+      const matchedCw = resolveGarmentColorway(item, colorway);
+      const cwLabel = (matchedCw?.label ?? colorway).toUpperCase();
+      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
+      addRailItem({
+        id: `${activeClothingCat}-${item.spriteIndex}-${selectedSize}-${cwLabel}`,
+        name: item.name,
+        category: categories[activeClothingCat]?.label ?? 'Clothing',
+        priceStr: item.price,
+        price: parseRailPrice(item.price),
+        size: selectedSize,
+        colorway: cwLabel,
+        spriteIndex: item.spriteIndex,
+        imageUrl: activeImg,
+        sourceType: 'rail',
+      });
+      flyRailToBag(sourceEl, getBagTargetEl(), sheetUrl, item.spriteIndex, activeImg);
+    },
+    [clothingItems, colorway, activeClothingCat, selectedSize, categories, addRailItem, getBagTargetEl, sheetUrl]
+  );
+
+  const inspectClothingAt = useCallback(
+    (idx: number) => {
+      const item = clothingItems[idx];
+      if (!item) return;
+      setClothingIdx(idx);
+      if (typeof window !== 'undefined' && window.innerWidth <= 749) {
+        setMobileDrawerTarget({
+          kind: 'rail',
+          idx,
+          name: item.name,
+          priceStr: item.price,
+          spriteIndex: item.spriteIndex,
+          sheetUrl,
+          imageUrl: resolveGarmentFaceUrl(item, 'front', idx === safeClothingIdx ? colorway : undefined),
+        });
+        return;
+      }
+      setClothingDetOpen(true);
+    },
+    [clothingItems, sheetUrl, safeClothingIdx, colorway]
+  );
+
+  // Keyboard navigation across Clothing Gallery and Shelf detail modes
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (isShelfMode) {
+        if (shelfDetailIdx === null || shelfItems.length === 0) return;
+        if (e.key === 'Escape') {
+          setShelfDetailIdx(null);
+        } else if (e.key === 'ArrowRight') {
+          setShelfDetailIdx((prev) => (prev === null ? 0 : (prev + 1) % shelfItems.length));
+        } else if (e.key === 'ArrowLeft') {
+          setShelfDetailIdx((prev) =>
+            prev === null ? 0 : (prev - 1 + shelfItems.length) % shelfItems.length
+          );
+        }
+        return;
+      }
+
+      if (e.key === 'Enter' && target?.closest('button, a')) return;
+      if (!['ArrowRight', 'ArrowLeft', 'Enter', 'Escape'].includes(e.key)) return;
+
+      if (clothingDetOpen) {
+        if (e.key === 'Escape') setClothingDetOpen(false);
+        else if (e.key === 'ArrowRight') handlePageNext();
+        else if (e.key === 'ArrowLeft') handlePagePrev();
+        return;
+      }
+
+      const sec = secRef.current;
+      if (!sec) return;
+      const rect = sec.getBoundingClientRect();
+      if (rect.bottom > 0 && rect.top < window.innerHeight) {
+        if (e.key === 'ArrowRight') handlePageNext();
+        else if (e.key === 'ArrowLeft') handlePagePrev();
+        else if (e.key === 'Enter') inspectClothingAt(safeClothingIdx);
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    isShelfMode,
+    shelfDetailIdx,
+    shelfItems.length,
+    clothingDetOpen,
+    handlePageNext,
+    handlePagePrev,
+    inspectClothingAt,
+    safeClothingIdx,
+  ]);
+
+  // Preserve window.__closet debugging/automation handle
+  useEffect(() => {
+    const sec = secRef.current;
+    if (!sec) return;
+    window.__closet = {
+      sec,
+      get open() {
+        return clothingDetOpen ? safeClothingIdx : -1;
+      },
+      get hov() {
+        return safeClothingIdx;
+      },
+      get view() {
+        return clothingView;
+      },
+      setView(mode: 'gallery' | 'rail') {
+        setClothingView(mode);
+      },
+      setCategory: selectClothingCategory,
+      openG(k: number) {
+        if (k >= 0 && k < clothingCount) {
+          setClothingIdx(k);
+          setClothingDetOpen(true);
+        }
+      },
+      step(d: number) {
+        if (clothingCount <= 1) return;
+        setClothingIdx((prev) => (prev + d + clothingCount) % clothingCount);
+      },
+      closeG() {
+        setClothingDetOpen(false);
+      },
+      setHov(k: number) {
+        if (k >= 0 && k < clothingCount) setClothingIdx(k);
+      },
+      handleKey(key: string) {
+        if (clothingDetOpen) {
+          if (key === 'ArrowRight') handlePageNext();
+          else if (key === 'ArrowLeft') handlePagePrev();
+          else if (key === 'Escape') setClothingDetOpen(false);
+          return;
+        }
+        if (key === 'ArrowRight') handlePageNext();
+        else if (key === 'ArrowLeft') handlePagePrev();
+        else if (key === 'Enter') inspectClothingAt(safeClothingIdx);
+      },
+    };
+    return () => {
+      delete window.__closet;
+    };
+  }, [
+    clothingDetOpen,
+    safeClothingIdx,
+    clothingView,
+    clothingCount,
+    selectClothingCategory,
+    handlePageNext,
+    handlePagePrev,
+    inspectClothingAt,
+  ]);
 
   const addProductToBag = useCallback(
     (item: ShelfProduct, size: string, sourceEl: HTMLElement | null) => {
@@ -1002,56 +581,212 @@ export function ClothingRailSection({
     [selectedShelfSizes]
   );
 
-  // Repaint the enlarged rail garment whenever the user switches colorway hangtag or Front/Back view
-  useEffect(() => {
-    if (!railDetOpen || isShelfMode) return;
-    railApiRef.current?.repaintDetail(viewFace, colorway);
-  }, [railDetOpen, isShelfMode, viewFace, colorway]);
-
   const shelfCount = Math.max(1, shelfItems.length);
   const activeShelfIdx = shelfDetailIdx ?? shelfFocusedIdx;
-  const activeRailCatItems = categories[activeSubKey as RailCategoryKey]?.items ?? [];
-  const railCount = Math.max(1, activeRailCatItems.length);
+  const safeRailCount = Math.max(1, clothingCount);
   const activePageLabel = isShelfMode
     ? `${String((activeShelfIdx % shelfCount) + 1).padStart(2, '0')} / ${String(shelfItems.length).padStart(2, '0')}`
-    : `${String((activePageIdx % railCount) + 1).padStart(2, '0')} / ${String(railCount).padStart(2, '0')}`;
+    : clothingCount === 0
+      ? '00 / 00'
+      : `${String(safeClothingIdx + 1).padStart(2, '0')} / ${String(clothingCount).padStart(2, '0')}`;
   const pageProgress = isShelfMode
     ? ((activeShelfIdx % shelfCount) + 1) / shelfCount
-    : ((activePageIdx % railCount) + 1) / railCount;
+    : clothingCount === 0
+      ? 0
+      : (safeClothingIdx + 1) / safeRailCount;
 
-  const detOpen = isShelfMode ? shelfDetailIdx !== null : railDetOpen;
+  const detOpen = isShelfMode ? shelfDetailIdx !== null : clothingDetOpen;
   const activeShelfDetailItem =
     isShelfMode && shelfDetailIdx !== null ? (shelfItems[shelfDetailIdx] ?? null) : null;
   const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
-  const activeRailItem = isShelfMode ? undefined : activeRailCatItems[activePageIdx];
-  const activeRailColorways = useMemo(
+
+  const activeClothingColorways = useMemo(
     () =>
-      activeRailItem?.colorways && activeRailItem.colorways.length > 0
-        ? activeRailItem.colorways.map((c) => ({ key: c.key, label: c.label, swatch: c.swatch }))
+      activeClothingItem?.colorways && activeClothingItem.colorways.length > 0
+        ? activeClothingItem.colorways.map((c) => ({
+            key: c.key,
+            label: c.label,
+            swatch: c.swatch,
+          }))
         : undefined,
-    [activeRailItem]
+    [activeClothingItem]
   );
-  const hasDedicatedBackImage = useMemo(() => {
-    if (isShelfMode || !activeRailItem) return false;
-    if (activeRailItem.colorways && activeRailItem.colorways.length > 0) {
-      const cw =
-        activeRailItem.colorways.find((c) => c.key === colorway) ?? activeRailItem.colorways[0];
-      return Boolean(cw?.backImageUrl);
-    }
-    return Boolean(activeRailItem.backImageUrl);
-  }, [activeRailItem, colorway, isShelfMode]);
-  const railSoldOut = Boolean(activeRailItem?.soldOut);
+
+  const hasDedicatedBackImage = useMemo(
+    () => (isShelfMode ? false : hasGarmentBackView(activeClothingItem, colorway)),
+    [activeClothingItem, colorway, isShelfMode]
+  );
+
+  const clothingDetailFaceUrl = useMemo(
+    () =>
+      !isShelfMode && clothingDetOpen && activeClothingItem
+        ? resolveGarmentFaceUrl(activeClothingItem, viewFace, colorway)
+        : undefined,
+    [isShelfMode, clothingDetOpen, activeClothingItem, viewFace, colorway]
+  );
+
+  const clothingStandaloneDetail = useMemo(() => {
+    if (isShelfMode || !clothingDetOpen || !activeClothingItem) return undefined;
+    const safeSprite = ((activeClothingItem.spriteIndex % 10) + 10) % 10;
+    return {
+      name: activeClothingItem.name,
+      imageUrl: clothingDetailFaceUrl,
+      priceStr: activeClothingItem.price,
+      blendMultiply: false,
+      ...(!clothingDetailFaceUrl
+        ? {
+            spriteFallback: {
+              sheetUrl,
+              spriteIndex: activeClothingItem.spriteIndex,
+              clipPath: RAIL_POLY[safeSprite] ?? 'none',
+            },
+          }
+        : {}),
+    };
+  }, [isShelfMode, clothingDetOpen, activeClothingItem, clothingDetailFaceUrl, sheetUrl]);
+
   const detailSoldOut = activeShelfDetailItem
     ? Boolean(activeShelfDetailItem.soldOut)
-    : railSoldOut;
+    : Boolean(activeClothingItem?.soldOut);
+
+  const similarDetailItems = useMemo<SimilarClothRecommendation[]>(() => {
+    if (!detOpen) return [];
+    if (!isShelfMode && activeClothingItem) {
+      return getSimilarClothingItems({
+        categories,
+        activeCat: activeClothingCat,
+        activeIndex: safeClothingIdx,
+        activeColorwayKey: colorway,
+        sheetUrl,
+        limit: 5,
+      });
+    }
+    if (isShelfMode && activeShelfDetailItem) {
+      const deptKey = activeDept as 'caps' | 'bags' | 'shoes';
+      const fullList = activeShelfCatalog[deptKey] ?? [];
+      const fullIdx = fullList.findIndex((entry) => entry.id === activeShelfDetailItem.id);
+      if (fullIdx < 0) return [];
+      return getSimilarShelfItems({
+        items: fullList,
+        activeIndex: fullIdx,
+        limit: 5,
+      });
+    }
+    return [];
+  }, [
+    detOpen,
+    isShelfMode,
+    activeClothingItem,
+    categories,
+    activeClothingCat,
+    safeClothingIdx,
+    colorway,
+    sheetUrl,
+    activeShelfDetailItem,
+    activeDept,
+    activeShelfCatalog,
+  ]);
+
+  const hasSimilarDetail = detOpen && similarDetailItems.length > 0;
+
+  // Scale the detail modal stage cleanly across desktop & mobile (and reserve room when similar dock is visible)
+  useEffect(() => {
+    const sec = secRef.current;
+    if (!sec) return;
+    const detEl = sec.querySelector('[data-oc-det]') as HTMLElement | null;
+    const stageEl = sec.querySelector('[data-oc-stage]') as HTMLElement | null;
+    const detArt = sec.querySelector('[data-oc-det-art]') as HTMLElement | null;
+    if (!stageEl || !detArt) return;
+
+    let roRaf = 0;
+    const fitModal = () => {
+      const vw = detEl?.clientWidth || stageEl.clientWidth || sec.clientWidth;
+      const fullH = detEl?.clientHeight || sec.clientHeight || Math.max(420, stageEl.clientHeight);
+      const vh = stageEl.clientHeight || Math.max(420, sec.clientHeight - 72);
+      if (!vw || !vh) return;
+
+      if (hasSimilarDetail) {
+        const isMobile = window.innerWidth <= 749;
+        const simReserve = isMobile ? 128 : 148;
+        const availH = Math.max(360, fullH - simReserve);
+        let detK = Math.min(vw / 1500, availH / 760);
+        if (isMobile) {
+          detK = Math.min(availH / 730, Math.max(detK, vw / 680));
+        }
+        detArt.style.transform = `scale(${detK})`;
+        detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
+        detArt.style.top = `${Math.round(availH / 2 - 385 * detK)}px`;
+        return;
+      }
+
+      let detK = Math.min(vw / 1500, (vh + 40) / 880);
+      if (window.innerWidth <= 749) detK = Math.max(detK, vw / 640);
+      detArt.style.transform = `scale(${detK})`;
+      detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
+      detArt.style.top = `${(vh - 860 * detK) / 2}px`;
+    };
+
+    fitModal();
+    window.addEventListener('resize', fitModal);
+    const stageRO = new ResizeObserver(() => {
+      cancelAnimationFrame(roRaf);
+      roRaf = requestAnimationFrame(fitModal);
+    });
+    stageRO.observe(stageEl);
+    stageRO.observe(sec);
+
+    return () => {
+      cancelAnimationFrame(roRaf);
+      stageRO.disconnect();
+      window.removeEventListener('resize', fitModal);
+    };
+  }, [hasSimilarDetail]);
+
+  const handleSelectSimilar = useCallback(
+    (rec: SimilarClothRecommendation) => {
+      if (rec.target.kind === 'clothing') {
+        const target = rec.target;
+        pendingColorwayRef.current = target.colorwayKey ?? null;
+        setActiveDept('clothing');
+        setActiveClothingCat(target.cat);
+        setActiveSubKey(target.cat);
+        setClothingIdx(target.index);
+        if (target.colorwayKey) {
+          setColorway(target.colorwayKey);
+        }
+        setViewFace('front');
+        setClothingDetOpen(true);
+        return;
+      }
+
+      if (rec.target.kind === 'shelf') {
+        const target = rec.target;
+        const fullList = activeShelfCatalog[target.dept] ?? [];
+        const targetItem = fullList[target.index];
+        if (!targetItem) return;
+        const idxInCurrent = shelfItems.findIndex((entry) => entry.id === targetItem.id);
+        const nextIdx = idxInCurrent >= 0 ? idxInCurrent : target.index;
+        if (idxInCurrent < 0) {
+          setActiveSubKey('all');
+        }
+        setShelfFocusedIdx(nextIdx);
+        setShelfDetailIdx(nextIdx);
+        setViewFace('front');
+        const defaultSz = target.dept === 'shoes' ? '42' : deptMeta.sizes[1] ?? deptMeta.sizes[0];
+        setSelectedSize(selectedShelfSizes[targetItem.id] ?? defaultSz);
+      }
+    },
+    [activeShelfCatalog, shelfItems, deptMeta.sizes, selectedShelfSizes]
+  );
 
   return (
     <section
       className={`oc-section${detOpen ? ' is-open' : ''}${isShelfMode ? ' is-shelf-mode' : ''}`}
       id="rail-shirts"
       ref={secRef}
-      data-oc-rail="shirts"
+      data-oc-rail={activeClothingCat}
       data-oc-mode={isShelfMode ? 'shelf' : 'rail'}
+      data-oc-view={clothingView}
       data-oc-dept={activeDept}
     >
       {/* Seamless Showroom Plaster Wall + Concrete Floor Backdrop (spanned behind header & stage) */}
@@ -1077,55 +812,51 @@ export function ClothingRailSection({
         onPagePrev={handlePagePrev}
         onPageNext={handlePageNext}
         detOpen={detOpen}
+        viewMode={isShelfMode ? undefined : clothingView}
+        onSelectViewMode={isShelfMode ? undefined : setClothingView}
       />
 
       <div className="oc-stage" data-oc-stage role="region" aria-roledescription="carousel" aria-label="Virtual store carousel" tabIndex={0}>
-        {/* Horizontal 4-Pane Carousel Track (Store/Clothing | Caps | Bags | Shoes) */}
+        {/* Horizontal 4-Pane Carousel Track (Collection Gallery / Rail | Caps | Bags | Shoes) */}
         <div
           className="oc-carousel-track"
           style={{ transform: `translate3d(-${carouselIndex * 100}%, 0, 0)` }}
         >
-          {/* Slide 0: Clothing Rail */}
+          {/* Slide 0: Toggle between Atelier Gallery and Classic Hanger Rail */}
           <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 0}>
-            <div className="oc-art" id="art" data-oc-art>
-              <div className="oc-rail oc-dim" id="rail" data-oc-rail-bar />
-              <div className="oc-rack oc-dim" id="rack" data-oc-rack />
-
-              <div className="oc-cap oc-dimmer" id="cap" data-oc-cap>
-                <div className="oc-cap-head">
-                  <b data-oc-cap-name />
-                  <span data-oc-cap-price />
-                </div>
-                <div className="oc-cap-sizes" role="group" aria-label="Quick size">
-                  {RAIL_SIZES.map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      className={`oc-cap-size${selectedSize === sz ? ' is-on' : ''}`}
-                      aria-pressed={selectedSize === sz}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedSize(sz);
-                      }}
-                    >
-                      {sz}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="oc-cap-add oc-glass-btn"
-                  data-oc-cap-add
-                  disabled={railSoldOut}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    railApiRef.current?.addHoverToBag();
-                  }}
-                >
-                  {railSoldOut ? 'Sold out' : '+ Add to bag'}
-                </button>
-              </div>
-            </div>
+            {clothingView === 'gallery' ? (
+              <CollectionGalleryStage
+                categoryKey={activeClothingCat}
+                categoryLabel={activeClothingCatObj?.label ?? 'Shirts'}
+                items={clothingItems}
+                sheetUrl={sheetUrl}
+                activeIndex={safeClothingIdx}
+                selectedSize={selectedSize}
+                colorway={colorway}
+                viewFace={viewFace}
+                detOpen={detOpen}
+                onChangeIndex={setClothingIdx}
+                onSelectSize={setSelectedSize}
+                onSelectColorway={setColorway}
+                onSelectFace={setViewFace}
+                onInspect={inspectClothingAt}
+                onQuickAdd={addClothingItemToBag}
+              />
+            ) : (
+              <ClothingHangerStage
+                categoryKey={activeClothingCat}
+                items={clothingItems}
+                sheetUrl={sheetUrl}
+                activeIndex={safeClothingIdx}
+                selectedSize={selectedSize}
+                colorway={colorway}
+                detOpen={detOpen}
+                onChangeIndex={setClothingIdx}
+                onSelectSize={setSelectedSize}
+                onInspect={inspectClothingAt}
+                onQuickAdd={addClothingItemToBag}
+              />
+            )}
           </div>
 
           {/* Slide 1: Centered Birch Wood Pegboard (Caps) */}
@@ -1238,20 +969,23 @@ export function ClothingRailSection({
         </nav>
 
         <div className="oc-swipe-hint oc-dimmer" aria-hidden="true">
-          {isShelfMode ? 'Tap any item on the fixture to inspect' : 'Drag rail or use arrows to explore'}
+          {isShelfMode ? 'Tap any item on the fixture to inspect' : 'Swipe or use arrows to browse the collection'}
         </div>
       </div>
 
       <RailDetailModal
+        standaloneDetail={clothingStandaloneDetail}
         sizes={activeSizes}
         selectedSize={selectedSize}
         colorway={colorway}
-        colorways={activeRailColorways}
+        colorways={isShelfMode ? undefined : activeClothingColorways}
         hasDedicatedBackImage={hasDedicatedBackImage}
         viewFace={viewFace}
         shelfDetailItem={activeShelfDetailItem}
         shelfIndexLabel={activePageLabel}
         soldOut={detailSoldOut}
+        similarItems={similarDetailItems}
+        onSelectSimilar={handleSelectSimilar}
         onSelectSize={(sz) => {
           setSelectedSize(sz);
           if (activeShelfDetailItem) {
@@ -1262,19 +996,26 @@ export function ClothingRailSection({
         onSelectFace={setViewFace}
         onShelfPrev={handlePagePrev}
         onShelfNext={handlePageNext}
-        onShelfClose={() => setShelfDetailIdx(null)}
-        onAddDetailToBag={(shelfImgEl) => {
+        onShelfClose={() => {
+          if (isShelfMode) setShelfDetailIdx(null);
+          else setClothingDetOpen(false);
+        }}
+        onAddDetailToBag={(detailMediaEl) => {
           if (activeShelfDetailItem) {
-            addProductToBag(activeShelfDetailItem, selectedSize, shelfImgEl);
+            addProductToBag(activeShelfDetailItem, selectedSize, detailMediaEl);
           } else {
-            railApiRef.current?.addDetailToBag();
+            addClothingItemToBag(safeClothingIdx, detailMediaEl);
           }
         }}
       />
 
       <RailMobileDrawer
         target={mobileDrawerTarget}
-        soldOut={mobileDrawerTarget?.kind === 'shelf' && Boolean(mobileDrawerTarget.item.soldOut)}
+        soldOut={
+          mobileDrawerTarget?.kind === 'shelf'
+            ? Boolean(mobileDrawerTarget.item.soldOut)
+            : Boolean(clothingItems[mobileDrawerTarget?.idx ?? -1]?.soldOut)
+        }
         sizes={activeSizes}
         selectedSize={selectedSize}
         onSelectSize={(sz) => {
@@ -1291,7 +1032,7 @@ export function ClothingRailSection({
           if (mobileDrawerTarget.kind === 'shelf') {
             addProductToBag(mobileDrawerTarget.item, selectedSize, null);
           } else {
-            railApiRef.current?.addHoverToBag();
+            addClothingItemToBag(mobileDrawerTarget.idx, null);
           }
           setMobileDrawerTarget(null);
         }}
@@ -1303,7 +1044,8 @@ export function ClothingRailSection({
             setShelfFocusedIdx(t.idx);
             setShelfDetailIdx(t.idx);
           } else {
-            railApiRef.current?.openDetailAt(t.idx);
+            setClothingIdx(t.idx);
+            setClothingDetOpen(true);
           }
         }}
         onClose={() => setMobileDrawerTarget(null)}

@@ -147,4 +147,87 @@ describe('homepage store (Firestore)', () => {
     expect(reset.updatedBy).toBe('admin@linox.test');
     expect(db.docs.has(HOMEPAGE_DOC_PATH)).toBe(true);
   });
+
+  it('preserves long colorway keys without 32-char collisions and disambiguates exact duplicates', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [
+            {
+              name: 'LINØX Lightning Globe Ringer Tank Top',
+              price: '₦0',
+              spriteIndex: 0,
+              colorways: [
+                {
+                  key: 'linox-col-lightning-globe-ringer-tank-black-white',
+                  label: 'Black / White',
+                  swatch: '#161618',
+                  imageUrl: '/assets/drop/collection/lightning-globe-ringer-tank-black-white-front.webp',
+                },
+                {
+                  key: 'linox-col-lightning-globe-ringer-tank-white-black',
+                  label: 'White / Black',
+                  swatch: '#f2f2ef',
+                  imageUrl: '/assets/drop/collection/lightning-globe-ringer-tank-white-black-front.webp',
+                },
+                {
+                  key: 'linox-col-lightning-globe-ringer-tank-red-white',
+                  label: 'Red / White',
+                  swatch: '#7d1b20',
+                  imageUrl: '/assets/drop/collection/lightning-globe-ringer-tank-red-white-front.webp',
+                },
+              ],
+            },
+          ],
+        },
+        hoodies: {
+          key: 'hoodies',
+          label: 'Hoodies',
+          title: 'Hoodies.',
+          items: [
+            {
+              name: 'LINØX Heavyweight Zip-Up Hoodie',
+              price: '₦0',
+              spriteIndex: 0,
+              colorways: [
+                {
+                  key: 'linox-col-heavyweight-zip-hoodie-charcoal-heather',
+                  label: 'Charcoal Heather',
+                  swatch: '#52565a',
+                  imageUrl: '/assets/drop/collection/heavyweight-zip-hoodie-charcoal-heather-front.webp',
+                },
+                {
+                  key: 'linox-col-heavyweight-zip-hoodie-jet-black',
+                  label: 'Jet Black',
+                  swatch: '#171717',
+                  imageUrl: '/assets/drop/collection/heavyweight-zip-hoodie-jet-black-front.webp',
+                },
+                {
+                  key: 'linox-col-heavyweight-zip-hoodie-jet-black',
+                  label: 'Jet Black Alt',
+                  swatch: '#111111',
+                  imageUrl: '/assets/drop/collection/heavyweight-zip-hoodie-jet-black-back.webp',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    const loaded = await getHomePageConfig();
+    expect(loaded.railCategories.shirts.items[0].colorways?.map((cw) => cw.key)).toEqual([
+      'linox-col-lightning-globe-ringer-tank-black-white',
+      'linox-col-lightning-globe-ringer-tank-white-black',
+      'linox-col-lightning-globe-ringer-tank-red-white',
+    ]);
+    expect(loaded.railCategories.hoodies.items[0].colorways?.map((cw) => cw.key)).toEqual([
+      'linox-col-heavyweight-zip-hoodie-charcoal-heather',
+      'linox-col-heavyweight-zip-hoodie-jet-black',
+      'linox-col-heavyweight-zip-hoodie-jet-black-2',
+    ]);
+  });
 });

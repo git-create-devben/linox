@@ -10,6 +10,7 @@ export interface MobileRailTarget {
   priceStr: string;
   spriteIndex: number;
   sheetUrl: string;
+  imageUrl?: string;
 }
 
 export interface MobileShelfTarget {
@@ -88,6 +89,8 @@ export function RailMobileDrawer({
                 alt={title}
                 className={target.item.blendMultiply ? 'is-multiply' : undefined}
               />
+            ) : target.imageUrl ? (
+              <img src={target.imageUrl} alt={title} />
             ) : (
               <div className="oc-mob-drawer-sprite" style={spriteBgStyle} aria-hidden="true" />
             )}

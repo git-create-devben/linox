@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 376 110" fill="none">
-  <defs><linearGradient id="wood" x2="0" y2="1"><stop stop-color="#d5b080"/><stop offset="1" stop-color="#967047"/></linearGradient></defs>
-  <path d="M181 20c0-17 22-18 22-4 0 9-15 12-15 22v12" stroke="#85898b" stroke-width="2.5" stroke-linecap="round"/>
-  <path d="m188 46-95 47c-9 5-6 13 4 13h182c10 0 13-8 4-13L188 46Zm0 17 65 32H123l65-32Z" fill="url(#wood)" fill-rule="evenodd"/>
+  <defs>
+    <linearGradient id="woodDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#35393f"/>
+      <stop offset="0.55" stop-color="#1e2024"/>
+      <stop offset="1" stop-color="#121316"/>
+    </linearGradient>
+    <linearGradient id="hookMetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a8adb4"/>
+      <stop offset="1" stop-color="#6e737a"/>
+    </linearGradient>
+  </defs>
+  <path d="M181 20c0-17 22-18 22-4 0 9-15 12-15 22v9" stroke="url(#hookMetal)" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M188 44c-19 10-40 21-55 30-4 2.5-4.5 7-.5 9.5 3.5 2 8 1.5 12-.5 13-7 28-14 43.5-14s30.5 7 43.5 14c4 2 8.5 2.5 12 .5 4-2.5 3.5-7-.5-9.5-15-9-36-20-55-30Z" fill="url(#woodDark)"/>
+  <path d="M134 75.5c15-9 35-19.5 54-29.5 19 10 39 20.5 54 29.5" stroke="#4b5058" stroke-width="0.9" stroke-linecap="round" opacity="0.55"/>
 </svg>

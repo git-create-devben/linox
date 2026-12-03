@@ -1,12 +1,19 @@
 'use client';
 
 import React, { useRef } from 'react';
+import type { SimilarClothRecommendation } from '@/lib/similar-clothes';
 import { RAIL_COLORWAYS, type RailColorway } from './rail-constants';
 import type { ShelfProduct } from './rail-store-data';
 
 interface RailDetailModalProps {
   /** Reuse the existing popup for a standalone collection, without rail canvas IDs. */
-  standaloneDetail?: { name: string; imageUrl: string; priceStr: string };
+  standaloneDetail?: {
+    name: string;
+    imageUrl?: string;
+    priceStr: string;
+    blendMultiply?: boolean;
+    spriteFallback?: { sheetUrl: string; spriteIndex: number; clipPath: string };
+  };
   instanceId?: string;
   status?: string;
   adding?: boolean;
@@ -20,6 +27,8 @@ interface RailDetailModalProps {
   /** The piece on show is sold out: say so and block add to bag. */
   soldOut?: boolean;
   shelfIndexLabel?: string;
+  similarItems?: readonly SimilarClothRecommendation[];
+  onSelectSimilar?: (item: SimilarClothRecommendation) => void;
   onSelectSize: (sz: string) => void;
   onSelectColorway: (cw: RailColorway['key']) => void;
   onSelectFace: (face: 'front' | 'back') => void;
@@ -52,6 +61,8 @@ export function RailDetailModal({
   shelfDetailItem,
   soldOut = false,
   shelfIndexLabel,
+  similarItems,
+  onSelectSimilar,
   onSelectSize,
   onSelectColorway,
   onSelectFace,
@@ -61,15 +72,17 @@ export function RailDetailModal({
   onAddDetailToBag,
 }: RailDetailModalProps) {
   const shelfImgRef = useRef<HTMLImageElement | null>(null);
+  const spriteRef = useRef<HTMLDivElement | null>(null);
   const detailItem = standaloneDetail ?? shelfDetailItem;
   const isShelf = detailItem !== null;
   const elementId = (id: string) => instanceId ? `${instanceId}-${id}` : id;
   const activeColorways = colorways && colorways.length > 0 ? colorways : RAIL_COLORWAYS;
   const activeCwObj = activeColorways.find((c) => c.key === colorway) ?? activeColorways[0];
   const usesCustomSwatches = Boolean(colorways && colorways.length > 0);
+  const hasSimilar = Boolean(similarItems && similarItems.length > 0 && onSelectSimilar);
 
   return (
-    <div className="oc-det" id={elementId("det")} data-oc-det>
+    <div className={`oc-det${hasSimilar ? ' has-similar' : ''}`} id={elementId("det")} data-oc-det>
       <div
         className="oc-hit"
         data-oc-hit
@@ -94,17 +107,42 @@ export function RailDetailModal({
           style={isShelf ? { opacity: 0, pointerEvents: 'none' } : undefined}
         />
 
-        {/* Standalone high-res visual for Shoes / Caps / Bags detail popup */}
+        {/* Standalone high-res visual for Clothing Gallery, New Arrivals, and Shelf detail popups */}
         {detailItem && (
           <div
-            className={`oc-shelf-big${viewFace === 'back' && !hasDedicatedBackImage ? ' is-back' : ''}${colorway === 'ecru' ? ' is-ecru' : ''}`}
+            className={`oc-shelf-big${viewFace === 'back' && !hasDedicatedBackImage ? ' is-back' : ''}${
+              !usesCustomSwatches && colorway === 'ecru' ? ' is-ecru' : ''
+            }`}
           >
-            <img
-              ref={shelfImgRef}
-              src={detailItem.imageUrl}
-              alt={detailItem.name}
-              className={`oc-shelf-big-img${(standaloneDetail || shelfDetailItem?.blendMultiply) ? ' is-multiply' : ''}`}
-            />
+            {detailItem.imageUrl ? (
+              <img
+                ref={shelfImgRef}
+                src={detailItem.imageUrl}
+                alt={detailItem.name}
+                className={`oc-shelf-big-img${
+                  (standaloneDetail ? standaloneDetail.blendMultiply !== false : Boolean(shelfDetailItem?.blendMultiply))
+                    ? ' is-multiply'
+                    : ''
+                }`}
+              />
+            ) : standaloneDetail?.spriteFallback ? (
+              <div
+                ref={spriteRef}
+                className="oc-shelf-big-sprite"
+                role="img"
+                aria-label={detailItem.name}
+                style={{
+                  backgroundImage: `url("${standaloneDetail.spriteFallback.sheetUrl}")`,
+                  backgroundSize: '500% 256.6%',
+                  backgroundPosition: `${(((standaloneDetail.spriteFallback.spriteIndex % 5) + 5) % 5) * 25}% ${
+                    Math.floor((((standaloneDetail.spriteFallback.spriteIndex % 10) + 10) % 10) / 5) === 1
+                      ? 84.34
+                      : 9.64
+                  }%`,
+                  clipPath: standaloneDetail.spriteFallback.clipPath,
+                }}
+              />
+            ) : null}
           </div>
         )}
 
@@ -260,7 +298,7 @@ export function RailDetailModal({
               type="button"
               data-oc-det-add
               disabled={soldOut || adding}
-              onClick={() => onAddDetailToBag(shelfImgRef.current)}
+              onClick={() => onAddDetailToBag(shelfImgRef.current ?? spriteRef.current)}
             >
               {soldOut ? 'Sold out' : adding ? 'Adding…' : `Add to bag · Size ${selectedSize}`}
             </button>
@@ -280,6 +318,73 @@ export function RailDetailModal({
       >
         Close
       </button>
+
+      {hasSimilar && similarItems && onSelectSimilar && (
+        <aside className="oc-similar" data-oc-similar aria-label="Similar pieces">
+          <div className="oc-similar-head">
+            <div className="oc-similar-title-wrap">
+              <span className="oc-similar-title">Similar pieces</span>
+              <span className="oc-similar-kicker">BY CUT &amp; TONE</span>
+            </div>
+            <span className="oc-similar-count">
+              {String(similarItems.length).padStart(2, '0')} CURATED
+            </span>
+          </div>
+          <div className="oc-similar-strip">
+            {similarItems.map((rec) => (
+              <button
+                key={rec.id}
+                type="button"
+                className={`oc-sim-card${rec.soldOut ? ' is-soldout' : ''}`}
+                title={`${rec.name} — ${rec.matchReason}`}
+                aria-label={`Inspect similar piece: ${rec.name} (${rec.matchReason}, ${rec.soldOut ? 'Sold out' : rec.priceStr})`}
+                onClick={() => onSelectSimilar(rec)}
+              >
+                <span className="oc-sim-thumb" aria-hidden="true">
+                  {rec.imageUrl ? (
+                    <img
+                      src={rec.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      draggable={false}
+                      className={rec.blendMultiply ? 'is-multiply' : undefined}
+                    />
+                  ) : rec.spriteFallback ? (
+                    <span
+                      className="oc-sim-sprite"
+                      style={{
+                        backgroundImage: `url("${rec.spriteFallback.sheetUrl}")`,
+                        backgroundSize: '500% 256.6%',
+                        backgroundPosition: `${(((rec.spriteFallback.spriteIndex % 5) + 5) % 5) * 25}% ${
+                          Math.floor((((rec.spriteFallback.spriteIndex % 10) + 10) % 10) / 5) === 1
+                            ? 84.34
+                            : 9.64
+                        }%`,
+                        clipPath: rec.spriteFallback.clipPath,
+                      }}
+                    />
+                  ) : null}
+                  {rec.swatch && (
+                    <span
+                      className="oc-sim-swatch"
+                      style={{ backgroundColor: rec.swatch }}
+                    />
+                  )}
+                </span>
+                <span className="oc-sim-meta">
+                  <span className="oc-sim-reason">
+                    {rec.soldOut ? 'Sold out' : rec.matchReason}
+                  </span>
+                  <span className="oc-sim-name">{rec.displayName}</span>
+                  <span className="oc-sim-sub">
+                    {rec.categoryLabel} · {rec.priceStr}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

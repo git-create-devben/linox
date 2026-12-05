@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: linear-gradient(180deg, #EAEDF1 0%, #E1E7EC 36%, #D5DEE4 100%);
+  background: linear-gradient(155deg, #c4d6db 0%, #dce7ea 55%, #cbdce0 100%);
   color: var(--oc-ink);
   border-top: 0;
   font-family: var(--font-body--family);
@@ -370,21 +370,37 @@
   text-transform: uppercase;
 }
 
-/* Full-Width Gunmetal Showroom Clothing Bar */
+/* Brushed-Chrome Cylindrical Showroom Clothing Bar with End Caps (Offcut reference style) */
 .oc-rail {
   position: absolute;
-  left: -480px;
-  right: -480px;
+  left: 96px;
+  right: 96px;
   top: 110px;
   height: 12px;
-  border-radius: 0;
-  background: linear-gradient(180deg, #565a60 0%, #24272b 42%, #111316 74%, #3c4046 100%);
-  box-shadow: 0 14px 22px rgba(0, 0, 0, .24);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #fafafa 0%, #c6cacf 26%, #61666e 56%, #adb2b8 84%, #eef0f2 100%);
+  box-shadow: 0 10px 18px rgba(15, 22, 28, .22);
 }
 
 .oc-rail::before,
 .oc-rail::after {
-  display: none;
+  content: '';
+  display: block;
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 30px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #8d9096 0%, #f3f3f4 48%, #7a7d83 100%);
+  box-shadow: 0 6px 12px rgba(15, 22, 28, .24);
+}
+
+.oc-rail::before {
+  left: -6px;
+}
+
+.oc-rail::after {
+  right: -6px;
 }
 
 .oc-rack {
@@ -398,17 +414,17 @@
 .oc-g {
   position: absolute;
   top: 90px;
-  width: 176px;
+  width: 108px;
   height: 390px;
-  margin-left: -88px;
-  perspective: 1000px;
+  margin-left: -54px;
+  perspective: 1800px;
   cursor: pointer;
   transition: left .75s cubic-bezier(.2, .8, .2, 1), width .2s, margin-left .2s;
 }
 
 .oc-g.face {
-  width: 310px;
-  margin-left: -155px;
+  width: 296px;
+  margin-left: -148px;
 }
 
 .oc-g i {
@@ -421,14 +437,14 @@
   pointer-events: none;
   background-repeat: no-repeat;
   transform-origin: 50% 4%;
-  transform: rotateY(-48deg);
-  filter: brightness(1) drop-shadow(0 18px 18px rgba(0, 0, 0, .22));
+  transform: rotateY(-74deg);
+  filter: brightness(0.9);
   transition: transform .75s cubic-bezier(.2, .8, .2, 1), filter .75s;
 }
 
 .oc-g.face i {
   transform: rotateY(0deg);
-  filter: brightness(1) drop-shadow(0 22px 26px rgba(0, 0, 0, .28));
+  filter: brightness(1);
 }
 
 .oc-garment {
@@ -437,11 +453,15 @@
   background-repeat: no-repeat;
 }
 
-/* Product photos keep their proportions. Hardware rotates with each garment,
-   with the hook anchored at the same height as the original sprite hangers. */
+/* Product photos keep their proportions and anchor their top edge directly
+   to the hanger hardware, regardless of garment aspect ratio. */
 .oc-g[data-hanger] .oc-garment {
-  background-size: auto 340px !important;
-  background-position: center 24px !important;
+  top: 48px;
+  right: 16px;
+  bottom: 8px;
+  left: 16px;
+  background-size: contain !important;
+  background-position: center top !important;
 }
 
 .oc-g[data-hanger] i::before {
@@ -450,11 +470,14 @@
   inset: 0 0 auto;
   height: 110px;
   background: url('/assets/store/rail-hanger-shoulder.svg') center top / 100% 100% no-repeat;
-  z-index: -1;
+  z-index: 2;
 }
 
 .oc-g[data-hanger='tank'] .oc-garment {
-  background-position: center 44px !important;
+  top: 46px;
+  right: 24px;
+  bottom: 8px;
+  left: 24px;
 }
 
 .oc-g[data-hanger='tank'] i::before {
@@ -463,11 +486,27 @@
 }
 
 .oc-g[data-hanger='clip'] .oc-garment {
-  background-position: center 70px !important;
+  top: 72px;
+  right: 16px;
+  bottom: 6px;
+  left: 16px;
 }
 
 .oc-g[data-hanger='clip'] i::before {
   background-image: url('/assets/store/rail-hanger-clip.svg');
+  z-index: 2;
+}
+
+.oc-g[data-hanger='tracksuit'] .oc-garment {
+  top: 38px;
+  right: 16px;
+  bottom: 4px;
+  left: 16px;
+}
+
+.oc-g[data-hanger='tracksuit'] i::before {
+  background-image: url('/assets/store/rail-hanger-tracksuit.svg');
+  z-index: -1;
 }
 
 /* Minimal Showroom Caption + Quick-Add below faced garment */
@@ -935,7 +974,7 @@
 }
 
 .oc-section.is-open .oc-dim {
-  opacity: .22;
+  opacity: 0;
   filter: blur(8px);
 }
 
@@ -1474,7 +1513,7 @@
   max-height: 438px;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 30px 42px rgba(22, 26, 28, .25));
+  filter: brightness(0.96) contrast(1.07);
 }
 
 .oc-shelf-big-img.is-multiply {
@@ -1827,13 +1866,22 @@
   }
   .oc-tabs {
     grid-area: tabs;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 5px;
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 7px;
     width: 100%;
-    overflow: visible;
-    padding-bottom: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    padding: 2px 14px 4px 2px;
+    mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 90%, transparent 100%);
+  }
+  .oc-tabs::-webkit-scrollbar {
+    display: none;
   }
   .oc-head-right {
     grid-area: pager;
@@ -1859,11 +1907,13 @@
     height: 36px;
   }
   .oc-section .oc-tab {
-    width: 100%;
-    height: 30px;
-    padding: 0 4px;
-    font-size: 8.8px;
-    letter-spacing: .04em;
+    flex: 0 0 auto;
+    width: auto;
+    height: 32px;
+    padding: 0 14px;
+    font-size: 9.8px;
+    letter-spacing: .08em;
+    scroll-snap-align: start;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1926,8 +1976,15 @@
     padding: 3px 4px;
     gap: 2px;
     max-width: calc(100vw - 74px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .oc-dept-bar::-webkit-scrollbar {
+    display: none;
   }
   .oc-dept-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
     height: 28px;
     padding: 0 9px;
     font-size: 10.5px;

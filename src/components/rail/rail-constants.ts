@@ -7,8 +7,8 @@ export const RAIL_CH = 530;
 export const RAIL_ROWY = [80, 700] as const;
 export const RAIL_PAD = 50;
 export const RAIL_BW = RAIL_CW + 2 * RAIL_PAD; // 509.6
-export const RAIL_SLOT = 184;
-export const RAIL_OPEN_GAP = 88;
+export const RAIL_SLOT = 108;
+export const RAIL_OPEN_GAP = 86;
 export const RAIL_CX = 750;
 export const RAIL_N = 10;
 export const RAIL_EASE = 'cubic-bezier(.2,.8,.2,1)';
@@ -18,6 +18,7 @@ export const RAIL_TAB_KEYS: RailCategoryKey[] = [
   'trousers',
   'jorts',
   'hoodies',
+  'tracksuits',
   'outerwear',
   'archive',
 ];
@@ -45,6 +46,8 @@ export const RAIL_STORIES: Record<RailCategoryKey, string> = {
     'Below-the-knee carpenter jorts, camo zip cargos, and heavyweight drawstring sweat shorts.',
   hoodies:
     'Brushed loopback fleece and heavyweight zip silhouettes finished with tonal LINØX embroidery.',
+  tracksuits:
+    'Water-resistant shell sets and curved contrast-panel tracksuits with starburst LX crest and arched varsity back typography.',
   outerwear:
     'Insulated wool varsities, leather moto shells, and cropped bombers tailored for colder nights.',
   archive:

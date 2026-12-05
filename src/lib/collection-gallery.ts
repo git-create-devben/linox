@@ -34,6 +34,7 @@ const CLOTHING_SEARCH_ORDER: readonly RailCategoryKey[] = [
   'jorts',
   'trousers',
   'hoodies',
+  'tracksuits',
   'outerwear',
   'archive',
 ];

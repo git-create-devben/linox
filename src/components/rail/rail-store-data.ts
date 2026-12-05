@@ -52,9 +52,11 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
               ? 'Below-the-knee carpenter jorts, zip cargos, and heavyweight sweat shorts.'
               : k === 'hoodies'
                 ? 'Dense 520gsm loop-back cotton fleece with tonal crest embroidery.'
-                : k === 'outerwear'
-                  ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
-                  : 'Vaulted LINØX studio editions held back from the mainline drop.',
+                : k === 'tracksuits'
+                  ? 'Water-resistant shell sets and curved contrast-panel tracksuits with starburst LX crest and arched varsity back typography.'
+                  : k === 'outerwear'
+                    ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
+                    : 'Vaulted LINØX studio editions held back from the mainline drop.',
     })),
   },
   {

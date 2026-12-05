@@ -24,6 +24,7 @@ const RAIL_KEYS: readonly RailCategoryKey[] = [
   'trousers',
   'jorts',
   'hoodies',
+  'tracksuits',
   'outerwear',
   'archive',
 ];
@@ -311,10 +312,10 @@ function normalizeRailCategories(
               .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
 
             return {
-              name: cleanText(it?.name, fallbackItem.name, 120),
-              price: cleanText(it?.price, fallbackItem.price, 24),
+              name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
+              price: cleanText(it?.price, fallbackItem?.price ?? '₦0', 24),
               spriteIndex: Math.round(
-                clampNumber(it?.spriteIndex, 0, 29, fallbackItem.spriteIndex)
+                clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? 0)
               ),
               ...(imageUrl ? { imageUrl } : {}),
               ...(backImageUrl ? { backImageUrl } : {}),

@@ -36,6 +36,7 @@ function catalog(): PricingCatalog {
       trousers: { key: 'trousers', label: 'Trousers', title: 'Trousers.', items: [] },
       jorts: { key: 'jorts', label: 'Jorts', title: 'Jorts.', items: [] },
       hoodies: { key: 'hoodies', label: 'Hoodies', title: 'Hoodies.', items: [] },
+      tracksuits: { key: 'tracksuits', label: 'Tracksuits', title: 'Tracksuits.', items: [] },
       outerwear: { key: 'outerwear', label: 'Outerwear', title: 'Outerwear.', items: [] },
       archive: { key: 'archive', label: 'Archive', title: 'Archive.', items: [] },
     },

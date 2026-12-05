@@ -239,6 +239,12 @@ function buildFixtureCategories(): Record<RailCategoryKey, RailCategory> {
         },
       ],
     },
+    tracksuits: {
+      key: 'tracksuits',
+      label: 'Tracksuits',
+      title: 'Tracksuits.',
+      items: [],
+    },
     outerwear: {
       key: 'outerwear',
       label: 'Outerwear',

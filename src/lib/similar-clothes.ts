@@ -47,6 +47,7 @@ const CANONICAL_CAT_ORDER: readonly RailCategoryKey[] = [
   'jorts',
   'trousers',
   'hoodies',
+  'tracksuits',
   'outerwear',
   'archive',
 ];
@@ -56,6 +57,7 @@ const CATEGORY_LABELS: Record<RailCategoryKey, string> = {
   trousers: 'Trousers',
   jorts: 'Jorts',
   hoodies: 'Hoodies',
+  tracksuits: 'Tracksuits',
   outerwear: 'Outerwear',
   archive: 'Archive',
 };
@@ -63,10 +65,11 @@ const CATEGORY_LABELS: Record<RailCategoryKey, string> = {
 const SIBLING_CATEGORY_AFFINITY: Partial<Record<RailCategoryKey, Partial<Record<RailCategoryKey, number>>>> = {
   jorts: { trousers: 20 },
   trousers: { jorts: 20 },
-  hoodies: { outerwear: 18, shirts: 10 },
-  outerwear: { hoodies: 18, shirts: 10 },
+  hoodies: { outerwear: 18, tracksuits: 16, shirts: 10 },
+  tracksuits: { outerwear: 18, hoodies: 16, trousers: 10 },
+  outerwear: { hoodies: 18, tracksuits: 18, shirts: 10 },
   shirts: { hoodies: 10, outerwear: 10 },
-  archive: { shirts: 6, trousers: 6, jorts: 6, hoodies: 6, outerwear: 6 },
+  archive: { shirts: 6, trousers: 6, jorts: 6, hoodies: 6, tracksuits: 6, outerwear: 6 },
 };
 
 type SilhouetteFamily = 'jorts' | 'trouser' | 'tee' | 'tank' | 'shirt' | 'hoodie' | 'outerwear';
@@ -78,7 +81,7 @@ const SILHOUETTE_RULES: readonly { family: SilhouetteFamily; tokens: readonly st
     tokens: ['trouser', 'trousers', 'pant', 'pants', 'jean', 'jeans', 'denim', 'chino', 'slack', 'palazzo', 'sweatpant'],
   },
   { family: 'tank', tokens: ['tank', 'vest', 'sleeveless', 'crop', 'ringer'] },
-  { family: 'outerwear', tokens: ['jacket', 'coat', 'anorak', 'blouson', 'trucker', 'shell', 'overshirt'] },
+  { family: 'outerwear', tokens: ['jacket', 'coat', 'anorak', 'blouson', 'trucker', 'shell', 'overshirt', 'tracksuit'] },
   { family: 'hoodie', tokens: ['hoodie', 'sweatshirt', 'crewneck', 'crew', 'fleece', 'pullover'] },
   { family: 'shirt', tokens: ['shirt', 'camp'] },
   { family: 'tee', tokens: ['tee', 'tshirt', 'longsleeve', 'jersey'] },

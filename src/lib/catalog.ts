@@ -373,6 +373,12 @@ export const RAIL_CATEGORIES: Record<RailCategoryKey, RailCategory> = {
       { name: 'Rose Sleeve Pullover', price: '₦178,500', spriteIndex: 4 },
     ],
   },
+  tracksuits: {
+    key: 'tracksuits',
+    label: 'Tracksuits',
+    title: 'Tracksuits.',
+    items: [],
+  },
   outerwear: {
     key: 'outerwear',
     label: 'Outerwear',

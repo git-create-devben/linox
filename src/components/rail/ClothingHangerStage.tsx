@@ -42,18 +42,19 @@ function clampVal(v: number, lo: number, hi: number): number {
 function resolveHangerKind(
   faceUrl: string | undefined,
   categoryKey: RailCategoryKey
-): 'clip' | 'tank' | 'shoulder' | undefined {
+): 'clip' | 'tank' | 'shoulder' | 'tracksuit' | undefined {
   const hasPhotoHanger =
     !faceUrl ||
     faceUrl.includes('cartoon-cap-tee') ||
     faceUrl.includes('sleeveless-tee') ||
     faceUrl.includes('crewneck-sweatshirt') ||
     faceUrl.includes('/drop/body-hug/') ||
-    faceUrl.includes('chrome-graphic-tee') ||
-    faceUrl.includes('heavyweight-zip-hoodie') ||
-    faceUrl.includes('camp-collar-shirt') ||
-    faceUrl.includes('lightning-globe-ringer-tank') ||
-    faceUrl.includes('frog-clasp-overshirt') ||
+    faceUrl.includes('heavyweight-pullover-hoodie') ||
+    faceUrl.includes('contrast-zip-hoodie') ||
+    faceUrl.includes('waffle-knit-henley') ||
+    faceUrl.includes('relaxed-graphic-back-tee') ||
+    faceUrl.includes('relaxed-beyond-limit-tee') ||
+    faceUrl.includes('linox-vintage-washed-tee') ||
     faceUrl.includes('raw-hem-flare-sweatpants') ||
     faceUrl.includes('beyond-the-limit-globe-tee') ||
     faceUrl.includes('globe-heart-womens-tank') ||
@@ -63,10 +64,14 @@ function resolveHangerKind(
     faceUrl.includes('ribbed-knit-crop-vest') ||
     faceUrl.includes('studded-ribbed-tank');
 
-  if (
-    !hasPhotoHanger &&
-    (faceUrl.includes('/drop/lookbook/') || faceUrl.includes('/drop/collection/'))
-  ) {
+  if (!hasPhotoHanger && faceUrl.includes('/drop/')) {
+    if (
+      categoryKey === 'tracksuits' ||
+      faceUrl.includes('/drop/tracksuits/') ||
+      faceUrl.includes('heavyweight-zip-hoodie')
+    ) {
+      return 'tracksuit';
+    }
     const isTank =
       faceUrl.includes('womens-tank') ||
       faceUrl.includes('studded-ribbed-tank') ||
@@ -151,14 +156,7 @@ export function ClothingHangerStage({
     if (!vw || !vh) return;
 
     const mobile = window.innerWidth <= 749;
-    setIsMob((prevMob) => {
-      if (mobile && !prevMob) {
-        setHov(safeActive);
-      } else if (!mobile && prevMob) {
-        setHov(-1);
-      }
-      return mobile;
-    });
+    setIsMob(mobile);
 
     if (mobile) {
       const k = Math.min(vw / 540, (vh - 90) / 590) * 1.02;
@@ -167,18 +165,18 @@ export function ClothingHangerStage({
       art.style.left = `${(vw - 1500 * k) / 2}px`;
       art.style.top = `${Math.max(-88, (vh - 760 * k) / 2 - 34)}px`;
     } else {
-      const k = Math.min(vw / 1500, vh / 780) * 1.1;
+      const k = Math.min(vw / 1500, vh / 820) * 0.94;
       currentKRef.current = k;
       art.style.transform = `scale(${k})`;
       art.style.left = `${(vw - 1500 * k) / 2}px`;
-      art.style.top = `${(vh - 820 * k) / 2}px`;
+      art.style.top = `${(vh - 820 * k) / 2 + 12}px`;
     }
   }, [safeActive]);
 
   useEffect(() => {
     const mobile = window.innerWidth <= 749;
     setIsMob(mobile);
-    setHov(mobile ? safeActive : -1);
+    setHov(-1);
   }, [categoryKey, safeActive]);
 
   useEffect(() => {
@@ -291,7 +289,7 @@ export function ClothingHangerStage({
     }
   };
 
-  const activeHov = isMob ? (count > 0 ? safeActive : -1) : hov;
+  const activeHov = hov;
   const hoverOffset = activeHov >= 0 && activeHov < count ? relativeSlot(activeHov) : 0;
   const capItem = activeHov >= 0 && activeHov < count ? items[activeHov] : undefined;
   const capLeft =
@@ -324,7 +322,7 @@ export function ClothingHangerStage({
             const offset = relativeSlot(i);
             const dx =
               activeHov >= 0 ? Math.sign(offset - hoverOffset) * RAIL_OPEN_GAP : 0;
-            const visible = Math.abs(offset) <= (isMob ? 2 : 4);
+            const visible = Math.abs(offset) <= (isMob ? 2 : 5);
             const isFaced = i === activeHov;
             const faceUrl = resolveGarmentFaceUrl(
               item,

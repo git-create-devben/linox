@@ -49,7 +49,7 @@ export interface RunwayLook {
   pins: RunwayPin[];
 }
 
-export type RailCategoryKey = 'shirts' | 'trousers' | 'jorts' | 'hoodies' | 'outerwear' | 'archive';
+export type RailCategoryKey = 'shirts' | 'trousers' | 'jorts' | 'hoodies' | 'tracksuits' | 'outerwear' | 'archive';
 
 export interface RailColorVariant {
   key: string;

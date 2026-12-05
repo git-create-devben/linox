@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SimilarClothRecommendation } from '@/lib/similar-clothes';
 import { RAIL_COLORWAYS, type RailColorway } from './rail-constants';
 import type { ShelfProduct } from './rail-store-data';
@@ -81,6 +81,42 @@ export function RailDetailModal({
   const usesCustomSwatches = Boolean(colorways && colorways.length > 0);
   const hasSimilar = Boolean(similarItems && similarItems.length > 0 && onSelectSimilar);
 
+  // Sliding 3-tag carousel window so 4+ colorways stay in a single tidy row
+  const MAX_VISIBLE_TAGS = 3;
+  const maxTagStart = Math.max(0, activeColorways.length - MAX_VISIBLE_TAGS);
+  const [tagWindowStart, setTagWindowStart] = useState(0);
+  const colorwaySignature = activeColorways.map((c) => c.key).join('|');
+
+  useEffect(() => {
+    const activeIdx = activeColorways.findIndex((c) => c.key === activeCwObj?.key);
+    if (activeIdx < 0) {
+      setTagWindowStart(0);
+    } else {
+      setTagWindowStart((prev) => {
+        const clamped = Math.min(prev, maxTagStart);
+        if (activeIdx < clamped) return activeIdx;
+        if (activeIdx >= clamped + MAX_VISIBLE_TAGS) return Math.min(activeIdx - MAX_VISIBLE_TAGS + 1, maxTagStart);
+        return clamped;
+      });
+    }
+  }, [colorwaySignature, activeCwObj?.key, maxTagStart]);
+
+  const safeTagStart = Math.min(tagWindowStart, maxTagStart);
+  const visibleColorways = activeColorways.slice(safeTagStart, safeTagStart + MAX_VISIBLE_TAGS);
+  const hasPrevTags = safeTagStart > 0;
+  const hasNextTags = safeTagStart < maxTagStart;
+
+  const handleSelectTag = (tagKey: string, localIdx: number) => {
+    onSelectColorway(tagKey);
+    if (activeColorways.length > MAX_VISIBLE_TAGS) {
+      if (localIdx === visibleColorways.length - 1 && safeTagStart < maxTagStart) {
+        setTagWindowStart(safeTagStart + 1);
+      } else if (localIdx === 0 && safeTagStart > 0) {
+        setTagWindowStart(safeTagStart - 1);
+      }
+    }
+  };
+
   return (
     <div className={`oc-det${hasSimilar ? ' has-similar' : ''}`} id={elementId("det")} data-oc-det>
       <div
@@ -146,9 +182,19 @@ export function RailDetailModal({
           </div>
         )}
 
-        {/* Suspended physical swing hangtags on top-right strings (Roobinium-inspired) */}
+        {/* Suspended physical swing hangtags on top-right strings (3-tag sliding carousel) */}
         <div className="oc-hangtags" role="group" aria-label="Finish colorway tags">
-          {activeColorways.map((tag) => {
+          {hasPrevTags && (
+            <button
+              type="button"
+              className="oc-hangtag-nav"
+              aria-label="Previous colors"
+              onClick={() => setTagWindowStart(Math.max(0, safeTagStart - 1))}
+            >
+              ‹
+            </button>
+          )}
+          {visibleColorways.map((tag, localIdx) => {
             const active = activeCwObj?.key === tag.key;
             const light = tag.swatch ? isLightHex(tag.swatch) : tag.key === 'ecru';
             return (
@@ -157,7 +203,7 @@ export function RailDetailModal({
                 type="button"
                 className={`oc-hangtag oc-hangtag--${tag.key === 'ecru' ? 'ecru' : 'black'}${active ? ' is-active' : ''}`}
                 aria-pressed={active}
-                onClick={() => onSelectColorway(tag.key)}
+                onClick={() => handleSelectTag(tag.key, localIdx)}
               >
                 <span
                   className="oc-hangtag-card"
@@ -189,6 +235,16 @@ export function RailDetailModal({
               </button>
             );
           })}
+          {hasNextTags && (
+            <button
+              type="button"
+              className="oc-hangtag-nav"
+              aria-label="More colors"
+              onClick={() => setTagWindowStart(Math.min(maxTagStart, safeTagStart + 1))}
+            >
+              ›
+            </button>
+          )}
         </div>
 
         {/* Apple Liquid Glass prev/next arrows */}

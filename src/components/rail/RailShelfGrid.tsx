@@ -192,6 +192,19 @@ export function RailShelfGrid({
               {item.soldOut && ' · Sold out'}
             </span>
           </div>
+          {item.colorways && item.colorways.length > 1 && (
+            <div className="oc-shelf-swatches" aria-label={`${item.colorways.length} colorways available`}>
+              {item.colorways.map((cw) => (
+                <span
+                  key={cw.key}
+                  className="oc-shelf-swatch-dot"
+                  title={cw.label}
+                  style={{ backgroundColor: cw.swatch }}
+                />
+              ))}
+              <span className="oc-shelf-swatch-count">{item.colorways.length} colors</span>
+            </div>
+          )}
           <div className="oc-cap-controls">
             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
               {sizes.map((sz) => (
@@ -243,13 +256,17 @@ export function RailShelfGrid({
     );
   }
 
-  // Fixture 3: Caps — Standalone Centered 3x3 Warm Birch Wood Pegboard
+  // Fixture 3: Caps — Standalone Centered Warm Birch Wood Pegboard
+  const pegRows = Math.max(1, Math.min(3, Math.ceil(items.length / 4)));
   return (
     <div
       className={`oc-shelf-wrap oc-dim${detOpen ? ' is-det-open' : ''}`}
       onMouseLeave={() => onHoverId(null)}
     >
-      <div className="oc-wood-pegboard oc-wood-pegboard--centered" aria-label="LINØX Caps Birch Wood Pegboard">
+      <div
+        className={`oc-wood-pegboard oc-wood-pegboard--centered oc-wood-pegboard--rows-${pegRows}`}
+        aria-label="LINØX Caps Birch Wood Pegboard"
+      >
         <div className="oc-pegboard-holes" aria-hidden="true" />
         <div className="oc-pegboard-grid">
           {items.map((cap, idx) => (

@@ -215,7 +215,7 @@
 
 .cg-card-wrap.is-soldout .cg-garment-img {
   opacity: 0.52;
-  filter: grayscale(0.85) drop-shadow(0 16px 22px rgba(22, 26, 28, 0.16));
+  filter: grayscale(0.85);
 }
 
 .cg-card-sheen {
@@ -374,10 +374,11 @@
   width: 82%;
   height: 92%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 18px 24px rgba(22, 26, 28, 0.2));
+  filter: none;
 }
 
 .cg-contact-shadow {
+  display: none;
   position: absolute;
   left: 50%;
   bottom: 4px;
@@ -755,7 +756,7 @@
   width: 340px;
   height: 360px;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 30px 42px rgba(22, 26, 28, 0.25));
+  filter: none;
 }
 
 /* 3-tag sliding carousel row beside the garment, always clear of Close & sleeves */

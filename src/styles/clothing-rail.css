@@ -709,7 +709,7 @@
 
 .oc-big {
   transform-origin: 50% 50%;
-  filter: drop-shadow(0 30px 42px rgba(0, 0, 0, .28));
+  filter: none;
 }
 
 .oc-big.is-back {
@@ -717,7 +717,7 @@
 }
 
 .oc-big.is-ecru {
-  filter: sepia(.08) brightness(1.06) drop-shadow(0 30px 42px rgba(0, 0, 0, .26));
+  filter: sepia(.08) brightness(1.06);
 }
 
 /* Suspended Physical Swing Hangtags (top-right on vertical strings) */
@@ -1210,13 +1210,13 @@
   height: 110px;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 12px 14px rgba(16, 20, 24, .22));
+  filter: none;
   transition: filter .3s;
 }
 
 .oc-shelf-img.is-multiply {
   mix-blend-mode: multiply;
-  filter: brightness(1.05) contrast(1.04) drop-shadow(0 8px 10px rgba(16, 20, 24, .14));
+  filter: brightness(1.05) contrast(1.04);
 }
 
 .oc-shelf-plank {
@@ -1333,6 +1333,45 @@
   gap: 10px;
 }
 
+.oc-wood-pegboard--rows-2 {
+  aspect-ratio: 4 / 2.08;
+}
+
+.oc-wood-pegboard--rows-2 .oc-pegboard-grid {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.oc-wood-pegboard--rows-1 {
+  aspect-ratio: 4 / 1.24;
+}
+
+.oc-wood-pegboard--rows-1 .oc-pegboard-grid {
+  grid-template-rows: 1fr;
+}
+
+.oc-shelf-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 2px;
+}
+
+.oc-shelf-swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(22, 26, 28, 0.25);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+.oc-shelf-swatch-count {
+  margin-left: 3px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(22, 26, 28, 0.62);
+}
+
 .oc-peg-slot {
   position: relative;
   display: flex;
@@ -1383,7 +1422,7 @@
   max-height: 132px;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 8px 10px rgba(24, 18, 10, .24));
+  filter: none;
 }
 
 .oc-corner-hover-card {
@@ -2185,7 +2224,7 @@
   height: 100%;
   object-fit: contain;
   display: block;
-  filter: drop-shadow(0 6px 8px rgba(22, 26, 28, .18));
+  filter: none;
   transition: transform .28s cubic-bezier(.22, 1, .36, 1);
 }
 
@@ -2203,7 +2242,7 @@
   width: 100%;
   height: 100%;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 6px 8px rgba(22, 26, 28, .18));
+  filter: none;
 }
 
 .oc-sim-swatch {

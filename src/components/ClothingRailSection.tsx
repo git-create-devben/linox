@@ -512,7 +512,11 @@ export function ClothingRailSection({
   const addProductToBag = useCallback(
     (item: ShelfProduct, size: string, sourceEl: HTMLElement | null) => {
       if (item.soldOut) return;
-      const cwLabel = colorway.toUpperCase();
+      const matchedCw = item.colorways?.length
+        ? item.colorways.find((c) => c.key === colorway) ?? item.colorways[0]
+        : undefined;
+      const cwLabel = (matchedCw?.label ?? 'BLACK').toUpperCase();
+      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
       addRailItem({
         id: `${item.id}-${size}-${cwLabel}`,
         name: item.name,
@@ -522,10 +526,10 @@ export function ClothingRailSection({
         size,
         colorway: cwLabel,
         spriteIndex: 0,
-        imageUrl: item.imageUrl,
+        imageUrl: activeImg,
         sourceType: 'shelf',
       });
-      flyShelfItemToBag(sourceEl, getBagTargetEl(), item.imageUrl, item.blendMultiply);
+      flyShelfItemToBag(sourceEl, getBagTargetEl(), activeImg, item.blendMultiply);
     },
     [colorway, addRailItem, getBagTargetEl]
   );
@@ -599,6 +603,39 @@ export function ClothingRailSection({
   const activeShelfDetailItem =
     isShelfMode && shelfDetailIdx !== null ? (shelfItems[shelfDetailIdx] ?? null) : null;
   const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
+
+  useEffect(() => {
+    if (!isShelfMode || !activeShelfDetailItem) return;
+    setColorway(activeShelfDetailItem.colorways?.[0]?.key ?? 'black');
+    setViewFace('front');
+  }, [isShelfMode, activeShelfDetailItem]);
+
+  const activeShelfColorways = useMemo(
+    () =>
+      activeShelfDetailItem?.colorways && activeShelfDetailItem.colorways.length > 0
+        ? activeShelfDetailItem.colorways.map((c) => ({
+            key: c.key,
+            label: c.label,
+            swatch: c.swatch,
+          }))
+        : undefined,
+    [activeShelfDetailItem]
+  );
+
+  const resolvedShelfDetailItem = useMemo(() => {
+    if (!activeShelfDetailItem) return null;
+    const matchedCw =
+      activeShelfDetailItem.colorways?.find((c) => c.key === colorway) ??
+      activeShelfDetailItem.colorways?.[0];
+    if (!matchedCw) return activeShelfDetailItem;
+    return {
+      ...activeShelfDetailItem,
+      imageUrl:
+        viewFace === 'back' && matchedCw.backImageUrl
+          ? matchedCw.backImageUrl
+          : matchedCw.imageUrl,
+    };
+  }, [activeShelfDetailItem, colorway, viewFace]);
 
   const activeClothingColorways = useMemo(
     () =>
@@ -978,10 +1015,10 @@ export function ClothingRailSection({
         sizes={activeSizes}
         selectedSize={selectedSize}
         colorway={colorway}
-        colorways={isShelfMode ? undefined : activeClothingColorways}
+        colorways={isShelfMode ? activeShelfColorways : activeClothingColorways}
         hasDedicatedBackImage={hasDedicatedBackImage}
         viewFace={viewFace}
-        shelfDetailItem={activeShelfDetailItem}
+        shelfDetailItem={resolvedShelfDetailItem}
         shelfIndexLabel={activePageLabel}
         soldOut={detailSoldOut}
         similarItems={similarDetailItems}

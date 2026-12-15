@@ -84,6 +84,38 @@ describe('parseCheckoutLines', () => {
     const lines = parse([{ type: 'shelf', id: 'cap-blue-S/M-BLACK', size: 'S/M', colorway: 'BLACK', quantity: 1 }]);
     expect(lines).toHaveLength(1);
   });
+
+  it('accepts shelf colorways containing spaces and slashes and resolves colorway image', () => {
+    const cat = catalog();
+    cat.shelfProducts.caps.push({
+      id: 'cap-sun-visor',
+      dept: 'caps',
+      subCat: 'technical',
+      name: 'LINØX Sun Visor',
+      priceStr: '₦65,000',
+      price: 65000,
+      imageUrl: '/assets/drop/caps/linox-visor-cream-black.webp',
+      colorways: [
+        { key: 'cream-black', label: 'Cream / Black', swatch: '#EAE3D2', imageUrl: '/assets/drop/caps/linox-visor-cream-black.webp' },
+        { key: 'crimson-cream', label: 'Crimson / Cream', swatch: '#B31B24', imageUrl: '/assets/drop/caps/linox-visor-crimson-cream.webp' },
+      ],
+      story: '',
+    });
+    const lines = parse([
+      {
+        type: 'shelf',
+        id: 'cap-sun-visor-M/L-CRIMSON / CREAM',
+        size: 'M/L',
+        colorway: 'CRIMSON / CREAM',
+        quantity: 1,
+      },
+    ]);
+    const priced = priceCheckout(lines, cat);
+    expect(priced.ok).toBe(true);
+    if (!priced.ok) return;
+    expect(priced.value.items[0].imageUrl).toBe('/assets/drop/caps/linox-visor-crimson-cream.webp');
+    expect(priced.value.items[0].price).toBe(65000);
+  });
 });
 
 describe('priceCheckout', () => {

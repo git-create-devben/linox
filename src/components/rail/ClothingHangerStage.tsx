@@ -68,7 +68,11 @@ function resolveHangerKind(
     if (
       categoryKey === 'tracksuits' ||
       faceUrl.includes('/drop/tracksuits/') ||
-      faceUrl.includes('heavyweight-zip-hoodie')
+      faceUrl.includes('heavyweight-zip-hoodie') ||
+      faceUrl.includes('balaclava-zip-hoodie') ||
+      faceUrl.includes('asymmetric-charm-hoodie') ||
+      faceUrl.includes('tribal-flame-hoodie') ||
+      faceUrl.includes('brush-calligraphy-hoodie')
     ) {
       return 'tracksuit';
     }

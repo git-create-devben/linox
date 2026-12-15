@@ -37,8 +37,8 @@ export type ParseResult<T> = { ok: true; value: T } | { ok: false; message: stri
 
 const SHORT_TEXT_RE = /^[\p{L}\p{N} ./_-]{1,32}$/u;
 const KEY_RE = /^[A-Za-z0-9._-]{1,120}$/;
-// Rail/shelf bag ids embed the size, which can contain "/" (e.g. "S/M").
-const BAG_ID_RE = /^[A-Za-z0-9._/-]{1,160}$/;
+// Rail/shelf bag ids embed the size and colorway label (e.g. "S/M", "CREAM / BLACK").
+const BAG_ID_RE = /^[A-Za-z0-9 ._/-]{1,160}$/;
 
 function parseQuantity(val: unknown): number | null {
   if (typeof val !== 'number') return null;
@@ -212,6 +212,11 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
         ].find((p) => p.id === productId);
         if (!product) return unavailable();
         if (product.soldOut) return unavailable(product.name);
+        const matchedShelfCw = product.colorways?.find(
+          (cw) =>
+            cw.label.toUpperCase() === line.colorway.toUpperCase() ||
+            cw.key.toUpperCase() === line.colorway.toUpperCase()
+        );
         item = {
           id: `shelf-${line.id}`,
           name: product.name,
@@ -219,7 +224,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           category: product.dept.charAt(0).toUpperCase() + product.dept.slice(1),
           quantity: line.quantity,
           price: product.price,
-          imageUrl: product.imageUrl,
+          imageUrl: matchedShelfCw?.imageUrl ?? product.imageUrl,
         };
         break;
       }

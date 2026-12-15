@@ -368,6 +368,37 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         typeof (entry as { image?: unknown }).image === 'string'
           ? (entry as { image: string }).image
           : undefined;
+      const rawColorways = Array.isArray(item.colorways) ? item.colorways : [];
+      const seenCwKeys = new Set<string>();
+      const colorways = rawColorways
+        .slice(0, 8)
+        .map((cw, cIdx) => {
+          if (!cw || typeof cw !== 'object') return null;
+          const cwImg = cleanAssetUrl(cw.imageUrl, '');
+          if (!cwImg) return null;
+          const cwBack =
+            typeof cw.backImageUrl === 'string' && cw.backImageUrl.trim()
+              ? cleanAssetUrl(cw.backImageUrl, '')
+              : '';
+          const baseKey = cleanText(cw.key, `color-${cIdx + 1}`, 96);
+          let uniqueKey = baseKey;
+          let suffix = 2;
+          while (seenCwKeys.has(uniqueKey)) {
+            uniqueKey = `${baseKey}-${suffix++}`;
+          }
+          seenCwKeys.add(uniqueKey);
+          return {
+            key: uniqueKey,
+            label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 48),
+            swatch:
+              typeof cw.swatch === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(cw.swatch.trim())
+                ? cw.swatch.trim()
+                : '#161A1C',
+            imageUrl: cwImg,
+            ...(cwBack ? { backImageUrl: cwBack } : {}),
+          };
+        })
+        .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
       normalized.push({
         id: cleanText(item.id, `${dept}-custom-${i + 1}`, 80),
         dept,
@@ -379,6 +410,7 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
           item.imageUrl ?? legacyImage,
           seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'
         ),
+        ...(colorways.length > 0 ? { colorways } : {}),
         ...(item.blendMultiply ? { blendMultiply: true } : {}),
         story: cleanText(item.story, seed?.story ?? '', 260),
         ...(item.soldOut === true ? { soldOut: true } : {}),

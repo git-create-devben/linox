@@ -16,7 +16,11 @@ export default async function HomePage() {
   ]);
 
   return (
-    <StylingBagProvider products={homeConfig.runwayProducts}>
+    <StylingBagProvider
+      products={homeConfig.runwayProducts}
+      runwayLooks={homeConfig.looks}
+      bundleDiscountPct={homeConfig.hero.bundleDiscountPct}
+    >
       <SiteHeader />
       <AnnouncementTag announcement={homeConfig.announcement} />
       <main>

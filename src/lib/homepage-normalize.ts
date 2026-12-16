@@ -267,6 +267,26 @@ function normalizeRailCategories(
     const seedCat = fallback[key];
     const rawCat = record[key];
     const rawItems = Array.isArray(rawCat?.items) ? rawCat.items : [];
+    const usedSpriteIndices = new Set<number>();
+
+    const pickUniqueSpriteIndex = (desired: number): number => {
+      const mod = ((desired % 10) + 10) % 10;
+      const preferred = [desired, mod, mod + 10, mod + 20];
+      for (const candidate of preferred) {
+        if (candidate >= 0 && candidate <= 29 && !usedSpriteIndices.has(candidate)) {
+          usedSpriteIndices.add(candidate);
+          return candidate;
+        }
+      }
+      for (let candidate = 0; candidate <= 29; candidate++) {
+        if (!usedSpriteIndices.has(candidate)) {
+          usedSpriteIndices.add(candidate);
+          return candidate;
+        }
+      }
+      return desired;
+    };
+
     const items =
       rawItems.length > 0
         ? rawItems.slice(0, 30).map((it, idx) => {
@@ -311,19 +331,26 @@ function normalizeRailCategories(
               })
               .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
 
+            const desiredSprite = Math.round(
+              clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? idx)
+            );
+
             return {
               name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
               price: cleanText(it?.price, fallbackItem?.price ?? '₦0', 24),
-              spriteIndex: Math.round(
-                clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? 0)
-              ),
+              spriteIndex: pickUniqueSpriteIndex(desiredSprite),
               ...(imageUrl ? { imageUrl } : {}),
               ...(backImageUrl ? { backImageUrl } : {}),
               ...(colorways.length > 0 ? { colorways } : {}),
               ...(it?.soldOut === true ? { soldOut: true } : {}),
             };
           })
-        : seedCat.items;
+        : seedCat.items.slice(0, 30).map((it) => ({
+            ...it,
+            spriteIndex: pickUniqueSpriteIndex(
+              Math.round(clampNumber(it.spriteIndex, 0, 29, 0))
+            ),
+          }));
 
     out[key] = {
       key,

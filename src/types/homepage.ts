@@ -61,8 +61,8 @@ export const DEFAULT_HOME_HERO: HomeHeroConfig = {
 /** First-visit welcome: shown until the visitor closes it or an admin replaces or turns it off. */
 export const DEFAULT_HOME_ANNOUNCEMENT: HomeAnnouncementConfig = {
   enabled: true,
-  eyebrow: 'Welcome to LINØX',
-  message: 'Every look here is shoppable. Tap a dot to grab the piece.',
+  eyebrow: 'DECEMBER GIFT · FREE DELIVERY',
+  message: 'Zero delivery fees all December. Every piece ships on us.',
   linkLabel: '',
   linkUrl: '',
 };

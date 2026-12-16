@@ -636,7 +636,7 @@ export function buildSessionCookieOptions(req: Request, maxAge: number) {
 
 /**
  * Enforce Same-Origin CSRF validation for cookie-authenticated state-changing requests.
- * Checks `Origin` (or `Referer`) host matches the incoming `X-Forwarded-Host` / `Host` header.
+ * Checks `Origin` (or `Referer`) host against `Host` and configured `APP_URL` / `URL` hosts.
  */
 export function isSameOriginRequest(req: Request): boolean {
   const method = req.method.toUpperCase();
@@ -644,16 +644,40 @@ export function isSameOriginRequest(req: Request): boolean {
     return true;
   }
 
-  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host') || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (!host) return false;
+  const allowedHosts = new Set<string>();
+  const directHost = (req.headers.get('host') || '').split(',')[0]?.trim().toLowerCase();
+  if (directHost) allowedHosts.add(directHost);
+
+  let hasConfiguredOrigin = false;
+  for (const candidate of [process.env.APP_URL, process.env.URL]) {
+    const trimmed = (candidate ?? '').trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        allowedHosts.add(parsed.host.toLowerCase());
+        hasConfiguredOrigin = true;
+      }
+    } catch {
+      // Ignore malformed origin URL
+    }
+  }
+
+  // Only fall back to X-Forwarded-Host when no explicit APP_URL / URL origin is configured.
+  if (!hasConfiguredOrigin) {
+    const forwardedHost = (req.headers.get('x-forwarded-host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (forwardedHost) allowedHosts.add(forwardedHost);
+  }
+
+  if (allowedHosts.size === 0) return false;
 
   const origin = req.headers.get('origin');
   if (origin) {
     try {
-      return new URL(origin).host.toLowerCase() === host;
+      return allowedHosts.has(new URL(origin).host.toLowerCase());
     } catch {
       return false;
     }
@@ -662,7 +686,7 @@ export function isSameOriginRequest(req: Request): boolean {
   const referer = req.headers.get('referer');
   if (referer) {
     try {
-      return new URL(referer).host.toLowerCase() === host;
+      return allowedHosts.has(new URL(referer).host.toLowerCase());
     } catch {
       return false;
     }

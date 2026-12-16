@@ -22,6 +22,7 @@ import {
   type HomeShelfMap,
   type HomeStorefrontConfig,
 } from '@/types/homepage';
+import { CapsShowcaseStage } from './rail/CapsShowcaseStage';
 import { ClothingHangerStage } from './rail/ClothingHangerStage';
 import { CollectionGalleryStage } from './rail/CollectionGalleryStage';
 import {
@@ -219,8 +220,8 @@ export function ClothingRailSection({
       const clean = hash.replace(/^#/, '').toLowerCase();
       if (clean === 'store-clothing' || clean === 'rail-shirts') return 'clothing';
       if (clean === 'store-caps') return 'caps';
-      if (clean === 'store-bags') return 'bags';
-      if (clean === 'store-shoes') return 'shoes';
+      // if (clean === 'store-bags') return 'bags';
+      // if (clean === 'store-shoes') return 'shoes';
       return null;
     };
 
@@ -237,7 +238,7 @@ export function ClothingRailSection({
 
     const onNavigateStore = (evt: Event) => {
       const detail = (evt as CustomEvent<StoreNavigateDetail>).detail;
-      if (!detail?.dept) return;
+      if (!detail?.dept || !STORE_DEPARTMENTS.some((d) => d.key === detail.dept)) return;
       const hasTargetHint = Boolean(
         detail.itemName || detail.imageUrl || detail.cat || detail.colorwayKey
       );
@@ -369,21 +370,9 @@ export function ClothingRailSection({
       const item = clothingItems[idx];
       if (!item) return;
       setClothingIdx(idx);
-      if (typeof window !== 'undefined' && window.innerWidth <= 749) {
-        setMobileDrawerTarget({
-          kind: 'rail',
-          idx,
-          name: item.name,
-          priceStr: item.price,
-          spriteIndex: item.spriteIndex,
-          sheetUrl,
-          imageUrl: resolveGarmentFaceUrl(item, 'front', idx === safeClothingIdx ? colorway : undefined),
-        });
-        return;
-      }
       setClothingDetOpen(true);
     },
-    [clothingItems, sheetUrl, safeClothingIdx, colorway]
+    [clothingItems]
   );
 
   // Keyboard navigation across Clothing Gallery and Shelf detail modes
@@ -543,6 +532,7 @@ export function ClothingRailSection({
     return items;
   }, [activeDept, activeShelfCatalog.caps, activeSubKey]);
 
+  /* Bags & Shoes shelf panes commented out for now
   const bagsPaneItems = useMemo(() => {
     const items = activeShelfCatalog.bags;
     if (activeDept === 'bags' && activeSubKey !== 'all') {
@@ -560,6 +550,7 @@ export function ClothingRailSection({
     }
     return items;
   }, [activeDept, activeShelfCatalog.shoes, activeSubKey]);
+  */
 
   const carouselIndex =
     activeDept === 'clothing'
@@ -605,10 +596,17 @@ export function ClothingRailSection({
   const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
 
   useEffect(() => {
-    if (!isShelfMode || !activeShelfDetailItem) return;
-    setColorway(activeShelfDetailItem.colorways?.[0]?.key ?? 'black');
-    setViewFace('front');
-  }, [isShelfMode, activeShelfDetailItem]);
+    if (!isShelfMode) return;
+    const focused = shelfItems[shelfFocusedIdx] ?? shelfItems[0];
+    if (!focused) return;
+    const cws = focused.colorways;
+    if (cws && cws.length > 0 && !cws.some((c) => c.key === colorway)) {
+      setColorway(cws[0].key);
+      setViewFace('front');
+    } else if (!cws || cws.length === 0) {
+      setColorway('black');
+    }
+  }, [isShelfMode, shelfItems, shelfFocusedIdx, colorway]);
 
   const activeShelfColorways = useMemo(
     () =>
@@ -769,6 +767,7 @@ export function ClothingRailSection({
       cancelAnimationFrame(roRaf);
       roRaf = requestAnimationFrame(fitModal);
     });
+    if (detEl) stageRO.observe(detEl);
     stageRO.observe(stageEl);
     stageRO.observe(sec);
 
@@ -777,7 +776,7 @@ export function ClothingRailSection({
       stageRO.disconnect();
       window.removeEventListener('resize', fitModal);
     };
-  }, [hasSimilarDetail]);
+  }, [hasSimilarDetail, detOpen]);
 
   const handleSelectSimilar = useCallback(
     (rec: SimilarClothRecommendation) => {
@@ -896,27 +895,32 @@ export function ClothingRailSection({
             )}
           </div>
 
-          {/* Slide 1: Centered Birch Wood Pegboard (Caps) */}
+          {/* Slide 1: Headwear Atelier Sculptural Plinth Showcase (Caps) */}
           <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 1}>
-            <RailShelfGrid
-              fixtureType="caps"
+            <CapsShowcaseStage
               items={capsPaneItems}
               sizes={['S/M', 'M/L', 'OS']}
-              focusedIdx={carouselIndex === 1 ? shelfFocusedIdx : -1}
-              hoveredId={carouselIndex === 1 ? shelfHoveredId : null}
+              activeIndex={carouselIndex === 1 ? shelfFocusedIdx : 0}
               selectedSizes={selectedShelfSizes}
+              colorway={colorway}
               detOpen={detOpen}
-              onHoverId={setShelfHoveredId}
+              onChangeIndex={setShelfFocusedIdx}
               onSelectSize={(itemId, sz) =>
                 setSelectedShelfSizes((prev) => ({ ...prev, [itemId]: sz }))
               }
-              onOpenDetail={(item, idx) => openShelfItemOnClick(item, idx, 'M/L')}
+              onSelectColorway={setColorway}
+              onOpenDetail={(item, idx) => {
+                setSelectedSize(selectedShelfSizes[item.id] ?? 'M/L');
+                setViewFace('front');
+                setShelfFocusedIdx(idx);
+                setShelfDetailIdx(idx);
+              }}
               onQuickAdd={(item, sz, el) => addProductToBag(item, sz, el)}
             />
           </div>
 
-          {/* Slide 2: Centered Birch Wood Cubbies (Bags) */}
-          <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 2}>
+          {/* Slide 2: Centered Birch Wood Cubbies (Bags — hidden for now) */}
+          {/* <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 2}>
             <RailShelfGrid
               fixtureType="bags"
               items={bagsPaneItems}
@@ -932,10 +936,10 @@ export function ClothingRailSection({
               onOpenDetail={(item, idx) => openShelfItemOnClick(item, idx, '32L')}
               onQuickAdd={(item, sz, el) => addProductToBag(item, sz, el)}
             />
-          </div>
+          </div> */}
 
-          {/* Slide 3: Centered Cantilevered 4-Bar Steel Shoe Rack (Shoes) */}
-          <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 3}>
+          {/* Slide 3: Centered Cantilevered 4-Bar Steel Shoe Rack (Shoes — hidden for now) */}
+          {/* <div className="oc-carousel-pane" aria-hidden={carouselIndex !== 3}>
             <RailShelfGrid
               fixtureType="shoes"
               items={shoesPaneItems}
@@ -951,7 +955,7 @@ export function ClothingRailSection({
               onOpenDetail={(item, idx) => openShelfItemOnClick(item, idx, '42')}
               onQuickAdd={(item, sz, el) => addProductToBag(item, sz, el)}
             />
-          </div>
+          </div> */}
         </div>
 
         {/* Store Info Popover (triggered by bottom 'i' button) */}

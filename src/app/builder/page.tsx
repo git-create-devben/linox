@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { OutfitBuilderSection } from '@/components/OutfitBuilderSection';
 import { SiteHeader } from '@/components/SiteHeader';
+import { StudioComingSoonOverlay } from '@/components/builder/StudioComingSoonOverlay';
 import { StylingBagProvider } from '@/context/StylingBagContext';
 import { getStoreCatalog } from '@/lib/catalog';
 import { readAvatarLayerManifest } from '@/lib/studio-avatar-layers-server';
@@ -24,12 +25,15 @@ export default async function BuilderPage() {
   return (
     <StylingBagProvider products={catalog.products} initialStudioProducts={studioProducts}>
       <SiteHeader variant="studio" />
-      <main>
-        <OutfitBuilderSection
-          standalone
-          initialStudioProducts={studioProducts}
-          initialAvatarLayers={initialAvatarLayers}
-        />
+      <main className="studio-cs-main">
+        <div className="studio-cs-blur-shell" aria-hidden="true" inert>
+          <OutfitBuilderSection
+            standalone
+            initialStudioProducts={studioProducts}
+            initialAvatarLayers={initialAvatarLayers}
+          />
+        </div>
+        <StudioComingSoonOverlay />
       </main>
     </StylingBagProvider>
   );

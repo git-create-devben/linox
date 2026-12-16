@@ -230,4 +230,27 @@ describe('homepage store (Firestore)', () => {
       'linox-col-heavyweight-zip-hoodie-jet-black-2',
     ]);
   });
+
+  it('assigns unique spriteIndex values within each rail category when duplicates are stored', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [
+            { name: 'Tee 1', price: '₦55,000', spriteIndex: 2 },
+            { name: 'Tee 2', price: '₦65,000', spriteIndex: 2 },
+            { name: 'Tee 3', price: '₦75,000', spriteIndex: 2 },
+            { name: 'Tee 4', price: '₦85,000', spriteIndex: 2 },
+          ],
+        },
+      },
+    });
+
+    const loaded = await getHomePageConfig();
+    const indices = loaded.railCategories.shirts.items.map((it) => it.spriteIndex);
+    expect(new Set(indices).size).toBe(4);
+    expect(indices).toEqual([2, 12, 22, 0]);
+  });
 });

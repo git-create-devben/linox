@@ -73,6 +73,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
       { key: 'technical', label: 'Visors & Tech', watermark: 'TECH CAP', description: 'Five-colorway structured sun visors and architectural technical balaclava hoods.' },
     ],
   },
+  /* Bags and Shoes hidden for now
   {
     key: 'bags',
     label: 'Bags',
@@ -99,6 +100,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
       { key: 'archive', label: 'Archive', watermark: 'ARCHIVE', description: 'Studio archive footwear collaborations and early prototype runs.' },
     ],
   },
+  */
 ];
 
 export const SHELF_PRODUCTS: Record<'caps' | 'bags' | 'shoes', readonly ShelfProduct[]> = {

@@ -1,6 +1,6 @@
 import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
-import { FieldValue, getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type { AuthProviderKind } from '@/types/auth';
 
 const globalAdmin = globalThis as typeof globalThis & {
@@ -185,8 +185,8 @@ export async function syncUserProfileServer(params: {
       photoURL,
       phone: null,
       shippingAddress: null,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
     });
   } else {
     const prev = snap.data() as
@@ -199,7 +199,7 @@ export async function syncUserProfileServer(params: {
       photoURL,
       phone: sanitizeDeliveryPhone(prev?.phone) ?? null,
       shippingAddress: sanitizeDeliveryAddress(prev?.shippingAddress) ?? null,
-      updatedAt: FieldValue.serverTimestamp(),
+      updatedAt: new Date(),
     });
   }
 }
@@ -304,8 +304,8 @@ export async function updateUserDeliveryProfileServer(params: {
       photoURL: nextPhoto,
       phone: nextPhone,
       shippingAddress: nextAddress,
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
     });
     return {
       uid: params.uid,
@@ -346,7 +346,7 @@ export async function updateUserDeliveryProfileServer(params: {
     photoURL: finalPhoto,
     phone: finalPhone,
     shippingAddress: finalAddress,
-    updatedAt: FieldValue.serverTimestamp(),
+    updatedAt: new Date(),
   });
 
   return {

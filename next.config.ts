@@ -11,11 +11,23 @@ const nextConfig: NextConfig = {
     '/api/admin/**': ['./public/assets/**'],
   },
   async headers() {
-    return [{
-      // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
-      source: '/assets/3d/local/:file(.*\\.[a-f0-9]{12}\\.glb)',
-      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
-    }];
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+        ],
+      },
+      {
+        // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
+        source: '/assets/3d/local/:file(.*\\.[a-f0-9]{12}\\.glb)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      },
+    ];
   },
   images: {
     remotePatterns: [

@@ -104,6 +104,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
             Caps
           </a>
         )}
+        {/* Bags hidden for now
         {isStudio ? (
           <Link href="/#store-bags" className="nav-hide-md">
             Bags
@@ -117,6 +118,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
             Bags
           </a>
         )}
+        */}
         <Link
           href="/builder"
           className="nav-only-sm"
@@ -153,6 +155,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
 
       <div className="nav-right">
         <nav aria-label="Collections">
+          {/* Shoes hidden for now
           {isStudio ? (
             <Link href="/#store-shoes" className="nav-hide-md">
               Shoes
@@ -166,6 +169,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
               Shoes
             </a>
           )}
+          */}
           <Link
             href="/builder"
             className="nav-hide-sm"

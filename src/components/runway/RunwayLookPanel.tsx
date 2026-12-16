@@ -93,7 +93,8 @@ export function RunwayLookPanel({
           );
           const soldOutCount = validPins.filter((pin) => products[pin.productId]?.soldOut).length;
           const buyableCount = validPins.length - soldOutCount;
-          const discountedTotal = rawTotal * (1 - safeDiscount / 100);
+          const activeDiscount = buyableCount >= 2 ? safeDiscount : 0;
+          const discountedTotal = rawTotal * (1 - activeDiscount / 100);
 
           return (
             <div
@@ -299,13 +300,13 @@ export function RunwayLookPanel({
                         ? 'Every piece in this look is sold out'
                         : <>
                             Bundle {soldOutCount > 0 ? 'the' : 'all'} {buyableCount}{' '}
-                            {safeDiscount > 0 ? `and save ${safeDiscount}%` : 'pieces'}
+                            {safeDiscount > 0 && activeDiscount > 0 ? `and save ${activeDiscount}%` : 'pieces'}
                             {soldOutCount > 0 && ` · ${soldOutCount} sold out`}
                           </>}
                     </span>
                   </div>
                   <div className="rw__bundle-price">
-                    {safeDiscount > 0 && <s>{formatMoney(rawTotal)}</s>}
+                    {activeDiscount > 0 && <s>{formatMoney(rawTotal)}</s>}
                     <strong>{formatMoney(discountedTotal)}</strong>
                   </div>
                 </div>

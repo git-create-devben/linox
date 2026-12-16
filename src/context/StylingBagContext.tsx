@@ -14,7 +14,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import type { RunwayProduct, RunwayVariant } from '@/types/catalog';
+import type { RunwayLook, RunwayProduct, RunwayVariant } from '@/types/catalog';
+import { computeRunwayBundleDiscount } from '@/lib/runway-bundle';
 import { isPaystackCheckoutUrl } from '@/lib/paystack-url';
 import { useDraggableOffset } from '@/lib/use-draggable-offset';
 import {
@@ -113,11 +114,19 @@ function getRailBagThumbStyle(spriteIndex: number): React.CSSProperties {
 
 interface Props {
   products: Record<string, RunwayProduct>;
+  runwayLooks?: RunwayLook[];
+  bundleDiscountPct?: number;
   initialStudioProducts?: StudioProduct[];
   children: React.ReactNode;
 }
 
-export function StylingBagProvider({ products, initialStudioProducts, children }: Props) {
+export function StylingBagProvider({
+  products,
+  runwayLooks,
+  bundleDiscountPct = 0,
+  initialStudioProducts,
+  children,
+}: Props) {
   const [studioProducts, setStudioProducts] = useState<StudioProduct[]>(
     () => initialStudioProducts ?? MAISON_PRODUCTS.map((p) => normalizeLegacyProduct(p))
   );
@@ -520,6 +529,7 @@ export function StylingBagProvider({ products, initialStudioProducts, children }
 
   const resolvedEntries = useMemo(() => {
     let subtotal = 0;
+    const runwayCounts = new Map<string, number>();
     const rows: { entry: BagEntry; product: RunwayProduct; variant: RunwayVariant; href: string }[] = [];
     for (const entry of bagState) {
       const found = variantMap.get(entry.id);
@@ -539,6 +549,7 @@ export function StylingBagProvider({ products, initialStudioProducts, children }
         }
       }
       subtotal += found.product.price * entry.quantity;
+      runwayCounts.set(found.product.id, (runwayCounts.get(found.product.id) ?? 0) + entry.quantity);
       rows.push({ entry, product: found.product, variant: found.variant, href });
     }
     const maisonRows: { entry: MaisonBagEntry; product: MaisonProduct }[] = [];
@@ -551,8 +562,23 @@ export function StylingBagProvider({ products, initialStudioProducts, children }
     for (const entry of railBagState) {
       subtotal += entry.price * entry.quantity;
     }
-    return { rows, maisonRows, railRows: railBagState, subtotal };
-  }, [bagState, maisonBagState, railBagState, variantMap, studioProductMap]);
+    const bundle = computeRunwayBundleDiscount({
+      runwayLooks,
+      runwayProducts: products,
+      productQuantities: runwayCounts,
+      bundleDiscountPct,
+    });
+    const discountNaira = Math.min(bundle.discountNaira, subtotal);
+    const totalAfterDiscount = Math.max(0, subtotal - discountNaira);
+    return {
+      rows,
+      maisonRows,
+      railRows: railBagState,
+      subtotal,
+      discountNaira,
+      totalAfterDiscount,
+    };
+  }, [bagState, maisonBagState, railBagState, variantMap, studioProductMap, runwayLooks, products, bundleDiscountPct]);
 
   const value = useMemo(
     () => ({
@@ -837,7 +863,11 @@ export function StylingBagProvider({ products, initialStudioProducts, children }
           )}
         </div>
         <p id="bag-total">
-          {hasItems ? `Subtotal ${formatMoney(resolvedEntries.subtotal)}` : ''}
+          {hasItems
+            ? resolvedEntries.discountNaira > 0
+              ? `Look bundle (-${Math.round(bundleDiscountPct)}%): -${formatMoney(resolvedEntries.discountNaira)} · Total ${formatMoney(resolvedEntries.totalAfterDiscount)}`
+              : `Subtotal ${formatMoney(resolvedEntries.subtotal)}`
+            : ''}
         </p>
 
         {checkoutOpen && hasItems ? (

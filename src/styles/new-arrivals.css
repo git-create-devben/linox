@@ -14,13 +14,11 @@
 .arrivals__arrows { display: flex; align-items: center; justify-content: center; gap: clamp(96px,20vw,240px); }
 .arrivals__arrow { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid rgb(22 26 28/.2); border-radius: 50%; background: rgb(248 249 250/.35); font-size: 20px; line-height: 1; cursor: pointer; }
 .arrivals__arrow:hover { background: var(--linox-ivory); }
-.arrivals__motion { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: clamp(6px,1svh,12px) 92px 0 14px; font-size: 9px; color: var(--linox-muted); letter-spacing: .06em; }
-.arrivals__motion button { border: 0; border-bottom: 1px solid currentColor; background: none; padding: 0 0 3px; font-size: inherit; color: inherit; cursor: pointer; }
 /* Reuse the store's detail popup, with the same hangtags, controls and glass CTA. */
 .arrivals-modal:not([open]) { display: none; }
 .arrivals-modal.oc-section { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: auto; }
-.arrivals-modal::backdrop { background: rgb(220 227 232/.7); backdrop-filter: blur(14px); }
-.arrivals-modal .oc-det-art { width: 100%; height: 100%; min-height: 650px; background: linear-gradient(180deg,rgb(234 237 241/.5),rgb(213 222 228/.6)); backdrop-filter: blur(14px); }
+.arrivals-modal::backdrop { background: rgb(216 226 232/.92); backdrop-filter: blur(22px); }
+.arrivals-modal .oc-det-art { width: 100%; height: 100%; min-height: 650px; background: linear-gradient(180deg,rgb(236 241 244/.95),rgb(214 224 230/.97)); backdrop-filter: blur(24px); }
 .arrivals-modal .oc-shelf-big { left: 50%; top: 5%; width: min(42%,430px); height: 52%; margin-left: 0; transform: translateX(-50%); mix-blend-mode: normal; }
 .arrivals-modal .oc-shelf-big-img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; filter: url(#arrival-paper-key); mix-blend-mode: normal; }
 .arrivals-modal .oc-info { top: 60%; width: 90%; gap: 9px; }
@@ -48,7 +46,6 @@
   .arrivals__caption { font-size: 12px; gap: 4px; }
   .arrivals__arrows { gap: 88px; }
   .arrivals__arrow { width: 34px; height: 34px; font-size: 18px; }
-  .arrivals__motion { padding: 12px 3px 0; font-size: 8px; letter-spacing: 0; }
   .site-header .nav-arrivals { font-size: 8px; letter-spacing: .02em; }
   .site-header .nav-left { gap: 9px; }
   .site-header .nav-left .nav-only-sm { display: none !important; }

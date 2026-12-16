@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     const signature = buildLookSignature(gender, modelId, look);
     const [entry, productMap] = await Promise.all([
       getLookCacheEntry(signature),
-      getStudioProductMap({ includeUnpublished: true }),
+      getStudioProductMap(),
     ]);
 
     let productGlbUrl: string | null = null;

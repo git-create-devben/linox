@@ -135,6 +135,8 @@ export interface CreateOrderInput {
   initialNote?: string;
   /** For Paystack orders: the kobo amount Paystack must collect. */
   expectedAmountKobo?: number;
+  /** Optional server-verified bundle discount (naira) deducted from items subtotal. */
+  discountNaira?: number;
 }
 
 /** Create and persist a new LINØX order. Paystack orders start pending until payment is confirmed. */
@@ -162,9 +164,12 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
     throw new Error('Order must contain at least one item.');
   }
 
-  const subtotal = Number(
-    sanitizedItems.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)
-  );
+  const rawSubtotal = sanitizedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const safeDiscount =
+    typeof input.discountNaira === 'number' && Number.isFinite(input.discountNaira) && input.discountNaira > 0
+      ? Math.min(input.discountNaira, rawSubtotal)
+      : 0;
+  const subtotal = Number(Math.max(0, rawSubtotal - safeDiscount).toFixed(2));
 
   const isPaid = input.paymentStatus === 'paid';
   const id = `ord-${crypto.randomBytes(10).toString('hex')}`;

@@ -132,7 +132,8 @@ export function ClothingHangerStage({
   const capRef = useRef<HTMLDivElement | null>(null);
   const garmentRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const [isMob, setIsMob] = useState(false);
+  const [tier, setTier] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
+  const [isTouchLayout, setIsTouchLayout] = useState(false);
   const [hov, setHov] = useState(-1);
   const [isPanning, setIsPanning] = useState(false);
   const [panOffsetPx, setPanOffsetPx] = useState(0);
@@ -159,29 +160,41 @@ export function ClothingHangerStage({
     const vh = stage.clientHeight || 520;
     if (!vw || !vh) return;
 
-    const mobile = window.innerWidth <= 749;
-    setIsMob(mobile);
+    const coarse =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(hover: none), (pointer: coarse)').matches;
+    setIsTouchLayout(coarse);
 
-    if (mobile) {
-      const k = Math.min(vw / 540, (vh - 90) / 590) * 1.02;
+    const nextTier: 'mobile' | 'tablet' | 'desktop' =
+      vw <= 640 ? 'mobile' : vw <= 1120 ? 'tablet' : 'desktop';
+    setTier(nextTier);
+
+    if (nextTier === 'mobile') {
+      const k = Math.min(vw / 460, (vh - 84) / 560);
       currentKRef.current = k;
       art.style.transform = `scale(${k})`;
       art.style.left = `${(vw - 1500 * k) / 2}px`;
-      art.style.top = `${Math.max(-88, (vh - 760 * k) / 2 - 34)}px`;
+      art.style.top = `${Math.max(-72, (vh - 640 * k) / 2 - 42 * k)}px`;
+    } else if (nextTier === 'tablet') {
+      const k = Math.min(vw / 960, (vh - 64) / 620);
+      currentKRef.current = k;
+      art.style.transform = `scale(${k})`;
+      art.style.left = `${(vw - 1500 * k) / 2}px`;
+      art.style.top = `${Math.max(-60, (vh - 680 * k) / 2 - 20 * k)}px`;
     } else {
-      const k = Math.min(vw / 1500, vh / 820) * 0.94;
+      const k = Math.min(1.08, Math.min(vw / 1440, (vh - 32) / 680));
       currentKRef.current = k;
       art.style.transform = `scale(${k})`;
       art.style.left = `${(vw - 1500 * k) / 2}px`;
-      art.style.top = `${(vh - 820 * k) / 2 + 12}px`;
+      art.style.top = `${Math.max(-36, (vh - 700 * k) / 2 - 12 * k)}px`;
     }
-  }, [safeActive]);
+  }, []);
 
   useEffect(() => {
-    const mobile = window.innerWidth <= 749;
-    setIsMob(mobile);
     setHov(-1);
-  }, [categoryKey, safeActive]);
+    fitArt();
+  }, [categoryKey, safeActive, fitArt]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -215,26 +228,28 @@ export function ClothingHangerStage({
     [count, safeActive]
   );
 
+  const autoFaceCenter = tier === 'mobile' || isTouchLayout;
+
   const stepCarousel = useCallback(
     (dir: number) => {
       if (count <= 1) return;
       const next = (safeActive + dir + count) % count;
       onChangeIndex(next);
-      setHov(isMob ? next : -1);
+      setHov(autoFaceCenter ? next : -1);
     },
-    [count, safeActive, onChangeIndex, isMob]
+    [count, safeActive, onChangeIndex, autoFaceCenter]
   );
 
   const scheduleLeave = useCallback(() => {
-    if (detOpen || isMob) return;
+    if (detOpen || autoFaceCenter) return;
     clearTimeout(leaveTimerRef.current);
     leaveTimerRef.current = setTimeout(() => {
-      if (detOpen || isMob) return;
+      if (detOpen || autoFaceCenter) return;
       setHov(-1);
       const focused = capRef.current?.querySelector(':focus') as HTMLElement | null;
       focused?.blur();
     }, 150);
-  }, [detOpen, isMob]);
+  }, [detOpen, autoFaceCenter]);
 
   const cancelLeave = useCallback(() => {
     clearTimeout(leaveTimerRef.current);
@@ -293,19 +308,25 @@ export function ClothingHangerStage({
     }
   };
 
-  const activeHov = hov;
+  const isZoomed = tier !== 'desktop';
+  const visibleRadius = tier === 'mobile' ? 2 : tier === 'tablet' ? 3 : 5;
+  const activeHov = autoFaceCenter ? (count > 0 ? safeActive : -1) : hov;
   const hoverOffset = activeHov >= 0 && activeHov < count ? relativeSlot(activeHov) : 0;
   const capItem = activeHov >= 0 && activeHov < count ? items[activeHov] : undefined;
   const capLeft =
     activeHov >= 0 && capItem
-      ? clampVal(RAIL_CX + relativeSlot(activeHov) * RAIL_SLOT, 220, 1280)
+      ? tier === 'mobile'
+        ? RAIL_CX
+        : tier === 'tablet'
+          ? clampVal(RAIL_CX + relativeSlot(activeHov) * RAIL_SLOT, 380, 1120)
+          : clampVal(RAIL_CX + relativeSlot(activeHov) * RAIL_SLOT, 220, 1280)
       : RAIL_CX;
   const capSoldOut = Boolean(capItem?.soldOut);
 
   return (
     <div
       ref={stageRef}
-      className={`oc-hanger-stage${isMob ? ' is-zoomed' : ''}${isPanning ? ' is-panning' : ''}`}
+      className={`oc-hanger-stage${isZoomed ? ' is-zoomed' : ''}${isPanning ? ' is-panning' : ''}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endPan}
@@ -326,7 +347,7 @@ export function ClothingHangerStage({
             const offset = relativeSlot(i);
             const dx =
               activeHov >= 0 ? Math.sign(offset - hoverOffset) * RAIL_OPEN_GAP : 0;
-            const visible = Math.abs(offset) <= (isMob ? 2 : 5);
+            const visible = Math.abs(offset) <= visibleRadius;
             const isFaced = i === activeHov;
             const faceUrl = resolveGarmentFaceUrl(
               item,
@@ -357,17 +378,17 @@ export function ClothingHangerStage({
                   pointerEvents: visible ? undefined : 'none',
                 }}
                 onPointerEnter={(e) => {
-                  if (detOpen || isMob || e.pointerType === 'touch') return;
+                  if (detOpen || autoFaceCenter || e.pointerType === 'touch') return;
                   clearTimeout(leaveTimerRef.current);
                   if (hov !== i) setHov(i);
                 }}
                 onPointerLeave={(e) => {
-                  if (detOpen || isMob || e.pointerType === 'touch') return;
+                  if (detOpen || autoFaceCenter || e.pointerType === 'touch') return;
                   scheduleLeave();
                 }}
                 onClick={() => {
                   if (performance.now() < suppressClickUntilRef.current) return;
-                  if (isMob && !detOpen && activeHov !== i) {
+                  if (autoFaceCenter && !detOpen && activeHov !== i) {
                     onChangeIndex(i);
                     setHov(i);
                     return;

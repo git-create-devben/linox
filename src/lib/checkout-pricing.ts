@@ -1,7 +1,8 @@
 import type { HomeShelfMap } from '@/types/homepage';
-import type { RailCategory, RailCategoryKey, RunwayProduct } from '@/types/catalog';
+import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
 import type { OrderItem } from '@/types/orders';
 import { nairaToKobo } from '@/lib/money';
+import { computeRunwayBundleDiscount } from '@/lib/runway-bundle';
 
 /**
  * Server-side cart pricing. The browser only says WHAT is in the bag;
@@ -31,6 +32,8 @@ export interface PricingCatalog {
   railCategories: Record<RailCategoryKey, RailCategory>;
   shelfProducts: HomeShelfMap;
   studioProducts: Record<string, PricingStudioProduct>;
+  runwayLooks?: RunwayLook[];
+  bundleDiscountPct?: number;
 }
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -114,10 +117,12 @@ export function parsePriceString(priceStr: string): number {
 
 export interface PricedCheckout {
   items: OrderItem[];
-  /** Naira. */
+  /** Naira (after any bundle discount). */
   subtotal: number;
   /** Exact integer amount to charge, in kobo. */
   amountKobo: number;
+  /** Bundle savings deducted in naira, if any. */
+  bundleDiscountNaira: number;
 }
 
 function unavailable(name?: string): ParseResult<PricedCheckout> {
@@ -139,6 +144,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
   }
 
   const items: OrderItem[] = [];
+  const runwayProductCounts = new Map<string, number>();
   let amountKobo = 0;
 
   for (const line of lines) {
@@ -149,6 +155,10 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
         if (!found) return unavailable();
         if (found.product.soldOut) return unavailable(found.product.name);
         if (!found.available) return unavailable(`${found.product.name} (${found.label})`);
+        runwayProductCounts.set(
+          found.product.id,
+          (runwayProductCounts.get(found.product.id) ?? 0) + line.quantity
+        );
         item = {
           id: `rw-${line.variantId}`,
           name: found.product.name,
@@ -236,5 +246,23 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
   }
 
   if (items.length === 0 || amountKobo <= 0) return { ok: false, message: 'Your bag is empty.' };
-  return { ok: true, value: { items, subtotal: amountKobo / 100, amountKobo } };
+
+  const bundle = computeRunwayBundleDiscount({
+    runwayLooks: catalog.runwayLooks,
+    runwayProducts: catalog.runwayProducts,
+    productQuantities: runwayProductCounts,
+    bundleDiscountPct: catalog.bundleDiscountPct,
+  });
+  const appliedDiscountKobo = Math.min(bundle.discountKobo, Math.max(0, amountKobo - 100));
+  const finalAmountKobo = amountKobo - appliedDiscountKobo;
+
+  return {
+    ok: true,
+    value: {
+      items,
+      subtotal: finalAmountKobo / 100,
+      amountKobo: finalAmountKobo,
+      bundleDiscountNaira: appliedDiscountKobo / 100,
+    },
+  };
 }

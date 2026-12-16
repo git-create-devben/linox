@@ -174,4 +174,93 @@ describe('priceCheckout', () => {
     cat.runwayProducts.jordan = runwayProduct({ price: 0 });
     expect(priceCheckout(parse([{ type: 'runway', variantId: 1001, quantity: 1 }]), cat).ok).toBe(false);
   });
+
+  it('resolves distinct rail items in the same category without spriteIndex collision', () => {
+    const cat = catalog();
+    cat.railCategories.shirts.items.push({
+      name: 'Ribbed Crop Vest',
+      price: '₦95,000',
+      spriteIndex: 10,
+    });
+    const lines = parse([
+      { type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+      { type: 'rail', id: 'shirts-10-L-WHITE', size: 'L', colorway: 'WHITE', spriteIndex: 10, quantity: 1 },
+    ]);
+    const r = priceCheckout(lines, cat);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.items.map((i) => [i.name, i.price])).toEqual([
+      ['Skull Tee', 81500],
+      ['Ribbed Crop Vest', 95000],
+    ]);
+    expect(r.value.amountKobo).toBe((81500 + 95000) * 100);
+  });
+
+  it('applies Runway bundle discount only when all buyable pieces of a look are in the bag', () => {
+    const jacket = runwayProduct({
+      id: 'jacket',
+      name: 'Studio Jacket',
+      price: 200000,
+      variants: [{ id: 2001, a: true, o: ['L'] }],
+    });
+    const cap = runwayProduct({
+      id: 'cap',
+      name: 'Sold Out Cap',
+      price: 50000,
+      soldOut: true,
+      variants: [{ id: 3001, a: false, o: ['OS'] }],
+    });
+    const cat = catalog();
+    cat.runwayProducts.jacket = jacket;
+    cat.runwayProducts.cap = cap;
+    cat.runwayLooks = [
+      {
+        key: 'look-1',
+        name: 'Look 1',
+        description: 'Look 1 description',
+        image640: '/assets/look1-640.webp',
+        image1080: '/assets/look1-1080.webp',
+        pins: [
+          { productId: 'jordan', x: 10, y: 20 },
+          { productId: 'jacket', x: 50, y: 40 },
+          { productId: 'cap', x: 80, y: 10 },
+        ],
+      },
+    ];
+    cat.bundleDiscountPct = 10;
+
+    // Full buyable set (jordan 223,500 + jacket 200,000 = 423,500 -> 10% off = 42,350 -> 381,150)
+    const full = priceCheckout(
+      parse([
+        { type: 'runway', variantId: 1001, quantity: 1 },
+        { type: 'runway', variantId: 2001, quantity: 1 },
+      ]),
+      cat
+    );
+    expect(full.ok).toBe(true);
+    if (!full.ok) return;
+    expect(full.value.bundleDiscountNaira).toBe(42350);
+    expect(full.value.subtotal).toBe(381150);
+    expect(full.value.amountKobo).toBe(38_115_000);
+
+    // Partial set (missing jacket) receives no bundle discount
+    const partial = priceCheckout(parse([{ type: 'runway', variantId: 1001, quantity: 1 }]), cat);
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) return;
+    expect(partial.value.bundleDiscountNaira).toBe(0);
+    expect(partial.value.subtotal).toBe(223500);
+
+    // bundleDiscountPct = 0 applies no discount even when full look is present
+    const disabled = priceCheckout(
+      parse([
+        { type: 'runway', variantId: 1001, quantity: 1 },
+        { type: 'runway', variantId: 2001, quantity: 1 },
+      ]),
+      { ...cat, bundleDiscountPct: 0 }
+    );
+    expect(disabled.ok).toBe(true);
+    if (!disabled.ok) return;
+    expect(disabled.value.bundleDiscountNaira).toBe(0);
+    expect(disabled.value.subtotal).toBe(423500);
+  });
 });

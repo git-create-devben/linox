@@ -87,6 +87,8 @@ export async function POST(req: Request) {
       railCategories: homeConfig.railCategories,
       shelfProducts: homeConfig.shelfProducts,
       studioProducts,
+      runwayLooks: homeConfig.looks,
+      bundleDiscountPct: homeConfig.hero.bundleDiscountPct,
     });
     if (!priced.ok) {
       return NextResponse.json({ error: 'ITEMS_UNAVAILABLE', message: priced.message }, { status: 409 });
@@ -106,6 +108,7 @@ export async function POST(req: Request) {
       items: priced.value.items,
       paymentStatus: 'pending',
       expectedAmountKobo: priced.value.amountKobo,
+      discountNaira: priced.value.bundleDiscountNaira,
     });
 
     // Save the customer's delivery address and phone number on their profile for future checkouts

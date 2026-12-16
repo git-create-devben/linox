@@ -9,7 +9,7 @@
   top: 70px;
   left: 50%;
   z-index: 55;
-  width: min(380px, calc(100vw - 120px));
+  width: min(408px, calc(100vw - 88px));
   --ann-string: 150px;
   --ann-angle: 58deg;
   transform: translateX(-50%);
@@ -83,8 +83,9 @@
 .ann-tag-card {
   position: relative;
   width: 100%;
-  padding: 18px 44px 18px;
+  padding: 16px 40px 18px;
   border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .12);
   background: #161A1C;
   color: #F7F2EB;
   text-align: center;
@@ -130,18 +131,21 @@
 }
 
 .ann-tag-eyebrow {
-  font-size: 0.6875rem;
+  font-size: 0.625rem;
   font-weight: 600;
-  letter-spacing: .2em;
+  letter-spacing: .24em;
   text-transform: uppercase;
-  color: rgba(247, 242, 235, .62);
+  color: rgba(247, 242, 235, .68);
 }
 
 .ann-tag-message {
   margin: 0;
   font-family: var(--font-heading--family);
-  font-size: 1.125rem;
-  line-height: 1.2;
+  font-style: italic;
+  font-size: 1.0625rem;
+  line-height: 1.32;
+  letter-spacing: .01em;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 

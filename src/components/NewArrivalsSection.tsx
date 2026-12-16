@@ -20,7 +20,6 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState(false);
   const [inView, setInView] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [interacting, setInteracting] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
@@ -86,10 +85,10 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
 
   // Advance one position while visible; interaction and the product popup pause the orbit.
   useEffect(() => {
-    if (!inView || paused || interacting || open || reducedMotion) return;
+    if (!inView || interacting || open || reducedMotion) return;
     const timer = setTimeout(() => select(active + 1), 5000);
     return () => clearTimeout(timer);
-  }, [active, inView, paused, interacting, open, reducedMotion, select]);
+  }, [active, inView, interacting, open, reducedMotion, select]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -216,7 +215,6 @@ export function NewArrivalsSection({ products }: { products: Record<string, Runw
           </div>
         </div>
       </div>
-      <div className="arrivals__motion"><button type="button" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? 'Resume rotation' : 'Pause rotation'}</button><span>Drag to explore · Tap a set to inspect</span></div>
       <dialog ref={dialogRef} className="arrivals-modal oc-section is-open" aria-label={`${item.name} — ${item.color}`} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
         {open && <RailDetailModal
           instanceId="arrival"

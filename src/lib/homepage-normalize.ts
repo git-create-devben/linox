@@ -1,4 +1,5 @@
 import { formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
+import { parseNairaPrice, syncHomePagePrices } from '@/lib/catalog-price-sync';
 import { SHELF_PRODUCTS, type ShelfProduct } from '@/components/rail/rail-store-data';
 import { RAIL_CATEGORIES, RUNWAY_LOOKS, RUNWAY_PRODUCTS } from '@/lib/catalog';
 import type {
@@ -335,9 +336,14 @@ function normalizeRailCategories(
               clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? idx)
             );
 
+            const rawPrice = cleanText(it?.price, fallbackItem?.price ?? '₦0', 24);
+            const normalizedPrice = /[0-9]/.test(rawPrice)
+              ? formatMoney(parseNairaPrice(rawPrice))
+              : fallbackItem?.price ?? '₦0';
+
             return {
               name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
-              price: cleanText(it?.price, fallbackItem?.price ?? '₦0', 24),
+              price: normalizedPrice,
               spriteIndex: pickUniqueSpriteIndex(desiredSprite),
               ...(imageUrl ? { imageUrl } : {}),
               ...(backImageUrl ? { backImageUrl } : {}),
@@ -491,7 +497,7 @@ export function normalizeHomePageConfig(
   const railCategories = normalizeRailCategories(input.railCategories);
   const shelfProducts = normalizeShelfProducts(input.shelfProducts);
 
-  return {
+  return syncHomePagePrices({
     hero,
     storefront,
     announcement,
@@ -504,5 +510,5 @@ export function normalizeHomePageConfig(
         ? input.updatedAt
         : new Date().toISOString(),
     ...(updatedBy ? { updatedBy } : input.updatedBy ? { updatedBy: input.updatedBy } : {}),
-  };
+  });
 }

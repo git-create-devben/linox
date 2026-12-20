@@ -1,4 +1,6 @@
 import { NEW_ARRIVAL_PRODUCTS } from './new-arrivals';
+import { formatMoney } from './money';
+import { findMatchingRailItems, parseNairaPrice } from './catalog-price-sync';
 import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
 
 /** Photo-based campaign portraits; product tags are added separately in the CMS. */
@@ -108,33 +110,61 @@ export function buildCampaignCatalog(
   storedProducts: Record<string, RunwayProduct>,
   storedRails: Record<RailCategoryKey, RailCategory>,
 ) {
-  const products: Record<string, RunwayProduct> = Object.fromEntries(
-    Object.entries(NEW_ARRIVAL_PRODUCTS).map(([id, product]) => [id, storedProducts[id] ?? { ...product }]),
-  );
   const rails = Object.fromEntries(Object.entries(storedRails).map(([key, category]) => [key, {
     ...category,
     items: category.items.filter((item) => Boolean(item.imageUrl && /\/assets\/(drop|campaign)\//.test(item.imageUrl))),
   }])) as Record<RailCategoryKey, RailCategory>;
+
+  const products: Record<string, RunwayProduct> = Object.fromEntries(
+    Object.entries(NEW_ARRIVAL_PRODUCTS).map(([id, product]) => {
+      const existing = storedProducts[id];
+      const base = existing ? { ...existing } : { ...product };
+      if (base.price <= 0) {
+        const railPrice =
+          findMatchingRailItems({ id, name: base.name, image: base.image }, rails)
+            .map((m) => parseNairaPrice(m.item.price))
+            .find((p) => p > 0) ?? 0;
+        if (railPrice > 0) {
+          base.price = railPrice;
+          base.priceStr = formatMoney(railPrice);
+        }
+      }
+      return [id, base];
+    }),
+  );
+
   const pieces = [...new Map(CAMPAIGN_LOOKS.flatMap((look) => look.outfitPieces ?? []).map((piece) => [piece.image, piece])).values()];
   const ids = new Map<string, string>();
   pieces.forEach((piece, index) => {
     const existing = Object.values(storedProducts).find((product) => product.image === piece.image);
-    const rail = Object.values(rails).flatMap((category) => category.items).find((item) =>
-      item.imageUrl === piece.image || item.colorways?.some((color) => color.imageUrl === piece.image));
     const id = existing?.id ?? `campaign-${piece.image.split('/').pop()!.replace(/\.[^.]+$/, '')}`;
+    const matches = findMatchingRailItems({ id, name: piece.name, image: piece.image }, rails);
+    const rail = matches[0]?.item;
     const sizes = /hat|crossbody/i.test(piece.name) ? ['OS'] : ['S', 'M', 'L', 'XL'];
-    const railPrice = Number((rail?.price ?? '0').replace(/[^\d.]/g, '')) || 0;
-    const price = existing?.price ?? railPrice;
-    products[id] = existing ? { ...existing } : {
-      id, name: piece.name, vendor: 'LINØX', type: 'LINØX Collection',
-      price, priceStr: `₦${price.toLocaleString('en-NG')}`,
-      image: piece.image, w: 400, h: 500, sw: 160, sh: 200,
-      legend: 'Size', sizes,
-      // Reserved stable IDs for these campaign garments, independent of the old Shopify dummy IDs.
-      variants: sizes.map((size, sizeIndex) => ({ id: 79000000000000 + index * 100 + sizeIndex, a: true, o: [size] })),
-      url: '#store-clothing',
-      ...(rail?.soldOut ? { soldOut: true } : {}),
-    };
+    const railPrice =
+      matches.map((m) => parseNairaPrice(m.item.price)).find((p) => p > 0) ?? 0;
+    const price =
+      existing && existing.price > 0
+        ? existing.price
+        : railPrice > 0
+          ? railPrice
+          : existing?.price ?? 0;
+    products[id] = existing
+      ? {
+          ...existing,
+          price,
+          priceStr: formatMoney(price),
+        }
+      : {
+          id, name: piece.name, vendor: 'LINØX', type: 'LINØX Collection',
+          price, priceStr: formatMoney(price),
+          image: piece.image, w: 400, h: 500, sw: 160, sh: 200,
+          legend: 'Size', sizes,
+          // Reserved stable IDs for these campaign garments, independent of the old Shopify dummy IDs.
+          variants: sizes.map((size, sizeIndex) => ({ id: 79000000000000 + index * 100 + sizeIndex, a: true, o: [size] })),
+          url: '#store-clothing',
+          ...(rail?.soldOut ? { soldOut: true } : {}),
+        };
     ids.set(piece.image, id);
   });
   const looks = buildCampaignLineup(storedLooks).map((look) => ({

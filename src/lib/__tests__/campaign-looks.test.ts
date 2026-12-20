@@ -31,4 +31,59 @@ describe('campaign product connections', () => {
     expect(next.runwayProducts[product.id]).toEqual(product);
     expect(next.looks[0].pins[0]).toEqual({ ...pin, x: 34, y: 41 });
   });
+
+  it('fills zero-priced campaign and tracksuit products from aliased rail items', () => {
+    const rails = {
+      ...RAIL_CATEGORIES,
+      shirts: {
+        ...RAIL_CATEGORIES.shirts,
+        items: [
+          {
+            name: 'LINØX Illustrated Rib Tank',
+            price: '₦8,000',
+            spriteIndex: 0,
+            imageUrl: '/assets/drop/collection/campaign-illustrated-rib-tank.webp',
+          },
+        ],
+      },
+      tracksuits: {
+        ...RAIL_CATEGORIES.tracksuits,
+        items: [
+          {
+            name: 'LINØX Hooded Short Tracksuit',
+            price: '₦145,000',
+            spriteIndex: 0,
+            imageUrl: '/assets/drop/tracksuits/varsity-short-jet-black-crimson-red-front.webp',
+          },
+          {
+            name: 'LINØX Technical Long Tracksuit',
+            price: '₦175,000',
+            spriteIndex: 1,
+            imageUrl: '/assets/drop/tracksuits/varsity-long-burnt-rust-black-front.webp',
+          },
+        ],
+      },
+    };
+    const zeroProducts = {
+      'campaign-white-graphic-tank': {
+        id: 'campaign-white-graphic-tank',
+        name: 'LINØX Illustrated Rib Tank',
+        vendor: 'LINØX',
+        type: 'LINØX Collection',
+        price: 0,
+        priceStr: '₦0',
+        image: '/assets/campaign/pieces/white-graphic-tank.webp',
+        w: 400, h: 500, sw: 160, sh: 200,
+        legend: 'Size',
+        sizes: ['S', 'M', 'L', 'XL'],
+        variants: [{ id: 79000000000100, a: true, o: ['M'] }],
+        url: '#store-clothing',
+      },
+    };
+    const built = buildCampaignCatalog([], zeroProducts, rails);
+    expect(built.runwayProducts['campaign-white-graphic-tank'].price).toBe(8000);
+    expect(built.runwayProducts['campaign-white-graphic-tank'].priceStr).toBe('₦8,000');
+    expect(built.runwayProducts['linox-tracksuit-black-crimson'].price).toBe(145000);
+    expect(built.runwayProducts['linox-tracksuit-rust-black'].price).toBe(175000);
+  });
 });

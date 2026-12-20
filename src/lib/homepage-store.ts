@@ -1,4 +1,5 @@
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
+import { syncHomePagePrices } from '@/lib/catalog-price-sync';
 import { getDefaultHomePageConfig, normalizeHomePageConfig } from '@/lib/homepage-normalize';
 import { DEFAULT_HOME_HERO, DEFAULT_HOME_STOREFRONT, type HomePageConfig } from '@/types/homepage';
 import { buildCampaignCatalog } from '@/lib/campaign-looks';
@@ -38,10 +39,15 @@ export async function saveHomePageConfig(
   input: Partial<HomePageConfig>,
   updatedBy?: string
 ): Promise<HomePageConfig> {
-  const next = normalizeHomePageConfig(
+  const prevSnap = await homepageDoc().get();
+  const prev = prevSnap.exists
+    ? normalizeHomePageConfig(prevSnap.data() as Partial<HomePageConfig>)
+    : null;
+  const normalized = normalizeHomePageConfig(
     { ...input, updatedAt: new Date().toISOString() },
     updatedBy
   );
+  const next = syncHomePagePrices(normalized, prev);
   await writeHomepage(next);
   return next;
 }

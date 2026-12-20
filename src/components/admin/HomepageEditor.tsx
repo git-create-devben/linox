@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/money';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { STORE_DEPARTMENTS, type ShelfProduct } from '@/components/rail/rail-store-data';
 import { useAuth } from '@/context/AuthContext';
 import { adminFetch } from '@/lib/admin-client';
@@ -23,6 +24,7 @@ const RAIL_TAB_ORDER: readonly { key: RailCategoryKey; label: string }[] = [
   { key: 'trousers', label: 'Trousers' },
   { key: 'jorts', label: 'Jorts' },
   { key: 'hoodies', label: 'Hoodies' },
+  { key: 'tracksuits', label: 'Tracksuits' },
   { key: 'outerwear', label: 'Outerwear' },
   { key: 'archive', label: 'Archive' },
 ];
@@ -73,6 +75,7 @@ export function HomepageEditor({
   onNotify,
 }: HomepageEditorProps) {
   const { getIdToken } = useAuth();
+  const router = useRouter();
 
   const [draft, setDraft] = useState<HomePageConfig>(initialConfig);
   const [dirty, setDirty] = useState(false);
@@ -147,6 +150,7 @@ export function HomepageEditor({
       setDraft(data.config);
       setDirty(false);
       onUpdated(data.config);
+      router.refresh();
       onNotify('Home Page changes published live.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Save failed.');
@@ -169,6 +173,7 @@ export function HomepageEditor({
       setDirty(false);
       setSelectedLookIdx(0);
       onUpdated(data.config);
+      router.refresh();
       onNotify('Home Page restored to seeded defaults.');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Reset failed.');

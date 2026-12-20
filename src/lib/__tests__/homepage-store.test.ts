@@ -253,4 +253,154 @@ describe('homepage store (Firestore)', () => {
     expect(new Set(indices).size).toBe(4);
     expect(indices).toEqual([2, 12, 22, 0]);
   });
+
+  it('formats raw rail prices and syncs edits across runwayProducts, duplicate rail categories, and tracksuits', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {
+        'campaign-white-graphic-tank': {
+          id: 'campaign-white-graphic-tank',
+          name: 'LINØX Illustrated Rib Tank',
+          price: 0,
+          priceStr: '₦0',
+          image: '/assets/campaign/pieces/white-graphic-tank.webp',
+        },
+        'campaign-carpenter-jorts-classic-black-neon-front': {
+          id: 'campaign-carpenter-jorts-classic-black-neon-front',
+          name: 'LINØX Classic Carpenter Jorts — Black & Neon',
+          price: 0,
+          priceStr: '₦0',
+          image: '/assets/drop/lookbook/carpenter-jorts-classic-black-neon-front.webp',
+        },
+        'linox-tracksuit-black-crimson': {
+          id: 'linox-tracksuit-black-crimson',
+          name: 'Hooded Short Tracksuit — Jet Black / Crimson Red',
+          price: 0,
+          priceStr: '₦0',
+          image: '/assets/new-arrivals/black-crimson-front.webp',
+        },
+        'linox-tracksuit-rust-black': {
+          id: 'linox-tracksuit-rust-black',
+          name: 'Technical Long Tracksuit — Burnt Rust Orange / Black',
+          price: 0,
+          priceStr: '₦0',
+          image: '/assets/new-arrivals/rust-black-front.webp',
+        },
+      },
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [
+            {
+              name: 'LINØX Illustrated Rib Tank',
+              price: '8000',
+              spriteIndex: 0,
+              imageUrl: '/assets/drop/collection/campaign-illustrated-rib-tank.webp',
+            },
+          ],
+        },
+        jorts: {
+          key: 'jorts',
+          label: 'Jorts',
+          title: 'Jorts.',
+          items: [
+            {
+              name: 'LINØX Carpenter Jorts (Classic Edition)',
+              price: '₦95000',
+              spriteIndex: 0,
+              imageUrl: '/assets/drop/lookbook/carpenter-jorts-classic-black-neon-front.webp',
+            },
+          ],
+        },
+        trousers: {
+          key: 'trousers',
+          label: 'Trousers',
+          title: 'Trousers.',
+          items: [
+            {
+              name: 'LINØX Carpenter Jorts (Classic Edition)',
+              price: '₦0',
+              spriteIndex: 0,
+              imageUrl: '/assets/drop/lookbook/carpenter-jorts-classic-black-neon-front.webp',
+            },
+          ],
+        },
+        tracksuits: {
+          key: 'tracksuits',
+          label: 'Tracksuits',
+          title: 'Tracksuits.',
+          items: [
+            {
+              name: 'LINØX Hooded Short Tracksuit',
+              price: '₦145,000',
+              spriteIndex: 0,
+              imageUrl: '/assets/drop/tracksuits/varsity-short-jet-black-crimson-red-front.webp',
+            },
+            {
+              name: 'LINØX Technical Long Tracksuit',
+              price: '₦175,000',
+              spriteIndex: 1,
+              imageUrl: '/assets/drop/tracksuits/varsity-long-burnt-rust-black-front.webp',
+            },
+          ],
+        },
+      },
+    });
+
+    // Initial load formats raw strings and fills ₦0 linked entries across Runway, Trousers, and New Arrivals
+    const loaded = await getHomePageConfig();
+    expect(loaded.railCategories.shirts.items[0].price).toBe('₦8,000');
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].price).toBe(8000);
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].priceStr).toBe('₦8,000');
+    expect(loaded.railCategories.jorts.items[0].price).toBe('₦95,000');
+    expect(loaded.railCategories.trousers.items[0].price).toBe('₦95,000');
+    expect(loaded.runwayProducts['campaign-carpenter-jorts-classic-black-neon-front'].price).toBe(95000);
+    expect(loaded.runwayProducts['linox-tracksuit-black-crimson'].price).toBe(145000);
+    expect(loaded.runwayProducts['linox-tracksuit-rust-black'].price).toBe(175000);
+
+    // Updating a rail price propagates to Runway
+    const afterRailEdit = await saveHomePageConfig({
+      ...loaded,
+      railCategories: {
+        ...loaded.railCategories,
+        shirts: {
+          ...loaded.railCategories.shirts,
+          items: [{ ...loaded.railCategories.shirts.items[0], price: '65000' }],
+        },
+      },
+    });
+    expect(afterRailEdit.railCategories.shirts.items[0].price).toBe('₦65,000');
+    expect(afterRailEdit.runwayProducts['campaign-white-graphic-tank'].price).toBe(65000);
+    expect(afterRailEdit.runwayProducts['campaign-white-graphic-tank'].priceStr).toBe('₦65,000');
+
+    // Updating a Runway price propagates back to Rail
+    const afterRunwayEdit = await saveHomePageConfig({
+      ...afterRailEdit,
+      runwayProducts: {
+        ...afterRailEdit.runwayProducts,
+        'campaign-white-graphic-tank': {
+          ...afterRailEdit.runwayProducts['campaign-white-graphic-tank'],
+          price: 72000,
+          priceStr: '₦72,000',
+        },
+      },
+    });
+    expect(afterRunwayEdit.railCategories.shirts.items[0].price).toBe('₦72,000');
+    expect(afterRunwayEdit.runwayProducts['campaign-white-graphic-tank'].price).toBe(72000);
+
+    // Updating a Jort price in railCategories.jorts syncs both Trousers and Runway
+    const afterJortsEdit = await saveHomePageConfig({
+      ...afterRunwayEdit,
+      railCategories: {
+        ...afterRunwayEdit.railCategories,
+        jorts: {
+          ...afterRunwayEdit.railCategories.jorts,
+          items: [{ ...afterRunwayEdit.railCategories.jorts.items[0], price: '₦110,000' }],
+        },
+      },
+    });
+    expect(afterJortsEdit.railCategories.trousers.items[0].price).toBe('₦110,000');
+    expect(afterJortsEdit.runwayProducts['campaign-carpenter-jorts-classic-black-neon-front'].price).toBe(110000);
+  });
 });

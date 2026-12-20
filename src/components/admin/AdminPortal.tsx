@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { formatMoney, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { formatMoney, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import { parseNairaPrice } from '@/lib/catalog-price-sync';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { adminFetch } from '@/lib/admin-client';
@@ -30,8 +32,86 @@ interface AdminPortalProps {
   adminEmail: string;
 }
 
-type WorkspaceTab = 'homepage' | 'studio' | 'orders';
+type AdminSection = 'pricing' | 'orders' | 'looks' | 'copy' | 'studio';
 type StatusFilter = 'all' | 'admin' | 'processing' | 'ready' | 'failed';
+
+const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = {
+  pricing: {
+    title: 'Pricing & Stock',
+    subtitle: 'Set Naira prices and stock across Clothing Rail, Caps & Shelves, and Runway pieces.',
+  },
+  orders: {
+    title: 'Orders & Tracking',
+    subtitle: 'Manage customer orders, update delivery stages, and send live updates.',
+  },
+  looks: {
+    title: 'Runway Looks',
+    subtitle: 'Edit hero editorial portraits, order, and interactive piece pins.',
+  },
+  copy: {
+    title: 'Banner & Copy',
+    subtitle: 'Customize the announcement tag, hero headline, bundle offer, and store info.',
+  },
+  studio: {
+    title: '360° Studio',
+    subtitle: 'Upload Studio garments, run background processing, and manage cached looks.',
+  },
+};
+
+function NavIcon({ name }: { name: AdminSection }) {
+  const props = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  if (name === 'pricing') {
+    return (
+      <svg {...props}>
+        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+        <circle cx="7" cy="7" r="1.2" />
+      </svg>
+    );
+  }
+  if (name === 'orders') {
+    return (
+      <svg {...props}>
+        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+        <line x1="3" y1="6" x2="21" y2="6" />
+        <path d="M16 10a4 4 0 0 1-8 0" />
+      </svg>
+    );
+  }
+  if (name === 'looks') {
+    return (
+      <svg {...props}>
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="M21 15l-5-5L5 21" />
+      </svg>
+    );
+  }
+  if (name === 'copy') {
+    return (
+      <svg {...props}>
+        <path d="M3 11l18-5v12L3 14v-3z" />
+        <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...props}>
+      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+      <line x1="12" y1="22.08" x2="12" y2="12" />
+    </svg>
+  );
+}
 
 export function AdminPortal({
   initialProducts,
@@ -43,9 +123,15 @@ export function AdminPortal({
 }: AdminPortalProps) {
   const { getIdToken } = useAuth();
   const toast = useToast();
+  const router = useRouter();
 
-  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('homepage');
+  const [section, setSection] = useState<AdminSection>('pricing');
   const [homepageConfig, setHomepageConfig] = useState<HomePageConfig>(initialHomepage);
+  const [draft, setDraft] = useState<HomePageConfig>(initialHomepage);
+  const [dirty, setDirty] = useState(false);
+  const [savingHome, setSavingHome] = useState(false);
+  const [resettingHome, setResettingHome] = useState(false);
+
   const [orders, setOrders] = useState<LinoxOrder[]>(initialOrders);
   const [products, setProducts] = useState<StudioProduct[]>(initialProducts);
   const [jobs, setJobs] = useState<StudioJob[]>(initialJobs);
@@ -58,6 +144,7 @@ export function AdminPortal({
   const [editName, setEditName] = useState('');
   const [editPrice, setEditPrice] = useState('');
   const [prebaking, setPrebaking] = useState(false);
+  const [mobileUploadOpen, setMobileUploadOpen] = useState(false);
 
   const setNotice = useCallback(
     (msg: string) => {
@@ -72,6 +159,63 @@ export function AdminPortal({
     },
     [toast]
   );
+
+  const updateDraft = useCallback((updater: (prev: HomePageConfig) => HomePageConfig) => {
+    setDraft((prev) => updater(prev));
+    setDirty(true);
+  }, []);
+
+  const handleSaveHomepage = useCallback(async () => {
+    setSavingHome(true);
+    try {
+      const res = await adminFetch(getIdToken, '/api/admin/homepage', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(draft),
+      });
+      const data = (await res.json()) as { config?: HomePageConfig; message?: string };
+      if (!res.ok || !data.config) {
+        throw new Error(data.message ?? 'Unable to publish changes.');
+      }
+      setHomepageConfig(data.config);
+      setDraft(data.config);
+      setDirty(false);
+      router.refresh();
+      setNotice('All Home Page & pricing changes published live.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Save failed.');
+    } finally {
+      setSavingHome(false);
+    }
+  }, [draft, getIdToken, router, setNotice]);
+
+  const handleDiscardDraft = useCallback(() => {
+    setDraft(homepageConfig);
+    setDirty(false);
+    setNotice('Unsaved changes discarded.');
+  }, [homepageConfig, setNotice]);
+
+  const handleResetHomepage = useCallback(async () => {
+    setResettingHome(true);
+    try {
+      const res = await adminFetch(getIdToken, '/api/admin/homepage', {
+        method: 'POST',
+      });
+      const data = (await res.json()) as { config?: HomePageConfig; message?: string };
+      if (!res.ok || !data.config) {
+        throw new Error(data.message ?? 'Unable to reset Home Page.');
+      }
+      setHomepageConfig(data.config);
+      setDraft(data.config);
+      setDirty(false);
+      router.refresh();
+      setNotice('Home Page restored to factory defaults.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Reset failed.');
+    } finally {
+      setResettingHome(false);
+    }
+  }, [getIdToken, router, setNotice]);
 
   const hasActiveWork = useMemo(
     () =>
@@ -109,6 +253,7 @@ export function AdminPortal({
   const handleCreated = useCallback((product: StudioProduct, job: StudioJob) => {
     setProducts((prev) => [product, ...prev.filter((p) => p.key !== product.key)]);
     setJobs((prev) => [job, ...prev]);
+    setMobileUploadOpen(false);
   }, []);
 
   const handlePatchProduct = useCallback(
@@ -140,7 +285,7 @@ export function AdminPortal({
         return false;
       }
     },
-    [getIdToken]
+    [getIdToken, setNotice]
   );
 
   const handleReprocess = useCallback(
@@ -174,7 +319,7 @@ export function AdminPortal({
         setNotice(err instanceof Error ? err.message : 'Unable to re-run processing');
       }
     },
-    [getIdToken]
+    [getIdToken, setNotice]
   );
 
   const handleDelete = useCallback(
@@ -196,7 +341,7 @@ export function AdminPortal({
         setNotice(err instanceof Error ? err.message : 'Unable to delete product');
       }
     },
-    [getIdToken]
+    [getIdToken, setNotice]
   );
 
   const handleTriggerPrebake = useCallback(
@@ -214,7 +359,7 @@ export function AdminPortal({
         }
         setJobs((prev) => [data.job!, ...prev]);
         setNotice(
-          `Started ${mode === 'ai-tryon' ? 'AI Try-On' : 'fast $0 composite'} look pre-bake for Presets & Under ${formatMoney(STUDIO_BUDGET_CAP_NGN)} looks.`
+          `Started ${mode === 'ai-tryon' ? 'AI Try-On' : 'fast $0 composite'} look pre-bake.`
         );
       } catch (err) {
         setNotice(err instanceof Error ? err.message : 'Unable to pre-bake looks');
@@ -222,7 +367,7 @@ export function AdminPortal({
         setPrebaking(false);
       }
     },
-    [getIdToken]
+    [getIdToken, setNotice]
   );
 
   const counts = useMemo(() => {
@@ -239,13 +384,66 @@ export function AdminPortal({
     return { total: products.length, admin, processing, ready, failed };
   }, [products]);
 
-  const homeStoreCount = useMemo(
-    () =>
-      homepageConfig.shelfProducts.caps.length +
-      homepageConfig.shelfProducts.bags.length +
-      homepageConfig.shelfProducts.shoes.length,
-    [homepageConfig.shelfProducts]
+  const unpricedRailCount = useMemo(() => {
+    let unpriced = 0;
+    for (const cat of Object.values(draft.railCategories)) {
+      for (const it of cat.items) {
+        if (parseNairaPrice(it.price) <= 0) unpriced += 1;
+      }
+    }
+    return unpriced;
+  }, [draft.railCategories]);
+
+  const totalRailCount = useMemo(
+    () => Object.values(draft.railCategories).reduce((sum, cat) => sum + cat.items.length, 0),
+    [draft.railCategories]
   );
+
+  const activeOrderCount = useMemo(
+    () => orders.filter((o) => o.status !== 'delivered').length,
+    [orders]
+  );
+
+  const announcementLive = Boolean(
+    draft.announcement.enabled && draft.announcement.message.trim()
+  );
+
+  const navItems: Array<{
+    key: AdminSection;
+    label: string;
+    badge: string;
+    tone?: 'warn' | 'ok' | 'muted';
+  }> = [
+    {
+      key: 'pricing',
+      label: 'Pricing & Stock',
+      badge: unpricedRailCount > 0 ? `${unpricedRailCount} ₦0` : String(totalRailCount),
+      tone: unpricedRailCount > 0 ? 'warn' : undefined,
+    },
+    {
+      key: 'orders',
+      label: 'Orders & Tracking',
+      badge: String(activeOrderCount),
+      tone: activeOrderCount > 0 ? 'ok' : undefined,
+    },
+    {
+      key: 'looks',
+      label: 'Runway Looks',
+      badge: String(draft.looks.length),
+    },
+    {
+      key: 'copy',
+      label: 'Banner & Copy',
+      badge: announcementLive ? 'Live' : 'Off',
+      tone: announcementLive ? 'ok' : 'muted',
+    },
+    {
+      key: 'studio',
+      label: '360° Studio',
+      badge: 'Waitlist',
+      tone: 'muted',
+    },
+  ];
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -274,417 +472,492 @@ export function AdminPortal({
     [products, overrideProductKey]
   );
 
+  const activeMeta = SECTION_META[section];
+
   return (
-    <div className="adm-page">
-      <div className="adm-shell">
-        <header className="adm-banner">
-          <div className="adm-banner-copy">
-            <span className="adm-banner-kicker">
-              PRIVATE ADMIN WORKSPACE · {adminEmail}
-            </span>
-            <h1>LINØX Catalog &amp; Home Page Admin</h1>
-            <p>
-              Upload items, customize Home Page Runway looks &amp; store shelves, and run the 360° Studio pipeline.
-            </p>
+    <div className={`adm-page${dirty ? ' has-save-dock' : ''}`}>
+      <div className="adm-layout">
+        {/* Desktop Sticky Sidebar */}
+        <aside className="adm-sidebar" aria-label="Admin navigation">
+          <div className="adm-sidebar-head">
+            <span className="adm-banner-kicker">LINØX ADMIN</span>
+            <strong className="adm-sidebar-email" title={adminEmail}>
+              {adminEmail}
+            </strong>
           </div>
-          <div className="adm-banner-actions">
-            <Link href="/" className="adm-btn">
-              View Home ↗
+
+          <nav className="adm-sidebar-nav" role="tablist" aria-label="Admin sections">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={section === item.key}
+                className={`adm-nav-item${section === item.key ? ' is-on' : ''}`}
+                onClick={() => setSection(item.key)}
+              >
+                <span className="adm-nav-item-left">
+                  <NavIcon name={item.key} />
+                  <span>{item.label}</span>
+                </span>
+                <span
+                  className={`adm-nav-badge${item.tone ? ` is-${item.tone}` : ''}`}
+                >
+                  {item.badge}
+                </span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="adm-sidebar-foot">
+            <Link href="/" className="adm-btn" style={{ width: '100%' }}>
+              View Live Store ↗
             </Link>
-            <Link href="/builder" className="adm-btn adm-btn--primary">
-              Open Outfit Builder ↗
+            <Link href="/orders" className="adm-btn" style={{ width: '100%' }}>
+              Track Orders Page ↗
             </Link>
           </div>
-        </header>
+        </aside>
 
-        <nav className="adm-workspace-tabs" role="tablist" aria-label="Admin sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workspaceTab === 'homepage'}
-            className={`adm-workspace-tab${workspaceTab === 'homepage' ? ' is-on' : ''}`}
-            onClick={() => setWorkspaceTab('homepage')}
-          >
-            <span>Home Page Editor</span>
-            <span className="adm-tab-count">
-              {homepageConfig.looks.length} looks · {homeStoreCount} shelf items
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workspaceTab === 'studio'}
-            className={`adm-workspace-tab${workspaceTab === 'studio' ? ' is-on' : ''}`}
-            onClick={() => setWorkspaceTab('studio')}
-          >
-            <span>Studio Catalog &amp; 360°</span>
-            <span className="adm-tab-count">
-              {counts.total} pieces · {counts.processing} queued
-            </span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={workspaceTab === 'orders'}
-            className={`adm-workspace-tab${workspaceTab === 'orders' ? ' is-on' : ''}`}
-            onClick={() => setWorkspaceTab('orders')}
-          >
-            <span>Orders &amp; Tracking</span>
-            <span className="adm-tab-count">
-              {orders.filter((o) => o.status !== 'delivered').length} active · {orders.length} total
-            </span>
-          </button>
-        </nav>
+        {/* Main Workspace Area */}
+        <div className="adm-main">
+          {/* Mobile & Tablet Horizontal Scroll Nav Bar */}
+          <div className="adm-mobile-nav-wrap">
+            <div className="adm-mobile-nav" role="tablist" aria-label="Admin sections">
+              {navItems.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === item.key}
+                  className={`adm-mobile-tab${section === item.key ? ' is-on' : ''}`}
+                  onClick={() => setSection(item.key)}
+                >
+                  <NavIcon name={item.key} />
+                  <span>{item.label}</span>
+                  <span className={`adm-nav-badge${item.tone ? ` is-${item.tone}` : ''}`}>
+                    {item.badge}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
 
-        {workspaceTab === 'homepage' ? (
-          <HomepageEditor
-            initialConfig={homepageConfig}
-            onUpdated={setHomepageConfig}
-            onNotify={setNotice}
-          />
-        ) : workspaceTab === 'orders' ? (
-          <OrdersManager
-            initialOrders={orders}
-            onUpdated={setOrders}
-            onNotify={setNotice}
-          />
-        ) : (
-          <>
-            <section className="adm-stats" aria-label="Pipeline metrics">
-              <div className="adm-stat-card">
-                <div className="adm-stat-label">Catalog Items</div>
-                <div className="adm-stat-val">{counts.total}</div>
-                <div className="adm-stat-sub">{counts.admin} dynamic admin uploads</div>
-              </div>
-              <div className="adm-stat-card">
-                <div className="adm-stat-label">Pipeline Queue</div>
-                <div className="adm-stat-val">{counts.processing}</div>
-                <div className="adm-stat-sub">
-                  {counts.ready} ready · {counts.failed} failed
+          {/* Compact Contextual Section Header */}
+          <header className="adm-section-header">
+            <div className="adm-section-header-copy">
+              <h1>{activeMeta.title}</h1>
+              <p>{activeMeta.subtitle}</p>
+            </div>
+            <div className="adm-section-header-actions">
+              <span className={`adm-badge ${dirty ? 'adm-badge--processing' : 'adm-badge--ready'}`}>
+                {dirty ? 'Unsaved draft' : 'Published live'}
+              </span>
+              <Link href="/" className="adm-btn adm-btn--sm adm-mobile-store-link">
+                Store ↗
+              </Link>
+            </div>
+          </header>
+
+          {/* Active Section Content */}
+          {section === 'pricing' || section === 'looks' || section === 'copy' ? (
+            <HomepageEditor
+              section={section}
+              draft={draft}
+              updateDraft={updateDraft}
+              saving={savingHome}
+              resetting={resettingHome}
+              onReset={() => void handleResetHomepage()}
+              onNotify={setNotice}
+            />
+          ) : section === 'orders' ? (
+            <OrdersManager
+              initialOrders={orders}
+              onUpdated={setOrders}
+              onNotify={setNotice}
+            />
+          ) : (
+            <div className="adm-section-stack">
+              <section className="adm-stats" aria-label="Pipeline metrics">
+                <div className="adm-stat-card">
+                  <div className="adm-stat-label">Catalog Items</div>
+                  <div className="adm-stat-val">{counts.total}</div>
+                  <div className="adm-stat-sub">{counts.admin} dynamic admin uploads</div>
                 </div>
-              </div>
-              <div className="adm-stat-card">
-                <div className="adm-stat-label">Cached Looks</div>
-                <div className="adm-stat-val">{stats.totalCachedLooks}</div>
-                <div className="adm-stat-sub">
-                  {stats.presetCoverage.cached}/{stats.presetCoverage.total} preset looks baked
+                <div className="adm-stat-card">
+                  <div className="adm-stat-label">Pipeline Queue</div>
+                  <div className="adm-stat-val">{counts.processing}</div>
+                  <div className="adm-stat-sub">
+                    {counts.ready} ready · {counts.failed} failed
+                  </div>
                 </div>
-              </div>
-              <div className="adm-stat-card">
-                <div className="adm-stat-label">Batch Look Pre-Bake</div>
-                <div className="adm-badge-row" style={{ marginTop: 8 }}>
-                  <button
-                    type="button"
-                    className="adm-btn adm-btn--sm"
-                    disabled={prebaking}
-                    onClick={() => void handleTriggerPrebake('composite')}
-                  >
-                    Pre-bake $0
-                  </button>
-                  <button
-                    type="button"
-                    className="adm-btn adm-btn--sm"
-                    disabled={prebaking}
-                    onClick={() => void handleTriggerPrebake('ai-tryon')}
-                  >
-                    AI Try-On
-                  </button>
+                <div className="adm-stat-card">
+                  <div className="adm-stat-label">Cached Looks</div>
+                  <div className="adm-stat-val">{stats.totalCachedLooks}</div>
+                  <div className="adm-stat-sub">
+                    {stats.presetCoverage.cached}/{stats.presetCoverage.total} preset looks baked
+                  </div>
                 </div>
-              </div>
-            </section>
-
-            <div className="adm-grid">
-              <div className="adm-col">
-                <ProductUploadForm onCreated={handleCreated} onNotify={setNotice} />
-
-                <section className="adm-panel" aria-label="Background jobs queue">
-                  <div className="adm-panel-head">
-                    <div>
-                      <h2>Worker Queue &amp; Pre-Bake Log</h2>
-                      <span className="adm-panel-sub">
-                        {hasActiveWork ? 'Live auto-refresh active…' : 'Idle · all jobs settled'}
-                      </span>
-                    </div>
+                <div className="adm-stat-card">
+                  <div className="adm-stat-label">Batch Look Pre-Bake</div>
+                  <div className="adm-badge-row" style={{ marginTop: 8 }}>
                     <button
                       type="button"
                       className="adm-btn adm-btn--sm"
-                      onClick={() => void refreshAll()}
+                      disabled={prebaking}
+                      onClick={() => void handleTriggerPrebake('composite')}
                     >
-                      Refresh
+                      Pre-bake $0
+                    </button>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn--sm"
+                      disabled={prebaking}
+                      onClick={() => void handleTriggerPrebake('ai-tryon')}
+                    >
+                      AI Try-On
                     </button>
                   </div>
+                </div>
+              </section>
 
-                  <div className="adm-jobs">
-                    {jobs.length === 0 ? (
-                      <p className="adm-meta-line">No background jobs recorded yet.</p>
-                    ) : (
-                      jobs.slice(0, 12).map((job) => (
-                        <div className="adm-job-row" key={job.id}>
-                          <div className="adm-job-head">
-                            <span>
-                              {job.type === 'prebake-looks'
-                                ? `Look Pre-Bake (${job.prebakeOptions?.mode ?? 'composite'})`
-                                : `Product · ${job.productKey ?? 'item'}`}
-                            </span>
-                            <span
-                              className={`adm-badge adm-badge--${
-                                job.status === 'completed'
-                                  ? 'ready'
-                                  : job.status === 'failed'
-                                    ? 'failed'
-                                    : 'processing'
-                              }`}
-                            >
-                              {job.status} · {job.progress}%
-                            </span>
+              <div className="adm-studio-mobile-toggle">
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--primary"
+                  style={{ width: '100%' }}
+                  onClick={() => setMobileUploadOpen((v) => !v)}
+                >
+                  {mobileUploadOpen ? 'Hide Upload Form' : '+ Upload New 360° Piece'}
+                </button>
+              </div>
+
+              <div className="adm-grid">
+                <div className={`adm-col adm-studio-upload-col${mobileUploadOpen ? ' is-open' : ''}`}>
+                  <ProductUploadForm onCreated={handleCreated} onNotify={setNotice} />
+
+                  <section className="adm-panel" aria-label="Background jobs queue">
+                    <div className="adm-panel-head">
+                      <div>
+                        <h2>Worker Queue &amp; Pre-Bake Log</h2>
+                        <span className="adm-panel-sub">
+                          {hasActiveWork ? 'Live auto-refresh active…' : 'Idle · all jobs settled'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn--sm"
+                        onClick={() => void refreshAll()}
+                      >
+                        Refresh
+                      </button>
+                    </div>
+
+                    <div className="adm-jobs">
+                      {jobs.length === 0 ? (
+                        <p className="adm-meta-line">No background jobs recorded yet.</p>
+                      ) : (
+                        jobs.slice(0, 12).map((job) => (
+                          <div className="adm-job-row" key={job.id}>
+                            <div className="adm-job-head">
+                              <span>
+                                {job.type === 'prebake-looks'
+                                  ? `Look Pre-Bake (${job.prebakeOptions?.mode ?? 'composite'})`
+                                  : `Product · ${job.productKey ?? 'item'}`}
+                              </span>
+                              <span
+                                className={`adm-badge adm-badge--${
+                                  job.status === 'completed'
+                                    ? 'ready'
+                                    : job.status === 'failed'
+                                      ? 'failed'
+                                      : 'processing'
+                                }`}
+                              >
+                                {job.status} · {job.progress}%
+                              </span>
+                            </div>
+                            <div className="adm-job-bar" aria-hidden="true">
+                              <span style={{ width: `${job.progress}%` }} />
+                            </div>
+                            <div className="adm-job-log">
+                              {job.error
+                                ? `Error: ${job.error}`
+                                : job.logs[job.logs.length - 1] ?? job.step}
+                            </div>
                           </div>
-                          <div className="adm-job-bar" aria-hidden="true">
-                            <span style={{ width: `${job.progress}%` }} />
+                        ))
+                      )}
+                    </div>
+                  </section>
+                </div>
+
+                <section className="adm-panel" aria-label="Catalog items and processing status">
+                  <div className="adm-panel-head">
+                    <div>
+                      <h2>Studio Catalog &amp; Asset Status</h2>
+                      <span className="adm-panel-sub">
+                        Showing {filteredProducts.length} of {products.length} pieces
+                      </span>
+                    </div>
+                    <input
+                      type="search"
+                      className="adm-search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search pieces, stores, tags…"
+                      aria-label="Search admin catalog"
+                    />
+                  </div>
+
+                  <div className="adm-toolbar">
+                    <div className="adm-scroll-pills" role="tablist" aria-label="Filter by status">
+                      {(
+                        [
+                          { key: 'all', label: `All (${counts.total})` },
+                          { key: 'admin', label: `Uploads (${counts.admin})` },
+                          { key: 'processing', label: `Processing (${counts.processing})` },
+                          { key: 'ready', label: `Ready (${counts.ready})` },
+                          { key: 'failed', label: `Failed (${counts.failed})` },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          role="tab"
+                          aria-selected={statusFilter === tab.key}
+                          className={`adm-pill-btn${statusFilter === tab.key ? ' is-on' : ''}`}
+                          onClick={() => setStatusFilter(tab.key)}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="adm-scroll-pills" role="group" aria-label="Filter by gender">
+                      {(['all', 'female', 'male'] as const).map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          className={`adm-pill-btn${genderFilter === g ? ' is-on' : ''}`}
+                          onClick={() => setGenderFilter(g)}
+                        >
+                          {g === 'all' ? 'All models' : g === 'female' ? 'Female' : 'Male'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="adm-list">
+                    {filteredProducts.map((p) => {
+                      const status = p.processing.status;
+                      const thumbStyle = getProductThumbStyle(p, 400);
+                      const isEditing = editingKey === p.key;
+                      return (
+                        <article className="adm-item" key={p.key}>
+                          <div className="adm-thumb-box" title={p.name}>
+                            <div className="adm-thumb-img" style={thumbStyle} />
                           </div>
-                          <div className="adm-job-log">
-                            {job.error
-                              ? `Error: ${job.error}`
-                              : job.logs[job.logs.length - 1] ?? job.step}
+
+                          <div className="adm-item-main">
+                            {isEditing ? (
+                              <div className="adm-field-row">
+                                <input
+                                  className="adm-input"
+                                  type="text"
+                                  aria-label="Edit piece name"
+                                  value={editName}
+                                  onChange={(e) => setEditName(e.target.value)}
+                                />
+                                <input
+                                  className="adm-input"
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  aria-label="Edit piece price"
+                                  value={editPrice}
+                                  onChange={(e) => setEditPrice(e.target.value)}
+                                />
+                              </div>
+                            ) : (
+                              <div className="adm-item-top">
+                                <span className="adm-item-name">{p.name}</span>
+                                <span className="adm-item-price">{formatMaisonPrice(p.price)}</span>
+                                <span className="adm-badge">
+                                  {p.gender} · {MAISON_CAT_NAMES[p.cat]}
+                                </span>
+                                {!p.published && <span className="adm-badge">Hidden</span>}
+                                {p.budgetEligible && p.price <= STUDIO_BUDGET_CAP_NGN && (
+                                  <span className="adm-badge">
+                                    Under {formatMoney(STUDIO_BUDGET_CAP_NGN)}
+                                  </span>
+                                )}
+                                <span className={`adm-badge adm-badge--${status}`}>
+                                  {status === 'processing'
+                                    ? `Processing ${p.processing.progress}%`
+                                    : status === 'queued'
+                                      ? 'Queued'
+                                      : status === 'failed'
+                                        ? 'Failed'
+                                        : 'Ready'}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="adm-meta-line">
+                              {p.storeLabel} · key: <code>{p.key}</code>
+                              {p.processing.step ? ` · ${p.processing.step}` : ''}
+                            </div>
+
+                            {p.processing.error && (
+                              <div className="adm-meta-line" style={{ color: '#9e2a2b' }}>
+                                Notice: {p.processing.error}
+                              </div>
+                            )}
+
+                            <div className="adm-badge-row">
+                              <span className="adm-badge">
+                                {p.assets.cutoutUrl ? 'Cutout PNG' : 'Sprite / Orig'}
+                                {p.assets.overrides.cutout ? ' (Override)' : ''}
+                              </span>
+                              <span className="adm-badge">
+                                {p.assets.spinFrames.length > 0
+                                  ? `${p.assets.spinFrames.length}× 360° frames`
+                                  : '2D Fallback'}
+                              </span>
+                              <span className="adm-badge">
+                                {p.assets.glbUrl || p.model3d.glbUrl
+                                  ? '.GLB Ready'
+                                  : 'No .GLB (Optional)'}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      ))
-                    )}
+
+                          <div className="adm-item-actions">
+                            {isEditing ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm adm-btn--primary"
+                                  onClick={async () => {
+                                    const num = Number(editPrice);
+                                    if (!editName.trim() || !Number.isFinite(num) || num < 0) {
+                                      setNotice('Enter a valid name and price.');
+                                      return;
+                                    }
+                                    const ok = await handlePatchProduct(
+                                      p.key,
+                                      { name: editName.trim(), price: num },
+                                      `Updated "${editName.trim()}".`
+                                    );
+                                    if (ok) setEditingKey(null);
+                                  }}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
+                                  onClick={() => setEditingKey(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
+                                  onClick={() => {
+                                    setEditingKey(p.key);
+                                    setEditName(p.name);
+                                    setEditPrice(String(p.price));
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
+                                  onClick={() =>
+                                    void handlePatchProduct(
+                                      p.key,
+                                      { published: !p.published },
+                                      p.published
+                                        ? `Hidden "${p.name}" from Studio.`
+                                        : `Published "${p.name}" to Studio.`
+                                    )
+                                  }
+                                >
+                                  {p.published ? 'Hide' : 'Publish'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
+                                  onClick={() => void handleReprocess(p.key, { generateGlb: false })}
+                                >
+                                  Re-run
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
+                                  onClick={() => setOverrideProductKey(p.key)}
+                                >
+                                  Override
+                                </button>
+                                {p.source === 'admin' && (
+                                  <button
+                                    type="button"
+                                    className="adm-btn adm-btn--sm adm-btn--danger"
+                                    onClick={() => void handleDelete(p)}
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 </section>
               </div>
-
-              <section className="adm-panel" aria-label="Catalog items and processing status">
-                <div className="adm-panel-head">
-                  <div>
-                    <h2>Studio Catalog &amp; Asset Status</h2>
-                    <span className="adm-panel-sub">
-                      Showing {filteredProducts.length} of {products.length} pieces
-                    </span>
-                  </div>
-                  <input
-                    type="search"
-                    className="adm-search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search pieces, stores, tags…"
-                    aria-label="Search admin catalog"
-                  />
-                </div>
-
-                <div className="adm-toolbar">
-                  <div className="adm-filter-bar" role="tablist" aria-label="Filter by status">
-                    {(
-                      [
-                        { key: 'all', label: `All (${counts.total})` },
-                        { key: 'admin', label: `Uploads (${counts.admin})` },
-                        { key: 'processing', label: `Processing (${counts.processing})` },
-                        { key: 'ready', label: `Ready (${counts.ready})` },
-                        { key: 'failed', label: `Failed (${counts.failed})` },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={statusFilter === tab.key}
-                        className={`adm-pill-btn${statusFilter === tab.key ? ' is-on' : ''}`}
-                        onClick={() => setStatusFilter(tab.key)}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="adm-filter-bar" role="group" aria-label="Filter by gender">
-                    {(['all', 'female', 'male'] as const).map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        className={`adm-pill-btn${genderFilter === g ? ' is-on' : ''}`}
-                        onClick={() => setGenderFilter(g)}
-                      >
-                        {g === 'all' ? 'All models' : g === 'female' ? 'Female' : 'Male'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="adm-list">
-                  {filteredProducts.map((p) => {
-                    const status = p.processing.status;
-                    const thumbStyle = getProductThumbStyle(p, 400);
-                    const isEditing = editingKey === p.key;
-                    return (
-                      <article className="adm-item" key={p.key}>
-                        <div className="adm-thumb-box" title={p.name}>
-                          <div className="adm-thumb-img" style={thumbStyle} />
-                        </div>
-
-                        <div className="adm-item-main">
-                          {isEditing ? (
-                            <div className="adm-field-row">
-                              <input
-                                className="adm-input"
-                                type="text"
-                                aria-label="Edit piece name"
-                                value={editName}
-                                onChange={(e) => setEditName(e.target.value)}
-                              />
-                              <input
-                                className="adm-input"
-                                type="number"
-                                min={0}
-                                step="0.01"
-                                aria-label="Edit piece price"
-                                value={editPrice}
-                                onChange={(e) => setEditPrice(e.target.value)}
-                              />
-                            </div>
-                          ) : (
-                            <div className="adm-item-top">
-                              <span className="adm-item-name">{p.name}</span>
-                              <span className="adm-item-price">{formatMaisonPrice(p.price)}</span>
-                              <span className="adm-badge">
-                                {p.gender} · {MAISON_CAT_NAMES[p.cat]}
-                              </span>
-                              {!p.published && <span className="adm-badge">Hidden</span>}
-                              {p.budgetEligible && p.price <= STUDIO_BUDGET_CAP_NGN && (
-                                <span className="adm-badge">Under {formatMoney(STUDIO_BUDGET_CAP_NGN)}</span>
-                              )}
-                              <span className={`adm-badge adm-badge--${status}`}>
-                                {status === 'processing'
-                                  ? `Processing ${p.processing.progress}%`
-                                  : status === 'queued'
-                                    ? 'Queued'
-                                    : status === 'failed'
-                                      ? 'Failed'
-                                      : 'Ready'}
-                              </span>
-                            </div>
-                          )}
-
-                          <div className="adm-meta-line">
-                            {p.storeLabel} · key: <code>{p.key}</code>
-                            {p.processing.step ? ` · ${p.processing.step}` : ''}
-                          </div>
-
-                          {p.processing.error && (
-                            <div className="adm-meta-line" style={{ color: '#9e2a2b' }}>
-                              Notice: {p.processing.error}
-                            </div>
-                          )}
-
-                          <div className="adm-badge-row">
-                            <span className="adm-badge">
-                              {p.assets.cutoutUrl ? 'Cutout PNG' : 'Sprite / Orig'}
-                              {p.assets.overrides.cutout ? ' (Override)' : ''}
-                            </span>
-                            <span className="adm-badge">
-                              {p.assets.spinFrames.length > 0
-                                ? `${p.assets.spinFrames.length}× 360° frames`
-                                : '2D Fallback'}
-                            </span>
-                            <span className="adm-badge">
-                              {p.assets.glbUrl || p.model3d.glbUrl
-                                ? '.GLB Ready'
-                                : 'No .GLB (Optional)'}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="adm-item-actions">
-                          {isEditing ? (
-                            <>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm adm-btn--primary"
-                                onClick={async () => {
-                                  const num = Number(editPrice);
-                                  if (!editName.trim() || !Number.isFinite(num) || num < 0) {
-                                    setNotice('Enter a valid name and price.');
-                                    return;
-                                  }
-                                  const ok = await handlePatchProduct(
-                                    p.key,
-                                    { name: editName.trim(), price: num },
-                                    `Updated "${editName.trim()}".`
-                                  );
-                                  if (ok) setEditingKey(null);
-                                }}
-                              >
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm"
-                                onClick={() => setEditingKey(null)}
-                              >
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm"
-                                onClick={() => {
-                                  setEditingKey(p.key);
-                                  setEditName(p.name);
-                                  setEditPrice(String(p.price));
-                                }}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm"
-                                onClick={() =>
-                                  void handlePatchProduct(
-                                    p.key,
-                                    { published: !p.published },
-                                    p.published
-                                      ? `Hidden "${p.name}" from Studio.`
-                                      : `Published "${p.name}" to Studio.`
-                                  )
-                                }
-                              >
-                                {p.published ? 'Hide' : 'Publish'}
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm"
-                                onClick={() => void handleReprocess(p.key, { generateGlb: false })}
-                              >
-                                Re-run
-                              </button>
-                              <button
-                                type="button"
-                                className="adm-btn adm-btn--sm"
-                                onClick={() => setOverrideProductKey(p.key)}
-                              >
-                                Override
-                              </button>
-                              {p.source === 'admin' && (
-                                <button
-                                  type="button"
-                                  className="adm-btn adm-btn--sm adm-btn--danger"
-                                  onClick={() => void handleDelete(p)}
-                                >
-                                  Delete
-                                </button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
             </div>
-          </>
-        )}
+          )}
+        </div>
       </div>
+
+      {/* Sticky Floating Save Dock (shown on any tab when draft has unsaved changes) */}
+      {dirty && (
+        <div className="adm-save-dock" role="region" aria-label="Unsaved changes">
+          <div className="adm-save-dock-inner">
+            <div className="adm-save-dock-copy">
+              <span className="adm-save-dot" aria-hidden="true" />
+              <strong>Unsaved changes</strong>
+              <span className="adm-save-dock-sub">Ready to publish live</span>
+            </div>
+            <div className="adm-save-dock-actions">
+              <button
+                type="button"
+                className="adm-btn adm-btn--sm"
+                disabled={savingHome}
+                onClick={handleDiscardDraft}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="adm-btn adm-btn--primary"
+                disabled={savingHome || resettingHome}
+                onClick={() => void handleSaveHomepage()}
+              >
+                {savingHome ? 'Publishing…' : 'Publish Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AssetOverrideModal
         product={overrideProduct}

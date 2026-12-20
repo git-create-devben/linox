@@ -49,6 +49,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string>(initialOrders[0]?.id ?? '');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   // Tracking form state synced when selecting an order
@@ -85,12 +86,14 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
   const [newItemPrice, setNewItemPrice] = useState('199');
   const [creatingOrder, setCreatingOrder] = useState(false);
 
-  const syncSelection = (ord: LinoxOrder | null) => {
+  const syncSelection = (ord: LinoxOrder | null, openDetail = false) => {
     if (!ord) {
       setSelectedId('');
+      setMobileDetailOpen(false);
       return;
     }
     setSelectedId(ord.id);
+    if (openDetail) setMobileDetailOpen(true);
     setDraftStatus(ord.status);
     setDraftEta(ord.estimatedDelivery);
     setDraftCarrier(ord.carrier ?? '');
@@ -454,8 +457,8 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
         </section>
       )}
 
-      <div className="adm-home-grid adm-home-grid--looks">
-        <section className="adm-panel">
+      <div className={`adm-orders-split${mobileDetailOpen && activeOrder ? ' is-mobile-detail' : ''}`}>
+        <section className="adm-panel adm-orders-list-panel">
           <div className="adm-panel-head">
             <div>
               <h2>Customer Orders ({filteredOrders.length})</h2>
@@ -470,7 +473,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
             />
           </div>
 
-          <div className="adm-filter-bar" style={{ marginBottom: 12 }}>
+          <div className="adm-scroll-pills" style={{ marginBottom: 12 }}>
             {(
               [
                 { key: 'all', label: `All (${counts.total})` },
@@ -504,7 +507,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
                     key={ord.id}
                     type="button"
                     className={`adm-look-row adm-order-card${isSelected ? ' is-selected' : ''}`}
-                    onClick={() => syncSelection(ord)}
+                    onClick={() => syncSelection(ord, true)}
                   >
                     <div className="adm-order-card-top">
                       <strong>{ord.orderNumber}</strong>
@@ -538,7 +541,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
           )}
         </section>
 
-        <section className="adm-panel">
+        <section className="adm-panel adm-orders-detail-panel">
           {!activeOrder ? (
             <div style={{ padding: '24px 8px' }}>
               <h2 style={{ margin: '0 0 6px' }}>Select an order</h2>
@@ -549,6 +552,13 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
             </div>
           ) : (
             <div className="adm-form">
+              <button
+                type="button"
+                className="adm-btn adm-btn--sm adm-orders-back-btn"
+                onClick={() => setMobileDetailOpen(false)}
+              >
+                ← Back to Orders ({filteredOrders.length})
+              </button>
               <div className="adm-panel-head" style={{ marginBottom: 4 }}>
                 <div>
                   <h2>

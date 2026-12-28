@@ -38,8 +38,9 @@ interface RailDetailModalProps {
   onSelectSize: (sz: string) => void;
   onSelectColorway: (cw: RailColorway['key']) => void;
   onSelectFace: (face: 'front' | 'back') => void;
-  onShelfPrev: () => void;
-  onShelfNext: () => void;
+  /** Leave both out when there is only one piece to show; the arrows are hidden. */
+  onShelfPrev?: () => void;
+  onShelfNext?: () => void;
   onShelfClose: () => void;
   onAddDetailToBag: (shelfImgEl: HTMLElement | null) => void;
 }
@@ -287,8 +288,9 @@ export function RailDetailModal({
           id={elementId("prev")}
           data-oc-prev
           aria-label="Previous"
+          hidden={!onShelfPrev}
           onClick={() => {
-            if (isShelf) onShelfPrev();
+            if (isShelf) onShelfPrev?.();
           }}
         >
           <svg
@@ -310,8 +312,9 @@ export function RailDetailModal({
           id={elementId("next")}
           data-oc-next
           aria-label="Next"
+          hidden={!onShelfNext}
           onClick={() => {
-            if (isShelf) onShelfNext();
+            if (isShelf) onShelfNext?.();
           }}
         >
           <svg

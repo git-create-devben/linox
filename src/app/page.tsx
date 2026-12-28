@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { NewArrivalsSection } from '@/components/NewArrivalsSection';
 import { AnnouncementTag } from '@/components/announcement/AnnouncementTag';
 import { ClothingRailSection } from '@/components/ClothingRailSection';
@@ -35,6 +36,11 @@ export default async function HomePage() {
           products={publicConfig.runwayProducts}
           deletedProductIds={homeConfig.deletedProductIds}
         />
+        {/* Narrow headers have no room for this link; wider screens show it there. */}
+        <Link href="/lookbook" className="home-lookbook-link">
+          <span className="home-lookbook-link__title">Lookbook</span>
+          <span>See the pieces worn</span>
+        </Link>
         <ClothingRailSection
           sheetUrl={catalog.railSheetUrl}
           categories={publicConfig.railCategories}

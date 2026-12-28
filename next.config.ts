@@ -10,6 +10,15 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/admin/**': ['./public/assets/**'],
   },
+  async redirects() {
+    return [
+      {
+        source: '/lookup',
+        destination: '/lookbook',
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

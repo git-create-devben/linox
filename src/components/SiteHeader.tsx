@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useStylingBag } from '@/context/StylingBagContext';
 
 export interface SiteHeaderProps {
-  variant?: 'home' | 'studio' | 'admin';
+  variant?: 'home' | 'lookbook' | 'studio' | 'admin';
 }
 
 export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
@@ -16,6 +16,8 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountWrapRef = useRef<HTMLDivElement | null>(null);
   const isStudio = variant === 'studio' || variant === 'admin';
+  // Section links scroll in place on the home page and navigate back to it from anywhere else.
+  const isAwayFromHome = variant !== 'home';
   const isAdminRoute = variant === 'admin';
 
   const navigateHomeRunway = useCallback((e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -74,7 +76,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
   return (
     <header className="site-header">
       <nav className="nav-left" aria-label="Primary categories">
-        {isStudio ? (
+        {isAwayFromHome ? (
           <Link href="/" className="nav-hide-sm">
             Runway
           </Link>
@@ -83,15 +85,15 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
             Runway
           </a>
         )}
-        {isStudio ? <Link href="/#new-arrivals" className="nav-arrivals">New Arrivals</Link> : <a href="#new-arrivals" className="nav-arrivals">New Arrivals</a>}
-        {isStudio ? (
+        {isAwayFromHome ? <Link href="/#new-arrivals" className="nav-arrivals">New Arrivals</Link> : <a href="#new-arrivals" className="nav-arrivals">New Arrivals</a>}
+        {isAwayFromHome ? (
           <Link href="/#store-clothing">Clothing</Link>
         ) : (
           <a href="#store-clothing" onClick={navigateHomeDepartment('clothing')}>
             Clothing
           </a>
         )}
-        {isStudio ? (
+        {isAwayFromHome ? (
           <Link href="/#store-caps" className="nav-hide-sm">
             Caps
           </Link>
@@ -105,7 +107,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
           </a>
         )}
         {/* Bags hidden for now
-        {isStudio ? (
+        {isAwayFromHome ? (
           <Link href="/#store-bags" className="nav-hide-md">
             Bags
           </Link>
@@ -155,6 +157,13 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
 
       <div className="nav-right">
         <nav aria-label="Collections">
+          <Link
+            href="/lookbook"
+            className="nav-lookbook"
+            aria-current={variant === 'lookbook' ? 'page' : undefined}
+          >
+            Lookbook
+          </Link>
           {/* Shoes hidden for now
           {isStudio ? (
             <Link href="/#store-shoes" className="nav-hide-md">

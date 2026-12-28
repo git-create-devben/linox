@@ -69,3 +69,6 @@
 
 .arrivals__piece.is-cutout { mix-blend-mode: normal; }
 .arrivals__piece.is-cutout img, .arrivals-modal .oc-shelf-big-img[src*="cutout-v2"] { filter: none; }
+
+/* Product popup opened from outside New Arrivals: store photos need no paper keying. */
+.product-popup.arrivals-modal .oc-shelf-big-img { filter: none; }

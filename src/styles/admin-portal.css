@@ -2049,3 +2049,141 @@
     justify-content: flex-end;
   }
 }
+
+/* =========================================================
+   Lookbook manager
+   ========================================================= */
+
+.adm-lb {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm-lb-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--adm-ink-2);
+}
+
+.adm-lb-samples p {
+  margin: 0;
+}
+
+.adm-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adm-lb-item {
+  border: 1px solid var(--adm-line);
+  border-radius: 14px;
+  background: var(--adm-card);
+}
+
+.adm-lb-row {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+}
+
+.adm-lb-row img {
+  width: 60px;
+  height: 80px;
+  border-radius: 8px;
+  background: var(--linox-ice-soft);
+  object-fit: cover;
+}
+
+.adm-lb-row img.is-contain {
+  object-fit: contain;
+}
+
+.adm-lb-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--adm-mute);
+}
+
+.adm-lb-summary strong {
+  font-size: 13.5px;
+  color: var(--adm-ink);
+  overflow-wrap: anywhere;
+}
+
+.adm-lb-actions,
+.adm-lb-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adm-lb-details {
+  padding: 14px 12px;
+  border-top: 1px solid var(--adm-line);
+}
+
+.adm-lb-photo-btn {
+  position: relative;
+}
+
+.adm-lb-photo-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  font-size: 0;
+  cursor: pointer;
+}
+
+.adm-lb-photo-btn:focus-within {
+  outline: 2px solid var(--adm-ink);
+  outline-offset: 2px;
+}
+
+.adm-lb-piece {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-lb-add-piece,
+.adm-lb-delete {
+  align-self: flex-start;
+}
+
+@media (max-width: 640px) {
+  .adm-lb-row {
+    grid-template-columns: 60px minmax(0, 1fr);
+  }
+
+  .adm-lb-actions {
+    grid-column: 1 / -1;
+  }
+
+  .adm-lb-piece {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .adm-lb-piece .adm-input {
+    grid-column: 1 / -1;
+  }
+}

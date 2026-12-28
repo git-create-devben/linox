@@ -425,3 +425,27 @@ button:focus-visible, a:focus-visible { outline: 2px solid #161A1C; outline-offs
   }
 }
 
+/* Way into the lookbook from the home page on screens whose header has no room for the link */
+.home-lookbook-link { display: none; }
+
+@media (max-width: 899px) {
+  .site-header .nav-lookbook { display: none; }
+  .home-lookbook-link {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px;
+    padding: 20px;
+    border-radius: 24px;
+    background: var(--linox-asphalt);
+    color: var(--linox-ivory);
+    font-size: 13px;
+  }
+  .home-lookbook-link__title {
+    font-family: var(--font-heading--family);
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 1;
+  }
+}

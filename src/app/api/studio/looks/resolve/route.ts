@@ -43,10 +43,11 @@ export async function GET(req: Request) {
       productGlbUrl,
     });
   } catch (err) {
+    console.error('[LINOX Studio Looks] Request failed:', err);
     return NextResponse.json(
       {
         error: 'LOOK_RESOLVE_FAILED',
-        message: err instanceof Error ? err.message : 'Unable to resolve look cache',
+        message: 'Unable to resolve look cache',
       },
       { status: 500 }
     );

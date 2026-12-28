@@ -3,8 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RAIL_POLY } from '@/lib/catalog';
 import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import { resolveHangerKind } from '@/lib/rail-hanger';
 import {
-  formatAvailablePiecesLabel,
   isItemSoldOut,
   isSizeAvailableForItem,
 } from '@/lib/product-availability';
@@ -44,55 +44,6 @@ const GARMENT_H = 390;
 
 function clampVal(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
-}
-
-function resolveHangerKind(
-  faceUrl: string | undefined,
-  categoryKey: RailCategoryKey
-): 'clip' | 'tank' | 'shoulder' | 'tracksuit' | undefined {
-  const hasPhotoHanger =
-    !faceUrl ||
-    faceUrl.includes('cartoon-cap-tee') ||
-    faceUrl.includes('sleeveless-tee') ||
-    faceUrl.includes('crewneck-sweatshirt') ||
-    faceUrl.includes('/drop/body-hug/') ||
-    faceUrl.includes('heavyweight-pullover-hoodie') ||
-    faceUrl.includes('contrast-zip-hoodie') ||
-    faceUrl.includes('waffle-knit-henley') ||
-    faceUrl.includes('relaxed-graphic-back-tee') ||
-    faceUrl.includes('relaxed-beyond-limit-tee') ||
-    faceUrl.includes('linox-vintage-washed-tee') ||
-    faceUrl.includes('raw-hem-flare-sweatpants') ||
-    faceUrl.includes('beyond-the-limit-globe-tee') ||
-    faceUrl.includes('globe-heart-womens-tank') ||
-    faceUrl.includes('contrast-stripe-jersey') ||
-    faceUrl.includes('campaign-black-sunburst-tee') ||
-    faceUrl.includes('campaign-white-sunburst-tee') ||
-    faceUrl.includes('ribbed-knit-crop-vest') ||
-    faceUrl.includes('studded-ribbed-tank');
-
-  if (!hasPhotoHanger && faceUrl.includes('/drop/')) {
-    if (
-      categoryKey === 'tracksuits' ||
-      faceUrl.includes('/drop/tracksuits/') ||
-      faceUrl.includes('heavyweight-zip-hoodie') ||
-      faceUrl.includes('balaclava-zip-hoodie') ||
-      faceUrl.includes('asymmetric-charm-hoodie') ||
-      faceUrl.includes('tribal-flame-hoodie') ||
-      faceUrl.includes('brush-calligraphy-hoodie')
-    ) {
-      return 'tracksuit';
-    }
-    const isTank =
-      faceUrl.includes('womens-tank') ||
-      faceUrl.includes('studded-ribbed-tank') ||
-      faceUrl.includes('ribbed-knit-crop-vest') ||
-      faceUrl.includes('ringer-tank') ||
-      faceUrl.includes('rib-tank');
-    if (categoryKey === 'jorts' || categoryKey === 'trousers') return 'clip';
-    return isTank ? 'tank' : 'shoulder';
-  }
-  return undefined;
 }
 
 function getGarmentBgStyle(
@@ -337,7 +288,11 @@ export function ClothingHangerStage({
       ? formatMoney(getDiscountedPrice(capBasePrice, capDiscountPct))
       : capItem.price
     : '';
-  const capPiecesLabel = formatAvailablePiecesLabel(capItem?.availablePieces, capSoldOut);
+  const capSizes = capItem?.sizes?.length ? capItem.sizes : RAIL_SIZES;
+  // The brand is already on the wall and the garment, and stock only matters once it runs low
+  const capName = capItem?.name.replace(/^LIN[ØO]X\s+/i, '') ?? '';
+  const capPieces = capItem?.availablePieces ?? 0;
+  const capLowStock = !capSoldOut && capPieces > 0 && capPieces <= 5;
 
   return (
     <div
@@ -370,7 +325,7 @@ export function ClothingHangerStage({
               'front',
               i === safeActive ? colorway : undefined
             );
-            const hangerKind = resolveHangerKind(faceUrl, categoryKey);
+            const hangerKind = resolveHangerKind(faceUrl, categoryKey, item.photoHasHanger);
             const isHiddenOpen = detOpen && i === safeActive;
 
             return (
@@ -418,6 +373,32 @@ export function ClothingHangerStage({
                     style={getGarmentBgStyle(item, sheetUrl, faceUrl)}
                   />
                 </i>
+                {(() => {
+                  const gSoldOut = isItemSoldOut(item);
+                  const gDiscount = clampDiscountPct(item.discountPct);
+                  const gBasePrice = parseRailPrice(item.price);
+                  const gHasDiscount = gDiscount > 0 && gBasePrice > 0;
+                  if (!gSoldOut && !gHasDiscount && !item.isNew) return null;
+                  return (
+                    <>
+                      {gHasDiscount && !gSoldOut && (
+                        <span className="oc-swing-tag">−{gDiscount}%</span>
+                      )}
+                      {(gSoldOut || item.isNew) && (
+                        <span className="oc-g-badges">
+                          {gSoldOut && (
+                            <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                              Sold out
+                            </span>
+                          )}
+                          {item.isNew && (
+                            <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                          )}
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </button>
             );
           })}
@@ -433,26 +414,32 @@ export function ClothingHangerStage({
           onPointerLeave={scheduleLeave}
         >
           <div className="oc-cap-head">
-            <b data-oc-cap-name>{capItem?.name ?? ''}</b>
-            <span data-oc-cap-price>
-              {capItem ? (
-                <>
-                  {capHasDiscount && (
-                    <>
-                      <s className="oc-price-orig">{capItem.price}</s>{' '}
-                    </>
-                  )}
-                  {capEffectivePriceStr}
-                  {capHasDiscount && <span className="oc-discount-tag"> -{capDiscountPct}%</span>}
-                  {capSoldOut ? ' · Sold out' : capPiecesLabel ? ` · ${capPiecesLabel}` : ''}
-                </>
-              ) : (
-                ''
-              )}
-            </span>
+            {capItem && (capSoldOut || capItem.isNew) && (
+              <div className="lx-tag-row oc-cap-tags">
+                {capSoldOut && (
+                  <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                )}
+                {capItem.isNew && (
+                  <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                )}
+              </div>
+            )}
+            <b data-oc-cap-name>
+              {capName}
+              {capLowStock && <em className="oc-cap-low">{capPieces} left</em>}
+            </b>
+          </div>
+          <div className="oc-cap-price" data-oc-cap-price>
+            <strong className="oc-price-current">{capEffectivePriceStr}</strong>
+            {capItem && capHasDiscount && (
+              <>
+                <s className="oc-price-orig">{capItem.price}</s>
+                {!capSoldOut && <span className="oc-cap-save">−{capDiscountPct}%</span>}
+              </>
+            )}
           </div>
           <div className="oc-cap-sizes" role="group" aria-label="Quick size">
-            {RAIL_SIZES.map((sz) => {
+            {capSizes.map((sz) => {
               const sizeAvail = capItem ? isSizeAvailableForItem(sz, capItem) : true;
               return (
                 <button
@@ -471,20 +458,32 @@ export function ClothingHangerStage({
               );
             })}
           </div>
-          <button
-            type="button"
-            className="oc-cap-add oc-glass-btn"
-            data-oc-cap-add
-            disabled={capSoldOut}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (activeHov >= 0) {
-                onQuickAdd(activeHov, garmentRefs.current[activeHov] ?? capRef.current);
-              }
-            }}
-          >
-            {capSoldOut ? 'Sold out' : '+ Add to bag'}
-          </button>
+          <div className="oc-cap-actions">
+            <button
+              type="button"
+              className="oc-cap-details"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (activeHov >= 0) onInspect(activeHov);
+              }}
+            >
+              View details
+            </button>
+            <button
+              type="button"
+              className="oc-cap-add oc-glass-btn"
+              data-oc-cap-add
+              disabled={capSoldOut}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (activeHov >= 0) {
+                  onQuickAdd(activeHov, garmentRefs.current[activeHov] ?? capRef.current);
+                }
+              }}
+            >
+              {capSoldOut ? 'Sold out' : 'Add to bag'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

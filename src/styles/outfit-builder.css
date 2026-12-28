@@ -743,6 +743,14 @@
   color: #fff;
 }
 
+.me-discount-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
 .me-asset-badge {
   position: absolute;
   left: 6px;

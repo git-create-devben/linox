@@ -51,7 +51,7 @@ export default async function ProfilePage() {
 
   return (
     <StylingBagProvider products={catalog.products}>
-      <SiteHeader variant="studio" />
+      <SiteHeader variant="account" />
       <main>
         <ProfileClient initialProfile={initialProfile} />
       </main>

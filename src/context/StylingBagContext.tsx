@@ -302,11 +302,19 @@ export function StylingBagProvider({
               typeof entry.name === 'string' &&
               Number.isSafeInteger(entry.quantity) &&
               entry.quantity >= 1 &&
-              entry.quantity <= 20
+              entry.quantity <= 20 &&
+              !(entry.sourceType !== 'shelf' && entry.id.startsWith('archive-'))
             ) {
               validR.push(entry);
             }
             if (validR.length >= 50) break;
+          }
+          if (validR.length !== parsedR.length) {
+            try {
+              localStorage.setItem(RAIL_BAG_KEY, JSON.stringify(validR));
+            } catch {
+              // ignore storage errors
+            }
           }
           setRailBagState(validR);
         }

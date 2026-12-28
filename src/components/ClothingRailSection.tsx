@@ -4,9 +4,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { RAIL_POLY } from '@/lib/catalog';
 import {
-  hasGarmentBackView,
   resolveGarmentColorway,
   resolveGarmentFaceUrl,
+  resolveGarmentGallery,
   resolveStoreCollectionTarget,
   type StoreNavigateDetail,
 } from '@/lib/collection-gallery';
@@ -22,10 +22,12 @@ import {
   isItemSoldOut,
   isSizeAvailableForItem,
 } from '@/lib/product-availability';
+import { buildStoreBagLine } from '@/lib/store-products';
 import { useStylingBag } from '@/context/StylingBagContext';
 import type { RailCategory, RailCategoryKey } from '@/types/catalog';
 import {
   DEFAULT_HOME_STOREFRONT,
+  type HomePoliciesConfig,
   type HomeShelfMap,
   type HomeStorefrontConfig,
 } from '@/types/homepage';
@@ -50,11 +52,15 @@ import { RailHeader } from './rail/RailHeader';
 import { RailMobileDrawer, type MobileDrawerTarget } from './rail/RailMobileDrawer';
 import { RailShelfGrid } from './rail/RailShelfGrid';
 
+/** Pieces placed from the admin have no colour choice; an empty label hides the colour tags. */
+const UNNAMED_COLORWAY: RailColorway[] = [{ key: 'black', label: '' }];
+
 interface Props {
   sheetUrl: string;
   categories: Record<RailCategoryKey, RailCategory>;
   storefrontConfig?: HomeStorefrontConfig;
   shelfProducts?: HomeShelfMap;
+  policies?: HomePoliciesConfig;
 }
 
 declare global {
@@ -80,6 +86,7 @@ export function ClothingRailSection({
   categories,
   storefrontConfig,
   shelfProducts,
+  policies,
 }: Props) {
   const storefront = storefrontConfig ?? DEFAULT_HOME_STOREFRONT;
   const activeCategories = useMemo<Record<RailCategoryKey, RailCategory>>(
@@ -101,7 +108,7 @@ export function ClothingRailSection({
     [shelfProducts]
   );
   const secRef = useRef<HTMLElement | null>(null);
-  const { addRailItem, getBagTargetEl, stickyVisible } = useStylingBag();
+  const { addItems, addRailItem, getBagTargetEl, stickyVisible } = useStylingBag();
 
   const [storeInView, setStoreInView] = useState(false);
   useEffect(() => {
@@ -361,33 +368,27 @@ export function ClothingRailSection({
     (idx: number, sourceEl: HTMLElement | null) => {
       const item = clothingItems[idx];
       if (!item || isItemSoldOut(item)) return;
-      const chosenSize = firstAvailableSize(RAIL_SIZES, item, selectedSize);
+      const itemSizes = item.sizes?.length ? item.sizes : RAIL_SIZES;
+      const chosenSize = firstAvailableSize(itemSizes, item, selectedSize);
       if (!isSizeAvailableForItem(chosenSize, item)) return;
-      const matchedCw = resolveGarmentColorway(item, colorway);
-      const cwLabel = (matchedCw?.label ?? colorway).toUpperCase();
-      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
-      const basePrice = parseRailPrice(item.price);
-      const discountPct = clampDiscountPct(item.discountPct);
-      const effectivePrice = getDiscountedPrice(basePrice, discountPct);
-      const hasDiscount = discountPct > 0 && basePrice > 0;
-      addRailItem({
-        id: `${activeClothingCat}-${item.spriteIndex}-${chosenSize}-${cwLabel}`,
-        name: item.name,
-        category: activeCategories[activeClothingCat]?.label ?? 'Clothing',
-        priceStr: hasDiscount ? formatMoney(effectivePrice) : item.price,
-        originalPriceStr: hasDiscount ? item.price : undefined,
-        discountPct: hasDiscount ? discountPct : undefined,
-        maxQuantity: item.availablePieces,
-        price: effectivePrice,
-        size: chosenSize,
-        colorway: cwLabel,
-        spriteIndex: item.spriteIndex,
-        imageUrl: activeImg,
-        sourceType: 'rail',
-      });
+      const line = buildStoreBagLine(
+        {
+          kind: 'rail',
+          ref: `rail:${activeClothingCat}:${item.spriteIndex}`,
+          cat: activeClothingCat,
+          categoryLabel: activeCategories[activeClothingCat]?.label ?? 'Clothing',
+          item,
+        },
+        chosenSize,
+        colorway
+      );
+      if (!line) return;
+      if (line.type === 'variant') void addItems([{ id: line.id }]);
+      else addRailItem(line.payload);
+      const activeImg = resolveGarmentColorway(item, colorway)?.imageUrl ?? item.imageUrl;
       flyRailToBag(sourceEl, getBagTargetEl(), sheetUrl, item.spriteIndex, activeImg);
     },
-    [clothingItems, colorway, activeClothingCat, selectedSize, activeCategories, addRailItem, getBagTargetEl, sheetUrl]
+    [clothingItems, colorway, activeClothingCat, selectedSize, activeCategories, addItems, addRailItem, getBagTargetEl, sheetUrl]
   );
 
   const inspectClothingAt = useCallback(
@@ -526,35 +527,28 @@ export function ClothingRailSection({
   const addProductToBag = useCallback(
     (item: ShelfProduct, size: string, sourceEl: HTMLElement | null) => {
       if (isItemSoldOut(item)) return;
-      const deptSizes = STORE_DEPARTMENTS.find((d) => d.key === item.dept)?.sizes ?? [size];
+      const deptSizes = item.sizes?.length
+        ? item.sizes
+        : STORE_DEPARTMENTS.find((d) => d.key === item.dept)?.sizes ?? [size];
       const chosenSize = firstAvailableSize(deptSizes, item, size);
       if (!isSizeAvailableForItem(chosenSize, item)) return;
-      const matchedCw = item.colorways?.length
-        ? item.colorways.find((c) => c.key === colorway) ?? item.colorways[0]
-        : undefined;
-      const cwLabel = (matchedCw?.label ?? 'BLACK').toUpperCase();
-      const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
-      const discountPct = clampDiscountPct(item.discountPct);
-      const effectivePrice = getDiscountedPrice(item.price, discountPct);
-      const hasDiscount = discountPct > 0 && item.price > 0;
-      addRailItem({
-        id: `${item.id}-${chosenSize}-${cwLabel}`,
-        name: item.name,
-        category: item.dept.charAt(0).toUpperCase() + item.dept.slice(1),
-        priceStr: hasDiscount ? formatMoney(effectivePrice) : item.priceStr,
-        originalPriceStr: hasDiscount ? item.priceStr : undefined,
-        discountPct: hasDiscount ? discountPct : undefined,
-        maxQuantity: item.availablePieces,
-        price: effectivePrice,
-        size: chosenSize,
-        colorway: cwLabel,
-        spriteIndex: 0,
-        imageUrl: activeImg,
-        sourceType: 'shelf',
-      });
-      flyShelfItemToBag(sourceEl, getBagTargetEl(), activeImg, item.blendMultiply);
+      const line = buildStoreBagLine(
+        { kind: 'shelf', ref: `shelf:${item.id}`, item },
+        chosenSize,
+        colorway
+      );
+      if (!line) return;
+      if (line.type === 'variant') void addItems([{ id: line.id }]);
+      else addRailItem(line.payload);
+      const matchedCw = item.colorways?.find((c) => c.key === colorway) ?? item.colorways?.[0];
+      flyShelfItemToBag(
+        sourceEl,
+        getBagTargetEl(),
+        matchedCw?.imageUrl ?? item.imageUrl,
+        item.blendMultiply
+      );
     },
-    [colorway, addRailItem, getBagTargetEl]
+    [colorway, addItems, addRailItem, getBagTargetEl]
   );
 
   const capsPaneItems = useMemo(() => {
@@ -627,7 +621,13 @@ export function ClothingRailSection({
   const detOpen = isShelfMode ? shelfDetailIdx !== null : clothingDetOpen;
   const activeShelfDetailItem =
     isShelfMode && shelfDetailIdx !== null ? (shelfItems[shelfDetailIdx] ?? null) : null;
-  const activeSizes = isShelfMode ? deptMeta.sizes : RAIL_SIZES;
+  const activeSizes = isShelfMode
+    ? activeShelfDetailItem?.sizes?.length
+      ? activeShelfDetailItem.sizes
+      : deptMeta.sizes
+    : activeClothingItem?.sizes?.length
+      ? activeClothingItem.sizes
+      : RAIL_SIZES;
 
   useEffect(() => {
     if (!isShelfMode) return;
@@ -650,7 +650,9 @@ export function ClothingRailSection({
             label: c.label,
             swatch: c.swatch,
           }))
-        : undefined,
+        : activeShelfDetailItem?.variants
+          ? UNNAMED_COLORWAY
+          : undefined,
     [activeShelfDetailItem]
   );
 
@@ -662,6 +664,7 @@ export function ClothingRailSection({
     if (!matchedCw) return activeShelfDetailItem;
     return {
       ...activeShelfDetailItem,
+      images: resolveGarmentGallery(activeShelfDetailItem, matchedCw.key),
       imageUrl:
         viewFace === 'back' && matchedCw.backImageUrl
           ? matchedCw.backImageUrl
@@ -677,13 +680,10 @@ export function ClothingRailSection({
             label: c.label,
             swatch: c.swatch,
           }))
-        : undefined,
+        : activeClothingItem?.variants
+          ? UNNAMED_COLORWAY
+          : undefined,
     [activeClothingItem]
-  );
-
-  const hasDedicatedBackImage = useMemo(
-    () => (isShelfMode ? false : hasGarmentBackView(activeClothingItem, colorway)),
-    [activeClothingItem, colorway, isShelfMode]
   );
 
   const clothingDetailFaceUrl = useMemo(
@@ -706,6 +706,8 @@ export function ClothingRailSection({
     return {
       name: activeClothingItem.name,
       imageUrl: clothingDetailFaceUrl,
+      images: resolveGarmentGallery(activeClothingItem, colorway),
+      isNew: Boolean(activeClothingItem.isNew),
       priceStr: hasDiscount ? formatMoney(effectivePrice) : activeClothingItem.price,
       originalPriceStr: hasDiscount ? activeClothingItem.price : undefined,
       discountPct: hasDiscount ? discountPct : undefined,
@@ -721,7 +723,7 @@ export function ClothingRailSection({
           }
         : {}),
     };
-  }, [isShelfMode, clothingDetOpen, activeClothingItem, clothingDetailFaceUrl, sheetUrl]);
+  }, [isShelfMode, clothingDetOpen, activeClothingItem, clothingDetailFaceUrl, colorway, sheetUrl]);
 
   const activeDetailItem = activeShelfDetailItem ?? activeClothingItem;
   const detailSoldOut = isItemSoldOut(activeDetailItem);
@@ -731,9 +733,10 @@ export function ClothingRailSection({
   );
   const effectiveDetailSize = firstAvailableSize(activeSizes, activeDetailItem, selectedSize);
 
+  const activeRailSizes = activeClothingItem?.sizes?.length ? activeClothingItem.sizes : RAIL_SIZES;
   const effectiveRailSize = useMemo(
-    () => firstAvailableSize(RAIL_SIZES, activeClothingItem, selectedSize),
-    [activeClothingItem, selectedSize]
+    () => firstAvailableSize(activeRailSizes, activeClothingItem, selectedSize),
+    [activeRailSizes, activeClothingItem, selectedSize]
   );
 
   const mobileTargetItem =
@@ -742,11 +745,12 @@ export function ClothingRailSection({
       : mobileDrawerTarget?.kind === 'rail'
         ? clothingItems[mobileDrawerTarget.idx]
         : undefined;
+  const mobileSizes = mobileTargetItem?.sizes?.length ? mobileTargetItem.sizes : activeSizes;
   const mobileDisabledSizes = useMemo(
-    () => activeSizes.filter((sz) => !isSizeAvailableForItem(sz, mobileTargetItem)),
-    [activeSizes, mobileTargetItem]
+    () => mobileSizes.filter((sz) => !isSizeAvailableForItem(sz, mobileTargetItem)),
+    [mobileSizes, mobileTargetItem]
   );
-  const effectiveMobileSize = firstAvailableSize(activeSizes, mobileTargetItem, selectedSize);
+  const effectiveMobileSize = firstAvailableSize(mobileSizes, mobileTargetItem, selectedSize);
 
   const similarDetailItems = useMemo<SimilarClothRecommendation[]>(() => {
     if (!detOpen) return [];
@@ -787,60 +791,6 @@ export function ClothingRailSection({
   ]);
 
   const hasSimilarDetail = detOpen && similarDetailItems.length > 0;
-
-  // Scale the detail modal stage cleanly across desktop & mobile (and reserve room when similar dock is visible)
-  useEffect(() => {
-    const sec = secRef.current;
-    if (!sec) return;
-    const detEl = sec.querySelector('[data-oc-det]') as HTMLElement | null;
-    const stageEl = sec.querySelector('[data-oc-stage]') as HTMLElement | null;
-    const detArt = sec.querySelector('[data-oc-det-art]') as HTMLElement | null;
-    if (!stageEl || !detArt) return;
-
-    let roRaf = 0;
-    const fitModal = () => {
-      const vw = detEl?.clientWidth || stageEl.clientWidth || sec.clientWidth;
-      const fullH = detEl?.clientHeight || sec.clientHeight || Math.max(420, stageEl.clientHeight);
-      const vh = stageEl.clientHeight || Math.max(420, sec.clientHeight - 72);
-      if (!vw || !vh) return;
-
-      if (hasSimilarDetail) {
-        const isMobile = window.innerWidth <= 749;
-        const simReserve = isMobile ? 128 : 148;
-        const availH = Math.max(360, fullH - simReserve);
-        let detK = Math.min(vw / 1500, availH / 760);
-        if (isMobile) {
-          detK = Math.min(availH / 730, Math.max(detK, vw / 680));
-        }
-        detArt.style.transform = `scale(${detK})`;
-        detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
-        detArt.style.top = `${Math.round(availH / 2 - 385 * detK)}px`;
-        return;
-      }
-
-      let detK = Math.min(vw / 1500, (vh + 40) / 880);
-      if (window.innerWidth <= 749) detK = Math.max(detK, vw / 640);
-      detArt.style.transform = `scale(${detK})`;
-      detArt.style.left = `${(vw - 1500 * detK) / 2}px`;
-      detArt.style.top = `${(vh - 860 * detK) / 2}px`;
-    };
-
-    fitModal();
-    window.addEventListener('resize', fitModal);
-    const stageRO = new ResizeObserver(() => {
-      cancelAnimationFrame(roRaf);
-      roRaf = requestAnimationFrame(fitModal);
-    });
-    if (detEl) stageRO.observe(detEl);
-    stageRO.observe(stageEl);
-    stageRO.observe(sec);
-
-    return () => {
-      cancelAnimationFrame(roRaf);
-      stageRO.disconnect();
-      window.removeEventListener('resize', fitModal);
-    };
-  }, [hasSimilarDetail, detOpen]);
 
   const handleSelectSimilar = useCallback(
     (rec: SimilarClothRecommendation) => {
@@ -1080,13 +1030,12 @@ export function ClothingRailSection({
 
       <RailDetailModal
         standaloneDetail={clothingStandaloneDetail}
+        policies={policies}
         sizes={activeSizes}
         disabledSizes={detailDisabledSizes}
         selectedSize={effectiveDetailSize}
         colorway={colorway}
         colorways={isShelfMode ? activeShelfColorways : activeClothingColorways}
-        hasDedicatedBackImage={hasDedicatedBackImage}
-        viewFace={viewFace}
         shelfDetailItem={resolvedShelfDetailItem}
         shelfIndexLabel={activePageLabel}
         soldOut={detailSoldOut}
@@ -1098,8 +1047,10 @@ export function ClothingRailSection({
             setSelectedShelfSizes((prev) => ({ ...prev, [activeShelfDetailItem.id]: sz }));
           }
         }}
-        onSelectColorway={setColorway}
-        onSelectFace={setViewFace}
+        onSelectColorway={(key) => {
+          setColorway(key);
+          setViewFace('front');
+        }}
         onShelfPrev={handlePagePrev}
         onShelfNext={handlePageNext}
         onShelfClose={() => {
@@ -1118,7 +1069,7 @@ export function ClothingRailSection({
       <RailMobileDrawer
         target={mobileDrawerTarget}
         soldOut={isItemSoldOut(mobileTargetItem)}
-        sizes={activeSizes}
+        sizes={mobileSizes}
         disabledSizes={mobileDisabledSizes}
         selectedSize={effectiveMobileSize}
         onSelectSize={(sz) => {

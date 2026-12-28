@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import { isItemSoldOut } from '@/lib/product-availability';
 import type { ShelfProduct } from './rail-store-data';
 
 export interface CapsShowcaseStageProps {
@@ -97,11 +99,17 @@ export function CapsShowcaseStage({
                     ? itemCws.find((c) => c.key === colorway) ?? itemCws[0]
                     : itemCws[0];
                   const displayUrl = matchedCw?.imageUrl ?? item.imageUrl;
+                  const soldOut = isItemSoldOut(item);
+                  const discountPct = clampDiscountPct(item.discountPct);
+                  const hasDiscount = discountPct > 0 && item.price > 0;
+                  const effectivePriceStr = hasDiscount
+                    ? formatMoney(getDiscountedPrice(item.price, discountPct))
+                    : item.priceStr;
 
                   return (
                     <article
                       key={item.id}
-                      className={`cap-slot${isActive ? ' is-active' : ''}${item.soldOut ? ' is-soldout' : ''}`}
+                      className={`cap-slot${isActive ? ' is-active' : ''}${soldOut ? ' is-soldout' : ''}`}
                       onMouseEnter={() => {
                         if (finePointer && !detOpen && safeActive !== idx) {
                           onChangeIndex(idx);
@@ -113,13 +121,31 @@ export function CapsShowcaseStage({
                         className="cap-slot-trigger"
                         data-cap-id={item.id}
                         data-active={isActive ? 'true' : 'false'}
-                        aria-label={`Inspect ${item.name} (${item.soldOut ? 'sold out' : item.priceStr})`}
+                        aria-label={`Inspect ${item.name} (${soldOut ? 'sold out' : effectivePriceStr})`}
                         onClick={() => onOpenDetail(item, idx)}
                       >
+                        {(soldOut || hasDiscount || item.isNew) && (
+                          <span className="cap-badges">
+                            {soldOut ? (
+                              <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                                Sold out
+                              </span>
+                            ) : (
+                              hasDiscount && (
+                                <span className="lx-tag lx-tag--sm lx-tag--discount">
+                                  {discountPct}% off
+                                </span>
+                              )
+                            )}
+                            {item.isNew && (
+                              <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                            )}
+                          </span>
+                        )}
                         <img
                           src={displayUrl}
                           alt={item.name}
-                          className={`cap-slot-img${item.soldOut ? ' is-soldout' : ''}`}
+                          className={`cap-slot-img${soldOut ? ' is-soldout' : ''}`}
                           loading="eager"
                           draggable={false}
                         />

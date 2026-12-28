@@ -7,12 +7,12 @@ import { useAuth } from '@/context/AuthContext';
 import { useStylingBag } from '@/context/StylingBagContext';
 
 export interface SiteHeaderProps {
-  variant?: 'home' | 'lookbook' | 'studio' | 'admin';
+  variant?: 'home' | 'lookbook' | 'studio' | 'admin' | 'account';
 }
 
 export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
   const { totalCount, openBag } = useStylingBag();
-  const { user, isAdmin: isAuthorizedAdmin, openAuthModal, signOut } = useAuth();
+  const { user, loading, isAdmin: isAuthorizedAdmin, openAuthModal, signOut } = useAuth();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountWrapRef = useRef<HTMLDivElement | null>(null);
   const isStudio = variant === 'studio' || variant === 'admin';
@@ -265,7 +265,7 @@ export function SiteHeader({ variant = 'home' }: SiteHeaderProps) {
         ) : (
           <button
             type="button"
-            className="nav-signin"
+            className={`nav-signin${loading ? ' is-checking' : ''}`}
             onClick={() => openAuthModal('signin')}
           >
             Sign in / up

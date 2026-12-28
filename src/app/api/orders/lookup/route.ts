@@ -8,6 +8,8 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const WINDOW_MS = 10 * 60 * 1000;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_ORDER_NUMBER_LENGTH = 40;
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 function maskPhone(phone: string | undefined): string | undefined {
@@ -43,6 +45,8 @@ function maskEmail(email: string): string {
 function redactOrderForGuest(order: LinoxOrder): LinoxOrder {
   return {
     ...order,
+    userId: null,
+    payment: undefined,
     customerEmail: maskEmail(order.customerEmail),
     customerPhone: maskPhone(order.customerPhone),
     shippingAddress: maskAddress(order.shippingAddress),
@@ -82,7 +86,12 @@ export async function POST(req: Request) {
     const orderNumber = typeof body?.orderNumber === 'string' ? body.orderNumber.trim() : '';
     const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    if (!orderNumber || !email) {
+    if (
+      !orderNumber ||
+      !email ||
+      orderNumber.length > MAX_ORDER_NUMBER_LENGTH ||
+      email.length > MAX_EMAIL_LENGTH
+    ) {
       return NextResponse.json(
         { error: 'FIELDS_REQUIRED', message: 'Enter both your order number and email address.' },
         { status: 400, headers: NO_STORE }

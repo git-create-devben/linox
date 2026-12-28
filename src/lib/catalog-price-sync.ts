@@ -176,8 +176,11 @@ interface SyncNode {
   prevPrice?: number;
   discountPct: number;
   prevDiscountPct?: number;
+  isNew: boolean;
+  prevIsNew?: boolean;
   apply: (price: number) => void;
   applyDiscount: (discountPct: number) => void;
+  applyIsNew: (isNew: boolean) => void;
 }
 
 function buildUnionFind(size: number) {
@@ -248,6 +251,28 @@ function setOptionalDiscount<T extends { discountPct?: number }>(target: T, pct:
   else delete target.discountPct;
 }
 
+function setOptionalIsNew<T extends { isNew?: boolean }>(target: T, isNew: boolean): void {
+  if (isNew) target.isNew = true;
+  else delete target.isNew;
+}
+
+function resolveGroupIsNew(members: SyncNode[], hasPrevious: boolean): boolean | null {
+  if (members.length < 2) return null;
+  if (hasPrevious) {
+    const changed = members.filter(
+      (m) => m.prevIsNew !== undefined && m.isNew !== m.prevIsNew
+    );
+    if (changed.length > 0) {
+      const enabled = changed.find((m) => m.isNew);
+      return enabled ? true : changed[0].isNew;
+    }
+  }
+  const hasTrue = members.some((m) => m.isNew);
+  const hasFalse = members.some((m) => !m.isNew);
+  if (hasTrue && hasFalse) return true;
+  return null;
+}
+
 function syncTracksuitFamily(
   runwayProducts: Record<string, RunwayProduct>,
   railCategories: Record<RailCategoryKey, RailCategory>,
@@ -301,6 +326,24 @@ function syncTracksuitFamily(
       });
       if (changedRunwayDiscount) {
         setOptionalDiscount(railItem, clampDiscountPct(changedRunwayDiscount.discountPct));
+      }
+    }
+
+    const railIsNew = railItem ? Boolean(railItem.isNew) : undefined;
+    const prevRailIsNew = prevRailItem ? Boolean(prevRailItem.isNew) : undefined;
+    const railIsNewChanged =
+      railIsNew !== undefined && prevRailIsNew !== undefined && railIsNew !== prevRailIsNew;
+    if (railIsNewChanged && railIsNew !== undefined) {
+      for (const prod of matchedRunway) {
+        setOptionalIsNew(prod, railIsNew);
+      }
+    } else if (previous && railItem) {
+      const changedRunwayIsNew = matchedRunway.find((prod) => {
+        const prevN = Boolean(previous.runwayProducts[prod.id]?.isNew);
+        return Boolean(prod.isNew) !== prevN;
+      });
+      if (changedRunwayIsNew) {
+        setOptionalIsNew(railItem, Boolean(changedRunwayIsNew.isNew));
       }
     }
 
@@ -398,10 +441,13 @@ export function syncHomePagePrices(
         prevPrice: prevMatch ? parseNairaPrice(prevMatch.price) : undefined,
         discountPct: clampDiscountPct(item.discountPct),
         prevDiscountPct: prevMatch ? clampDiscountPct(prevMatch.discountPct) : undefined,
+        isNew: Boolean(item.isNew),
+        prevIsNew: prevMatch ? Boolean(prevMatch.isNew) : undefined,
         apply: (price) => {
           item.price = formatMoney(price);
         },
         applyDiscount: (pct) => setOptionalDiscount(item, pct),
+        applyIsNew: (flag) => setOptionalIsNew(item, flag),
       });
       for (const img of railItemImageKeys(item)) registerKey(imgBuckets, img, nodeIdx);
       registerKey(nameBuckets, canonicalNameKey(item.name), nodeIdx);
@@ -420,11 +466,14 @@ export function syncHomePagePrices(
       prevPrice: prevProd ? parseNairaPrice(prevProd.price) : undefined,
       discountPct: clampDiscountPct(prod.discountPct),
       prevDiscountPct: prevProd ? clampDiscountPct(prevProd.discountPct) : undefined,
+      isNew: Boolean(prod.isNew),
+      prevIsNew: prevProd ? Boolean(prevProd.isNew) : undefined,
       apply: (price) => {
         prod.price = price;
         prod.priceStr = formatMoney(price);
       },
       applyDiscount: (pct) => setOptionalDiscount(prod, pct),
+      applyIsNew: (flag) => setOptionalIsNew(prod, flag),
     });
     for (const img of expandImageAliases(prod.image)) registerKey(imgBuckets, img, nodeIdx);
     registerKey(nameBuckets, canonicalNameKey(prod.name), nodeIdx);
@@ -442,11 +491,14 @@ export function syncHomePagePrices(
         prevPrice: prevItem ? parseNairaPrice(prevItem.price) : undefined,
         discountPct: clampDiscountPct(item.discountPct),
         prevDiscountPct: prevItem ? clampDiscountPct(prevItem.discountPct) : undefined,
+        isNew: Boolean(item.isNew),
+        prevIsNew: prevItem ? Boolean(prevItem.isNew) : undefined,
         apply: (price) => {
           item.price = price;
           item.priceStr = formatMoney(price);
         },
         applyDiscount: (pct) => setOptionalDiscount(item, pct),
+        applyIsNew: (flag) => setOptionalIsNew(item, flag),
       });
       for (const img of expandImageAliases(item.imageUrl)) registerKey(imgBuckets, img, nodeIdx);
       registerKey(nameBuckets, canonicalNameKey(item.name), nodeIdx);
@@ -481,6 +533,12 @@ export function syncHomePagePrices(
     if (winnerDiscount !== null) {
       for (const member of members) {
         member.applyDiscount(winnerDiscount);
+      }
+    }
+    const winnerIsNew = resolveGroupIsNew(members, hasPrevious);
+    if (winnerIsNew !== null) {
+      for (const member of members) {
+        member.applyIsNew(winnerIsNew);
       }
     }
   }

@@ -1,4 +1,4 @@
-import type { RailCategoryKey, RailColorVariant } from '@/types/catalog';
+import type { RailCategoryKey, RailColorVariant, RunwayVariant } from '@/types/catalog';
 import { parseRailPrice, RAIL_TAB_KEYS } from './rail-constants';
 
 export type StoreDepartmentKey = 'clothing' | 'caps' | 'bags' | 'shoes';
@@ -33,7 +33,10 @@ export interface ShelfProduct {
   priceStr: string;
   price: number;
   imageUrl: string;
+  images?: string[];
   colorways?: readonly RailColorVariant[];
+  sizes?: string[];
+  isNew?: boolean;
   blendMultiply?: boolean;
   story: string;
   soldOut?: boolean;
@@ -41,6 +44,8 @@ export interface ShelfProduct {
   availablePieces?: number;
   availableSizes?: string[];
   archived?: boolean;
+  /** Set only on pieces placed here from the Runway list; the bag adds them by variant. */
+  variants?: RunwayVariant[];
 }
 
 export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
@@ -65,9 +70,7 @@ export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [
                 ? 'Dense 520gsm loop-back cotton fleece with tonal crest embroidery.'
                 : k === 'tracksuits'
                   ? 'Water-resistant shell sets and curved contrast-panel tracksuits with starburst LX crest and arched varsity back typography.'
-                  : k === 'outerwear'
-                    ? 'Architectural cropped bombers, varsity wool shells, and storm parkas.'
-                    : 'Vaulted LINØX studio editions held back from the mainline drop.',
+                  : 'Architectural cropped bombers, varsity wool shells, and storm parkas.',
     })),
   },
   {

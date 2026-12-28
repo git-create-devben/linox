@@ -14,6 +14,7 @@
   --linox-ice-soft: #DCE7EA;
   --linox-muted: #5A6469;
   --linox-line: #C4D6DB;
+  --linox-sale: #A3201B;
   --font-body--family: 'Plus Jakarta Sans', Inter, 'Helvetica Neue', Arial, sans-serif;
   --font-body--weight: 400;
   --font-heading--family: 'Bodoni Moda', 'Cormorant Garamond', Georgia, serif;
@@ -42,6 +43,110 @@ button { color: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible { outline: 2px solid #161A1C; outline-offset: 4px; }
 [hidden] { display: none !important; }
+
+/* Shared LINØX Atelier tags (discount, new, sold out) */
+.lx-tag-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lx-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-family: var(--font-body--family);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .13em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lx-tag--sm {
+  padding: 3px 6px;
+  font-size: 8.5px;
+  letter-spacing: .12em;
+  gap: 4px;
+}
+
+.lx-tag--lg {
+  padding: 6px 11px;
+  font-size: 11px;
+  letter-spacing: .14em;
+  gap: 6px;
+}
+
+.lx-tag--discount {
+  background: linear-gradient(180deg, #FFFFFF 0%, #F3F1EC 100%);
+  color: var(--linox-sale);
+  border: 1px solid rgba(22, 26, 28, .14);
+  box-shadow: 0 4px 10px -6px rgba(22, 26, 28, .3);
+  letter-spacing: .04em;
+}
+
+.lx-tag--discount.lx-tag--sm { font-size: 10px; }
+.lx-tag--discount.lx-tag--lg { font-size: 12px; }
+
+.lx-tag--new {
+  background: linear-gradient(145deg, rgba(255, 255, 255, .94) 0%, rgba(220, 231, 234, .84) 100%);
+  backdrop-filter: blur(12px) saturate(180%);
+  -webkit-backdrop-filter: blur(12px) saturate(180%);
+  color: #161A1C;
+  border: 1px solid rgba(22, 26, 28, .26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    0 6px 14px -6px rgba(22, 26, 28, .18);
+}
+
+.lx-tag--new::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  background: #161A1C;
+  transform: rotate(45deg);
+  flex-shrink: 0;
+}
+
+.lx-tag--soldout {
+  background: rgba(248, 249, 250, .95);
+  color: #161A1C;
+  border: 1.5px solid #161A1C;
+  box-shadow:
+    inset 0 0 0 1.5px #F8F9FA,
+    inset 0 0 0 2.25px rgba(22, 26, 28, .3);
+}
+
+.lx-tag--stamp {
+  transform: rotate(-2.2deg);
+}
+
+/* Shared diagonal corner-to-corner strike-out for unavailable sizes across the storefront */
+.oc-det-size.is-unavailable,
+.cg-size.is-unavailable,
+.oc-cap-size.is-unavailable,
+.oc-cap-sz.is-unavailable,
+.oc-mob-size-pill.is-unavailable,
+.rw__pill.is-unavailable .rw__pill-label {
+  position: relative;
+  overflow: hidden;
+  border-style: dashed !important;
+  border-color: rgba(22, 26, 28, .38) !important;
+  background-color: rgba(248, 249, 250, .38) !important;
+  color: rgba(22, 26, 28, .44) !important;
+  text-decoration: none !important;
+  opacity: 1 !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' preserveAspectRatio='none' viewBox='0 0 100 100'%3E%3Cline x1='0' y1='0' x2='100' y2='100' stroke='%23161A1C' stroke-opacity='0.55' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  cursor: not-allowed;
+}
 
 /* Header — overlaid sculpted notch navigation */
 .site-header {
@@ -192,6 +297,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid #161A1C; outline-offs
   text-transform: uppercase;
   white-space: nowrap;
   transition: transform .18s, opacity .2s;
+}
+
+/* Members should not see "Sign in" flash while their session is checked; it still shows if that stalls. */
+.nav-signin.is-checking {
+  animation: nav-signin-wait 3s step-end;
+}
+
+@keyframes nav-signin-wait {
+  from { visibility: hidden; }
+  to { visibility: visible; }
 }
 
 .nav-signin:hover {

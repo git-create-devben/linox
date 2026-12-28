@@ -4,25 +4,66 @@ import React, { useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/money';
 import { useAuth } from '@/context/AuthContext';
 import { adminFetch } from '@/lib/admin-client';
+import { isOrderLate, localDay, nextOrderStage } from '@/lib/admin-products';
 import {
+  ORDER_STAGE_INDEX,
   ORDER_STAGES,
   type LinoxOrder,
   type OrderMessageKind,
   type OrderStatus,
 } from '@/types/orders';
+import { TextField } from './fields';
 
 interface OrdersManagerProps {
   initialOrders: LinoxOrder[];
+  initialFilter: OrderFilter;
+  /** Order to open straight away, when the admin came from the Home screen. */
+  initialOrderId?: string;
   onUpdated: (orders: LinoxOrder[]) => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
-type OrderFilter = 'all' | 'active' | 'delayed' | 'delivered';
+function HangerIcon() {
+  return (
+    <svg width={30} height={26} viewBox="0 0 30 26" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 6a3 3 0 1 1 4.6 2.5c-1 .7-1.6 1.3-1.6 2.5v1" />
+      <path d="M15 12 3.5 20.2c-1 .8-.5 2.3.8 2.300h21.4c1.3 0 1.8-1.5.8-2.3z" />
+    </svg>
+  );
+}
+
+export type OrderFilter = 'all' | 'new' | 'late' | 'active' | 'delivered';
+
+const ORDER_FILTERS: readonly { key: OrderFilter; label: string }[] = [
+  { key: 'active', label: 'Open' },
+  { key: 'new', label: 'To prepare' },
+  { key: 'late', label: 'Late' },
+  { key: 'delivered', label: 'Delivered' },
+  { key: 'all', label: 'All' },
+];
+
+function matchesFilter(order: LinoxOrder, filter: OrderFilter, today: string): boolean {
+  if (filter === 'new') return order.status === 'confirmed';
+  if (filter === 'late') return isOrderLate(order, today);
+  if (filter === 'active') return order.status !== 'delivered';
+  if (filter === 'delivered') return order.status === 'delivered';
+  return true;
+}
+
+/** "21 Dec" from a stored YYYY-MM-DD day. */
+function formatDay(day: string): string {
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return day || 'not set';
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(date);
+}
+
+/** Stages that email the customer when an order reaches them. */
+const EMAILED_STAGES: readonly OrderStatus[] = ['shipped', 'out_for_delivery', 'delivered'];
 
 
 function formatDateTime(iso: string): string {
   try {
-    return new Intl.DateTimeFormat('en-US', {
+    return new Intl.DateTimeFormat('en-GB', {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -38,31 +79,38 @@ function stageLabel(status: OrderStatus): string {
   return ORDER_STAGES.find((s) => s.key === status)?.label ?? status;
 }
 
-/**
- * Admin Order Tracking & Customer Messaging workspace inside `/admin`.
- * Supports manual stage updates today and optional carrier tracking fields for future automation.
- */
-export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersManagerProps) {
+/** Paid orders: move each one along, change its delivery date, or message the customer. */
+export function OrdersManager({
+  initialOrders,
+  initialFilter,
+  initialOrderId,
+  onUpdated,
+  onNotify,
+}: OrdersManagerProps) {
   const { getIdToken } = useAuth();
 
   const [orders, setOrders] = useState<LinoxOrder[]>(initialOrders);
-  const [filter, setFilter] = useState<OrderFilter>('all');
+  const [filter, setFilter] = useState<OrderFilter>(initialFilter);
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState<string>(initialOrders[0]?.id ?? '');
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const today = localDay(new Date());
+  const firstOrder =
+    initialOrders.find((o) => o.id === initialOrderId) ??
+    initialOrders.find((o) => matchesFilter(o, initialFilter, today));
+  const [selectedId, setSelectedId] = useState<string>(firstOrder?.id ?? '');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(initialOrderId));
   const [refreshing, setRefreshing] = useState(false);
 
   // Tracking form state synced when selecting an order
   const [draftStatus, setDraftStatus] = useState<OrderStatus>(
-    initialOrders[0]?.status ?? 'confirmed'
+    firstOrder?.status ?? 'confirmed'
   );
-  const [draftEta, setDraftEta] = useState<string>(initialOrders[0]?.estimatedDelivery ?? '');
-  const [draftCarrier, setDraftCarrier] = useState<string>(initialOrders[0]?.carrier ?? '');
+  const [draftEta, setDraftEta] = useState<string>(firstOrder?.estimatedDelivery ?? '');
+  const [draftCarrier, setDraftCarrier] = useState<string>(firstOrder?.carrier ?? '');
   const [draftTrackingNo, setDraftTrackingNo] = useState<string>(
-    initialOrders[0]?.trackingNumber ?? ''
+    firstOrder?.trackingNumber ?? ''
   );
   const [draftTrackingUrl, setDraftTrackingUrl] = useState<string>(
-    initialOrders[0]?.trackingUrl ?? ''
+    firstOrder?.trackingUrl ?? ''
   );
   const [statusNote, setStatusNote] = useState('');
   const [notifyOnExtend, setNotifyOnExtend] = useState(true);
@@ -83,7 +131,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
   const [newAddress, setNewAddress] = useState('');
   const [newItemName, setNewItemName] = useState('');
   const [newItemSize, setNewItemSize] = useState('M');
-  const [newItemPrice, setNewItemPrice] = useState('199');
+  const [newItemPrice, setNewItemPrice] = useState('');
   const [creatingOrder, setCreatingOrder] = useState(false);
 
   const syncSelection = (ord: LinoxOrder | null, openDetail = false) => {
@@ -118,9 +166,9 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
       replaceOrders(list);
       const stillSelected = list.find((o) => o.id === selectedId) ?? list[0] ?? null;
       syncSelection(stillSelected);
-      onNotify('Orders list refreshed.');
+      onNotify('Orders are up to date.');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to refresh orders.');
+      onNotify(err instanceof Error ? err.message : 'Unable to refresh orders.', 'error');
     } finally {
       setRefreshing(false);
     }
@@ -129,29 +177,30 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((ord) => {
-      if (filter === 'active' && ord.status === 'delivered') return false;
-      if (filter === 'delivered' && ord.status !== 'delivered') return false;
-      if (filter === 'delayed' && (!ord.deliveryExtended || ord.status === 'delivered')) {
-        return false;
-      }
+      if (!matchesFilter(ord, filter, today)) return false;
       if (q) {
-        const hay = `${ord.orderNumber} ${ord.customerName} ${ord.customerEmail} ${ord.items
+        const hay = `${ord.orderNumber} ${ord.customerName} ${ord.customerEmail} ${ord.customerPhone ?? ''} ${ord.items
           .map((i) => i.name)
           .join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [orders, filter, search]);
+  }, [orders, filter, search, today]);
 
-  const activeOrder = useMemo(
-    () => orders.find((o) => o.id === selectedId) ?? filteredOrders[0] ?? null,
-    [orders, filteredOrders, selectedId]
-  );
+  const activeOrder = orders.find((o) => o.id === selectedId) ?? null;
 
-  const handleSaveTracking = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeOrder) return;
+  const saveTracking = async (status: OrderStatus) => {
+    if (!activeOrder || savingTracking) return;
+    if (
+      status !== activeOrder.status &&
+      EMAILED_STAGES.includes(status) &&
+      !window.confirm(
+        `Mark this order as ${stageLabel(status)}?\n\n${activeOrder.customerName} will get an email.`
+      )
+    ) {
+      return;
+    }
     setSavingTracking(true);
     try {
       const res = await adminFetch(
@@ -161,7 +210,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            status: draftStatus,
+            status,
             statusNote: statusNote.trim() || undefined,
             estimatedDelivery: draftEta || undefined,
             carrier: draftCarrier.trim() ? draftCarrier.trim() : null,
@@ -178,9 +227,9 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
       const next = orders.map((o) => (o.id === data.order!.id ? data.order! : o));
       replaceOrders(next);
       syncSelection(data.order);
-      onNotify(`Updated ${data.order.orderNumber} to ${stageLabel(data.order.status)}.`);
+      onNotify(`${data.order.customerName}’s order is saved as ${stageLabel(data.order.status)}.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to save tracking update.');
+      onNotify(err instanceof Error ? err.message : 'Unable to save tracking update.', 'error');
     } finally {
       setSavingTracking(false);
     }
@@ -226,7 +275,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
     e.preventDefault();
     if (!activeOrder) return;
     if (!msgBody.trim()) {
-      onNotify('Enter a message before sending.');
+      onNotify('Write a message first.', 'error');
       return;
     }
     setSendingMsg(true);
@@ -257,7 +306,7 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
       setMsgNewEta('');
       onNotify(`Message sent to ${data.order.customerName} on ${data.order.orderNumber}.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to send message.');
+      onNotify(err instanceof Error ? err.message : 'Unable to send message.', 'error');
     } finally {
       setSendingMsg(false);
     }
@@ -265,13 +314,13 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
 
   const handleCreateManualOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    const price = Number(newItemPrice);
+    const price = newItemPrice.trim() === '' ? Number.NaN : Number(newItemPrice);
     if (!newCustomerName.trim() || !newCustomerEmail.trim() || !newAddress.trim() || !newItemName.trim()) {
-      onNotify('Enter customer name, email, delivery address, and item name.');
+      onNotify('Fill in the name, email, address and product.', 'error');
       return;
     }
     if (!Number.isFinite(price) || price < 0) {
-      onNotify('Enter a valid item price.');
+      onNotify('Enter the price they paid.', 'error');
       return;
     }
 
@@ -309,496 +358,415 @@ export function OrdersManager({ initialOrders, onUpdated, onNotify }: OrdersMana
       setNewCustomerPhone('');
       setNewAddress('');
       setNewItemName('');
-      onNotify(`Logged order ${data.order.orderNumber} for ${data.order.customerName}.`);
+      setNewItemPrice('');
+      onNotify(`Added order ${data.order.orderNumber} for ${data.order.customerName}.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to log order.');
+      onNotify(err instanceof Error ? err.message : 'Unable to log order.', 'error');
     } finally {
       setCreatingOrder(false);
     }
   };
 
-  const counts = useMemo(() => {
-    let active = 0;
-    let delayed = 0;
-    let delivered = 0;
-    for (const o of orders) {
-      if (o.status === 'delivered') delivered += 1;
-      else {
-        active += 1;
-        if (o.deliveryExtended) delayed += 1;
-      }
-    }
-    return { total: orders.length, active, delayed, delivered };
-  }, [orders]);
+  const lateActive = activeOrder ? isOrderLate(activeOrder, today) : false;
+  const nextStage = activeOrder ? nextOrderStage(activeOrder.status) : null;
+  const detailsChanged =
+    activeOrder !== null &&
+    (draftStatus !== activeOrder.status ||
+      draftEta !== activeOrder.estimatedDelivery ||
+      draftCarrier !== (activeOrder.carrier ?? '') ||
+      draftTrackingNo !== (activeOrder.trackingNumber ?? '') ||
+      draftTrackingUrl !== (activeOrder.trackingUrl ?? '') ||
+      statusNote.trim() !== '');
 
   return (
-    <div className="adm-home-wrap">
-      <div className="adm-panel adm-home-bar">
-        <div className="adm-home-bar-meta">
-          <span className="adm-badge adm-badge--ready">Manual &amp; Carrier Ready</span>
-          <span className="adm-meta-line">
-            {counts.active} active · {counts.delayed} delayed · {counts.delivered} delivered
-          </span>
+    <div className="adm-section-stack">
+      <div className="adm-orders-bar">
+        <div className="adm-scroll-pills" role="group" aria-label="Filter orders">
+          {ORDER_FILTERS.map((option) => {
+            const count = orders.filter((o) => matchesFilter(o, option.key, today)).length;
+            return (
+              <button
+                key={option.key}
+                type="button"
+                className={`adm-pill-btn${filter === option.key ? ' is-on' : ''}`}
+                aria-pressed={filter === option.key}
+                onClick={() => setFilter(option.key)}
+              >
+                {option.label} <span className="adm-pill-count">{count}</span>
+              </button>
+            );
+          })}
         </div>
-        <div className="adm-banner-actions">
+        <div className="adm-orders-actions">
           <button
             type="button"
             className="adm-btn"
             disabled={refreshing}
             onClick={() => void refreshOrders()}
           >
-            {refreshing ? 'Refreshing…' : 'Refresh Orders'}
+            {refreshing ? 'Checking…' : 'Check for new'}
           </button>
           <button
             type="button"
-            className="adm-btn adm-btn--primary"
+            className="adm-btn"
+            aria-expanded={createOpen}
             onClick={() => setCreateOpen((open) => !open)}
           >
-            {createOpen ? 'Close Form' : '+ Log Paid Order'}
+            {createOpen ? 'Close form' : 'Add an order'}
           </button>
         </div>
       </div>
 
       {createOpen && (
-        <section className="adm-panel">
-          <div className="adm-panel-head">
-            <div>
-              <h2>Log Paid Order Manually</h2>
-              <span className="adm-panel-sub">
-                Record an offline or direct-payment order so the customer can track it on /orders
-              </span>
-            </div>
+        <form className="adm-panel adm-form" onSubmit={handleCreateManualOrder}>
+          <h2>Add an order paid outside the store</h2>
+          <p className="adm-panel-sub">
+            For cash, transfer or DM sales. The customer can then follow it on the Track Orders page.
+          </p>
+          <div className="adm-field-row">
+            <TextField label="Customer name" value={newCustomerName} onChange={setNewCustomerName} />
+            <TextField label="Email" value={newCustomerEmail} onChange={setNewCustomerEmail} />
           </div>
-          <form className="adm-form" onSubmit={handleCreateManualOrder}>
-            <div className="adm-field-row">
-              <label className="adm-field">
-                <span className="adm-field-label">Customer Name</span>
-                <input
-                  className="adm-input"
-                  type="text"
-                  placeholder="Alex Rivera"
-                  value={newCustomerName}
-                  onChange={(e) => setNewCustomerName(e.target.value)}
-                />
-              </label>
-              <label className="adm-field">
-                <span className="adm-field-label">Customer Email</span>
-                <input
-                  className="adm-input"
-                  type="email"
-                  placeholder="alex@example.com"
-                  value={newCustomerEmail}
-                  onChange={(e) => setNewCustomerEmail(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="adm-field-row">
-              <label className="adm-field">
-                <span className="adm-field-label">Delivery Phone / Call Number</span>
-                <input
-                  className="adm-input"
-                  type="tel"
-                  placeholder="+234 800 000 0000"
-                  value={newCustomerPhone}
-                  onChange={(e) => setNewCustomerPhone(e.target.value)}
-                />
-              </label>
-              <label className="adm-field">
-                <span className="adm-field-label">Delivery Address</span>
-                <input
-                  className="adm-input"
-                  type="text"
-                  placeholder="142 Mercer St, Apt 4B, Lagos"
-                  value={newAddress}
-                  onChange={(e) => setNewAddress(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="adm-field-row">
-              <label className="adm-field">
-                <span className="adm-field-label">Piece Name</span>
-                <input
-                  className="adm-input"
-                  type="text"
-                  placeholder="LINØX Red Varsity Zip"
-                  value={newItemName}
-                  onChange={(e) => setNewItemName(e.target.value)}
-                />
-              </label>
-              <div className="adm-field-row">
-                <label className="adm-field">
-                  <span className="adm-field-label">Size</span>
-                  <input
-                    className="adm-input"
-                    type="text"
-                    value={newItemSize}
-                    onChange={(e) => setNewItemSize(e.target.value)}
-                  />
-                </label>
-                <label className="adm-field">
-                  <span className="adm-field-label">Price (NGN)</span>
-                  <input
-                    className="adm-input"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={newItemPrice}
-                    onChange={(e) => setNewItemPrice(e.target.value)}
-                  />
-                </label>
-              </div>
-            </div>
-            <div>
-              <button type="submit" className="adm-btn adm-btn--primary" disabled={creatingOrder}>
-                {creatingOrder ? 'Creating…' : 'Create Trackable Order'}
-              </button>
-            </div>
-          </form>
-        </section>
+          <div className="adm-field-row">
+            <TextField
+              label="Phone (optional)"
+              value={newCustomerPhone}
+              onChange={setNewCustomerPhone}
+            />
+            <TextField label="Delivery address" value={newAddress} onChange={setNewAddress} />
+          </div>
+          <TextField label="Product" value={newItemName} onChange={setNewItemName} />
+          <div className="adm-field-row">
+            <TextField label="Size" value={newItemSize} onChange={setNewItemSize} />
+            <TextField
+              label="Price in naira"
+              value={newItemPrice}
+              onChange={(value) => setNewItemPrice(value.replace(/[^0-9.]/g, ''))}
+            />
+          </div>
+          <div>
+            <button type="submit" className="adm-btn adm-btn--primary" disabled={creatingOrder}>
+              {creatingOrder ? 'Adding…' : 'Add order'}
+            </button>
+          </div>
+        </form>
       )}
 
       <div className={`adm-orders-split${mobileDetailOpen && activeOrder ? ' is-mobile-detail' : ''}`}>
-        <section className="adm-panel adm-orders-list-panel">
-          <div className="adm-panel-head">
-            <div>
-              <h2>Customer Orders ({filteredOrders.length})</h2>
-              <span className="adm-panel-sub">Select an order to update stage or message customer</span>
-            </div>
-            <input
-              className="adm-search"
-              type="search"
-              placeholder="Search LNX-#, email…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <div className="adm-scroll-pills" style={{ marginBottom: 12 }}>
-            {(
-              [
-                { key: 'all', label: `All (${counts.total})` },
-                { key: 'active', label: `Active (${counts.active})` },
-                { key: 'delayed', label: `Extended (${counts.delayed})` },
-                { key: 'delivered', label: `Delivered (${counts.delivered})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                className={`adm-pill-btn${filter === tab.key ? ' is-on' : ''}`}
-                onClick={() => setFilter(tab.key)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
+        <section className="adm-orders-list-panel" aria-label="Orders">
+          <input
+            className="adm-input"
+            type="search"
+            placeholder="Search name, phone or order number"
+            aria-label="Search orders"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
           {filteredOrders.length === 0 ? (
-            <p className="adm-meta-line" style={{ padding: '16px 4px' }}>
-              No orders match this filter yet. Customers placing orders from the styling bag or
-              orders logged via “+ Log Paid Order” appear here instantly.
+            <p className="adm-all-clear">
+              {orders.length === 0
+                ? 'No orders yet. Paid orders show up here.'
+                : 'No orders here. Choose All to see every order.'}
             </p>
           ) : (
-            <div className="adm-list">
+            <ul className="adm-orders">
               {filteredOrders.map((ord) => {
-                const isSelected = activeOrder?.id === ord.id;
+                const late = isOrderLate(ord, today);
                 return (
-                  <button
-                    key={ord.id}
-                    type="button"
-                    className={`adm-look-row adm-order-card${isSelected ? ' is-selected' : ''}`}
-                    onClick={() => syncSelection(ord, true)}
-                  >
-                    <div className="adm-order-card-top">
-                      <strong>{ord.orderNumber}</strong>
-                      <span
-                        className={`adm-badge${
-                          ord.status === 'delivered'
-                            ? ' adm-badge--ready'
-                            : ord.deliveryExtended
-                              ? ' adm-badge--failed'
-                              : ' adm-badge--processing'
-                        }`}
-                      >
-                        {stageLabel(ord.status)}
+                  <li key={ord.id}>
+                    <button
+                      type="button"
+                      className={activeOrder?.id === ord.id ? 'is-on' : undefined}
+                      aria-pressed={activeOrder?.id === ord.id}
+                      onClick={() => syncSelection(ord, true)}
+                    >
+                      <span className="adm-order-line">
+                        <strong>{ord.customerName}</strong>
+                        <b>{formatMoney(ord.subtotal)}</b>
                       </span>
-                    </div>
-                    <div className="adm-meta-line">
-                      {ord.customerName} · {ord.customerEmail}
-                      {ord.customerPhone ? ` · ${ord.customerPhone}` : ''}
-                    </div>
-                    <div className="adm-order-card-foot">
-                      <span>
-                        {ord.items.reduce((s, i) => s + i.quantity, 0)} items ·{' '}
-                        {formatMoney(ord.subtotal)}
+                      <span className="adm-order-line">
+                        <span>
+                          {ORDER_STAGES[ORDER_STAGE_INDEX[ord.status]].shortLabel}, {ord.orderNumber}
+                        </span>
+                        {ord.status !== 'delivered' && (
+                          <span className={late ? 'adm-late' : undefined}>
+                            {late ? 'Was due' : 'Due'} {formatDay(ord.estimatedDelivery)}
+                          </span>
+                        )}
                       </span>
-                      <span>ETA {ord.estimatedDelivery}</span>
-                    </div>
-                  </button>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           )}
         </section>
 
-        <section className="adm-panel adm-orders-detail-panel">
+        <section className="adm-panel adm-orders-detail-panel" aria-label="Order details">
           {!activeOrder ? (
-            <div style={{ padding: '24px 8px' }}>
-              <h2 style={{ margin: '0 0 6px' }}>Select an order</h2>
-              <p className="adm-panel-sub">
-                Choose a customer order on the left to update tracking progress, extend delivery
-                dates, or send a direct update message.
-              </p>
-            </div>
+            <p className="adm-all-clear">Choose an order to see it here.</p>
           ) : (
             <div className="adm-form">
               <button
                 type="button"
-                className="adm-btn adm-btn--sm adm-orders-back-btn"
+                className="adm-btn adm-orders-back-btn"
                 onClick={() => setMobileDetailOpen(false)}
               >
-                ← Back to Orders ({filteredOrders.length})
+                Back to all orders
               </button>
-              <div className="adm-panel-head" style={{ marginBottom: 4 }}>
+
+              <div className="adm-order-head">
                 <div>
-                  <h2>
-                    {activeOrder.orderNumber} · {activeOrder.customerName}
-                  </h2>
-                  <span className="adm-panel-sub">
-                    Placed {formatDateTime(activeOrder.paidAt ?? activeOrder.createdAt)} · {activeOrder.customerEmail}
-                  </span>
+                  <h2>{activeOrder.customerName}</h2>
+                  <p>
+                    {activeOrder.orderNumber}, paid{' '}
+                    {formatDateTime(activeOrder.paidAt ?? activeOrder.createdAt)}
+                  </p>
                 </div>
-                <span className="adm-badge adm-badge--ready">
-                  Paid {formatMoney(activeOrder.subtotal)}
-                </span>
+                <strong>{formatMoney(activeOrder.subtotal)}</strong>
               </div>
 
-              <div className="adm-subcard">
-                <div className="adm-meta-line" style={{ marginBottom: 6 }}>
-                  <strong>Shipping to:</strong> {activeOrder.shippingAddress}
-                </div>
-                {activeOrder.customerPhone && (
-                  <div className="adm-meta-line" style={{ marginBottom: 6 }}>
-                    <strong>Delivery call number:</strong> {activeOrder.customerPhone}
-                  </div>
-                )}
-                <div className="adm-meta-line">
-                  <strong>Items:</strong>{' '}
-                  {activeOrder.items
-                    .map(
-                      (i) =>
-                        `${i.name}${i.size ? ` (${i.size})` : ''} ×${i.quantity} (${formatMoney(i.price)})`
-                    )
-                    .join(' · ')}
-                </div>
-              </div>
+              <ol className="adm-stage-rail" aria-label="Order progress">
+                {ORDER_STAGES.map((stage, i) => {
+                  const at = ORDER_STAGE_INDEX[activeOrder.status];
+                  return (
+                    <li
+                      key={stage.key}
+                      className={i < at ? 'is-done' : i === at ? 'is-now' : undefined}
+                      aria-current={i === at ? 'step' : undefined}
+                    >
+                      {i === at ? <HangerIcon /> : <i aria-hidden="true" />}
+                      <span>{stage.shortLabel}</span>
+                    </li>
+                  );
+                })}
+              </ol>
 
-              <form className="adm-form" onSubmit={handleSaveTracking}>
-                <div className="adm-field">
-                  <span className="adm-field-label">Tracking Stage (Manual or Carrier)</span>
-                  <div className="adm-pills">
-                    {ORDER_STAGES.map((stage) => (
-                      <button
-                        key={stage.key}
-                        type="button"
-                        className={`adm-pill-btn${draftStatus === stage.key ? ' is-on' : ''}`}
-                        onClick={() => setDraftStatus(stage.key)}
-                      >
-                        {stage.shortLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              {activeOrder.stockShortage && (
+                <p className="adm-order-late" role="alert">
+                  Paid for after it sold out:{' '}
+                  {activeOrder.stockShortage.map((s) => `${s.pieces} × ${s.name}`).join(', ')}. Restock
+                  it, or refund the customer in Paystack.
+                </p>
+              )}
 
-                <div className="adm-field-row">
-                  <label className="adm-field">
-                    <span className="adm-field-label">Estimated Delivery Date</span>
-                    <input
-                      className="adm-input"
-                      type="date"
-                      value={draftEta}
-                      onChange={(e) => setDraftEta(e.target.value)}
-                    />
-                  </label>
-                  <label className="adm-field">
-                    <span className="adm-field-label">Timeline Note (optional)</span>
-                    <input
-                      className="adm-input"
-                      type="text"
-                      placeholder="e.g. Handed to DHL courier"
-                      value={statusNote}
-                      onChange={(e) => setStatusNote(e.target.value)}
-                    />
-                  </label>
-                </div>
+              {lateActive && (
+                <p className="adm-order-late">
+                  This was due {formatDay(activeOrder.estimatedDelivery)}. Move it along, or set a
+                  new date under Change delivery details.
+                </p>
+              )}
 
-                <label className="adm-check">
-                  <input
-                    type="checkbox"
-                    checked={notifyOnExtend}
-                    onChange={(e) => setNotifyOnExtend(e.target.checked)}
-                  />
-                  <span>Automatically post a customer notice if I extend the delivery date</span>
-                </label>
-
-                <details className="adm-advanced">
-                  <summary>Optional Courier / Auto-Tracking Fields (for when you ship via carrier)</summary>
-                  <div className="adm-field-row">
-                    <label className="adm-field">
-                      <span className="adm-field-label">Courier Name</span>
-                      <input
-                        className="adm-input"
-                        type="text"
-                        placeholder="DHL / FedEx / UPS / Local Rider"
-                        value={draftCarrier}
-                        onChange={(e) => setDraftCarrier(e.target.value)}
-                      />
-                    </label>
-                    <label className="adm-field">
-                      <span className="adm-field-label">Tracking Code</span>
-                      <input
-                        className="adm-input"
-                        type="text"
-                        placeholder="e.g. 1Z999AA10123456784"
-                        value={draftTrackingNo}
-                        onChange={(e) => setDraftTrackingNo(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  <label className="adm-field">
-                    <span className="adm-field-label">Carrier Tracking Link (https://…)</span>
-                    <input
-                      className="adm-input"
-                      type="url"
-                      placeholder="https://www.dhl.com/en/express/tracking.html?AWB=…"
-                      value={draftTrackingUrl}
-                      onChange={(e) => setDraftTrackingUrl(e.target.value)}
-                    />
-                  </label>
-                </details>
-
-                <div>
+              {nextStage && (
+                <div className="adm-next">
                   <button
-                    type="submit"
+                    type="button"
                     className="adm-btn adm-btn--primary"
                     disabled={savingTracking}
+                    onClick={() => void saveTracking(nextStage)}
                   >
-                    {savingTracking ? 'Saving…' : 'Save Tracking Update'}
+                    {savingTracking
+                      ? 'Saving…'
+                      : `Mark as ${ORDER_STAGES[ORDER_STAGE_INDEX[nextStage]].shortLabel}`}
                   </button>
+                  <span>
+                    {EMAILED_STAGES.includes(nextStage)
+                      ? 'The customer gets an email.'
+                      : 'No email is sent for this step.'}
+                  </span>
                 </div>
-              </form>
+              )}
 
-              <hr className="adm-divider" />
-
-              <form className="adm-form" onSubmit={handleSendMessage}>
-                <div className="adm-panel-head" style={{ marginBottom: 2 }}>
-                  <div>
-                    <h2>Message Customer</h2>
-                    <span className="adm-panel-sub">
-                      Shown directly on their /orders tracking page (great for delivery extensions)
+              <ul className="adm-order-items" aria-label="What they bought">
+                {activeOrder.items.map((item, i) => (
+                  <li key={`${item.id}-${i}`}>
+                    <span className="adm-product-photo">
+                      {item.imageUrl && <img src={item.imageUrl} alt="" loading="lazy" />}
                     </span>
-                  </div>
-                </div>
+                    <span>
+                      <strong>{item.name}</strong>
+                      <span>
+                        {item.size ? `Size ${item.size}, ` : ''}quantity {item.quantity}
+                      </span>
+                    </span>
+                    <b>{formatMoney(item.price * item.quantity)}</b>
+                  </li>
+                ))}
+              </ul>
 
-                <div className="adm-pills">
-                  <button
-                    type="button"
-                    className="adm-pill-btn"
-                    onClick={() => applyTemplate('delay')}
-                  >
-                    Template: Extend delivery (+3d)
-                  </button>
-                  <button
-                    type="button"
-                    className="adm-pill-btn"
-                    onClick={() => applyTemplate('shipped')}
-                  >
-                    Template: Order dispatched
-                  </button>
-                  <button
-                    type="button"
-                    className="adm-pill-btn"
-                    onClick={() => applyTemplate('address')}
-                  >
-                    Template: Confirm address
-                  </button>
-                </div>
-
-                <div className="adm-field-row">
-                  <label className="adm-field">
-                    <span className="adm-field-label">Message Type</span>
-                    <select
-                      className="adm-select"
-                      value={msgKind}
-                      onChange={(e) => setMsgKind(e.target.value as OrderMessageKind)}
-                    >
-                      <option value="delay">Delivery Extension / Delay</option>
-                      <option value="update">Order Update</option>
-                      <option value="note">Studio Note</option>
-                    </select>
-                  </label>
-                  <label className="adm-field">
-                    <span className="adm-field-label">New Estimated Delivery (optional)</span>
-                    <input
-                      className="adm-input"
-                      type="date"
-                      value={msgNewEta}
-                      onChange={(e) => setMsgNewEta(e.target.value)}
-                    />
-                  </label>
-                </div>
-
-                <label className="adm-field">
-                  <span className="adm-field-label">Message Subject</span>
-                  <input
-                    className="adm-input"
-                    type="text"
-                    placeholder="e.g. Delivery Date Extended"
-                    value={msgTitle}
-                    onChange={(e) => setMsgTitle(e.target.value)}
-                  />
-                </label>
-
-                <label className="adm-field">
-                  <span className="adm-field-label">Message to {activeOrder.customerName}</span>
-                  <textarea
-                    className="adm-textarea"
-                    rows={3}
-                    placeholder="Explain what happened and the new expected delivery window…"
-                    value={msgBody}
-                    onChange={(e) => setMsgBody(e.target.value)}
-                  />
-                </label>
-
+              <dl className="adm-order-contact">
                 <div>
-                  <button type="submit" className="adm-btn adm-btn--primary" disabled={sendingMsg}>
-                    {sendingMsg ? 'Sending…' : 'Send Message to Customer'}
-                  </button>
+                  <dt>Deliver to</dt>
+                  <dd>{activeOrder.shippingAddress}</dd>
                 </div>
-              </form>
+                {activeOrder.customerPhone && (
+                  <div>
+                    <dt>Phone</dt>
+                    <dd>
+                      <a href={`tel:${activeOrder.customerPhone}`}>{activeOrder.customerPhone}</a>
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Email</dt>
+                  <dd>
+                    <a href={`mailto:${activeOrder.customerEmail}`}>{activeOrder.customerEmail}</a>
+                  </dd>
+                </div>
+              </dl>
+
+              <details className="adm-more">
+                <summary>Change delivery details</summary>
+                <form
+                  className="adm-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void saveTracking(draftStatus);
+                  }}
+                >
+                  <div className="adm-field-row">
+                    <label className="adm-field">
+                      <span className="adm-field-label">Order step</span>
+                      <select
+                        className="adm-select"
+                        value={draftStatus}
+                        onChange={(e) => setDraftStatus(e.target.value as OrderStatus)}
+                      >
+                        {ORDER_STAGES.map((stage) => (
+                          <option key={stage.key} value={stage.key}>
+                            {stage.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="adm-field">
+                      <span className="adm-field-label">Delivery date</span>
+                      <input
+                        className="adm-input"
+                        type="date"
+                        value={draftEta}
+                        onChange={(e) => setDraftEta(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <label className="adm-switch">
+                    <input
+                      type="checkbox"
+                      checked={notifyOnExtend}
+                      onChange={(e) => setNotifyOnExtend(e.target.checked)}
+                    />
+                    <span>
+                      <strong>Tell the customer if I move the date later</strong>
+                    </span>
+                  </label>
+                  <TextField
+                    label="Note on their tracking page (optional)"
+                    placeholder="Handed to DHL"
+                    value={statusNote}
+                    onChange={setStatusNote}
+                  />
+                  <div className="adm-field-row">
+                    <TextField
+                      label="Courier (optional)"
+                      placeholder="DHL, GIG, local rider"
+                      value={draftCarrier}
+                      onChange={setDraftCarrier}
+                    />
+                    <TextField
+                      label="Tracking number (optional)"
+                      value={draftTrackingNo}
+                      onChange={setDraftTrackingNo}
+                    />
+                  </div>
+                  <TextField
+                    label="Courier’s tracking link (optional)"
+                    placeholder="https://"
+                    value={draftTrackingUrl}
+                    onChange={setDraftTrackingUrl}
+                  />
+                  <div>
+                    <button
+                      type="submit"
+                      className="adm-btn adm-btn--primary"
+                      disabled={savingTracking || !detailsChanged}
+                    >
+                      {savingTracking ? 'Saving…' : 'Save delivery details'}
+                    </button>
+                  </div>
+                </form>
+              </details>
+
+              <details className="adm-more">
+                <summary>Message the customer</summary>
+                <form className="adm-form" onSubmit={handleSendMessage}>
+                  <p>They get this by email and on their tracking page.</p>
+                  <div className="adm-chips" role="group" aria-label="Start from a ready-made message">
+                    <button type="button" className="adm-chip" onClick={() => applyTemplate('delay')}>
+                      Delivery is late
+                    </button>
+                    <button
+                      type="button"
+                      className="adm-chip"
+                      onClick={() => applyTemplate('shipped')}
+                    >
+                      It’s on the way
+                    </button>
+                    <button
+                      type="button"
+                      className="adm-chip"
+                      onClick={() => applyTemplate('address')}
+                    >
+                      Check the address
+                    </button>
+                  </div>
+                  <TextField label="Subject" value={msgTitle} onChange={setMsgTitle} />
+                  <TextField label="Message" rows={4} value={msgBody} onChange={setMsgBody} />
+                  <div className="adm-field-row">
+                    <label className="adm-field">
+                      <span className="adm-field-label">Type</span>
+                      <select
+                        className="adm-select"
+                        value={msgKind}
+                        onChange={(e) => setMsgKind(e.target.value as OrderMessageKind)}
+                      >
+                        <option value="delay">Delay</option>
+                        <option value="update">Update</option>
+                        <option value="note">Note</option>
+                      </select>
+                    </label>
+                    <label className="adm-field">
+                      <span className="adm-field-label">New delivery date (optional)</span>
+                      <input
+                        className="adm-input"
+                        type="date"
+                        value={msgNewEta}
+                        onChange={(e) => setMsgNewEta(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div>
+                    <button type="submit" className="adm-btn adm-btn--primary" disabled={sendingMsg}>
+                      {sendingMsg ? 'Sending…' : 'Send message'}
+                    </button>
+                  </div>
+                </form>
+              </details>
 
               {activeOrder.messages.length > 0 && (
-                <div className="adm-subcard">
-                  <div className="adm-field-label" style={{ marginBottom: 8 }}>
-                    Sent Messages ({activeOrder.messages.length})
-                  </div>
-                  <div className="adm-list">
+                <details className="adm-more">
+                  <summary>Messages sent ({activeOrder.messages.length})</summary>
+                  <ul className="adm-messages">
                     {activeOrder.messages.map((m) => (
-                      <div key={m.id} className="adm-job-row">
-                        <div className="adm-job-head">
-                          <span>{m.title}</span>
-                          <span className="adm-meta-line">
-                            {m.readByCustomer ? 'Seen by customer' : 'Unread'} ·{' '}
-                            {formatDateTime(m.createdAt)}
-                          </span>
-                        </div>
-                        <div className="adm-meta-line" style={{ color: '#3c454a' }}>
-                          {m.body}
-                        </div>
-                      </div>
+                      <li key={m.id}>
+                        <strong>{m.title}</strong>
+                        <p>{m.body}</p>
+                        <span>
+                          {formatDateTime(m.createdAt)}, {m.readByCustomer ? 'seen' : 'not seen yet'}
+                        </span>
+                      </li>
                     ))}
-                  </div>
-                </div>
+                  </ul>
+                </details>
               )}
             </div>
           )}

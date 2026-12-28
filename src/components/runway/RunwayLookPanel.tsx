@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import type { StoreNavigateDetail } from '@/lib/collection-gallery';
 import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
 import {
@@ -28,6 +28,7 @@ export function RunwayLookPanel({
   bundleDiscountPct = 10,
 }: RunwayLookPanelProps) {
   const safeDiscount = Math.max(0, Math.min(80, bundleDiscountPct));
+  const [selectedProdImages, setSelectedProdImages] = useState<Record<string, string>>({});
   const firstValidCount = looks[0]
     ? looks[0].pins.filter((pin) => {
         const prod = products[pin.productId];
@@ -130,6 +131,9 @@ export function RunwayLookPanel({
                   const piecesLabel = formatAvailablePiecesLabel(prod.availablePieces, soldOut);
                   const defaultSize = firstAvailableSize(prod.sizes, prod);
                   const isExternal = prod.url.startsWith('http');
+                  const showNewTag = Boolean(pin.isNew || prod.isNew);
+                  const prodGallery = prod.images && prod.images.length > 1 ? prod.images : [];
+                  const activeProdImg = selectedProdImages[`${look.key}-${prod.id}`] ?? prod.image;
                   const pickerId = `Picker-${RUNWAY_ID_BASE}-look_${look.key}-${n}`;
                   const radioName = `Opt-${RUNWAY_ID_BASE}-look_${look.key}-${n}-1`;
                   return (
@@ -141,9 +145,9 @@ export function RunwayLookPanel({
                       style={{ '--i': n } as React.CSSProperties}
                       data-title={prod.name}
                     >
-                      {pin.isNew && (
+                      {showNewTag && (
                         <span className="rw__tag">
-                          <span className="rw__tag-text">New</span>
+                          <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
                         </span>
                       )}
                       <a
@@ -156,13 +160,28 @@ export function RunwayLookPanel({
                         onClick={(e) => navigateToStorePiece(e, prod)}
                       >
                         <img
-                          src={prod.image}
+                          src={activeProdImg}
                           width={prod.w}
                           height={prod.h}
                           loading="lazy"
                           decoding="async"
                           alt=""
                         />
+                        {(soldOut || hasDiscount) && (
+                          <span
+                            className={`rw__media-badge${showNewTag ? ' has-new-tag' : ''}`}
+                          >
+                            {soldOut ? (
+                              <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                                Sold out
+                              </span>
+                            ) : (
+                              <span className="lx-tag lx-tag--sm lx-tag--discount">
+                                {discountPct}% off
+                              </span>
+                            )}
+                          </span>
+                        )}
                         <span className="rw__num">{n}</span>
                       </a>
                       <div className="rw__info">
@@ -179,14 +198,13 @@ export function RunwayLookPanel({
                         <span className="rw__price">
                           {hasDiscount ? (
                             <>
+                              <strong className="rw__price-current">{formatMoney(effectivePrice)}</strong>
                               <s className="rw__price-orig">{prod.priceStr}</s>
-                              <span>{formatMoney(effectivePrice)}</span>
-                              <span className="rw__discount-tag">-{discountPct}%</span>
                             </>
                           ) : (
                             <span>{prod.priceStr}</span>
                           )}
-                          {soldOut && <span className="rw__soldout">Sold out</span>}
+                          {soldOut && <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>}
                           {!soldOut && piecesLabel && (
                             <span className="rw__pieces-tag">{piecesLabel}</span>
                           )}
@@ -256,7 +274,7 @@ export function RunwayLookPanel({
                         <div className="rw__picker-head">
                           <div className="rw__picker-thumb">
                             <img
-                              src={prod.image}
+                              src={activeProdImg}
                               width={160}
                               height={prod.sh}
                               loading="lazy"
@@ -265,12 +283,17 @@ export function RunwayLookPanel({
                             />
                           </div>
                           <div className="rw__picker-meta">
+                            {hasDiscount && (
+                              <span className="lx-tag lx-tag--sm lx-tag--discount" style={{ alignSelf: 'flex-start', marginBottom: 4 }}>
+                                {discountPct}% off
+                              </span>
+                            )}
                             <span className="rw__picker-title">{prod.name}</span>
                             <span className="rw__picker-price">
                               {hasDiscount ? (
                                 <>
-                                  <s className="rw__price-orig">{prod.priceStr}</s>{' '}
-                                  {formatMoney(effectivePrice)} (-{discountPct}%)
+                                  <strong className="rw__price-current">{formatMoney(effectivePrice)}</strong>{' '}
+                                  <s className="rw__price-orig">{prod.priceStr}</s>
                                 </>
                               ) : (
                                 prod.priceStr
@@ -297,6 +320,30 @@ export function RunwayLookPanel({
                             </svg>
                           </button>
                         </div>
+                        {prodGallery.length > 1 && (
+                          <div className="rw__picker-gallery" role="group" aria-label={`Photos of ${prod.name}`}>
+                            {prodGallery.map((imgUrl, gIdx) => {
+                              const isActive = activeProdImg === imgUrl;
+                              return (
+                                <button
+                                  key={`${prod.id}-g-${gIdx}`}
+                                  type="button"
+                                  className={`rw__picker-gthumb${isActive ? ' is-on' : ''}`}
+                                  aria-label={`View photo ${gIdx + 1}`}
+                                  aria-pressed={isActive}
+                                  onClick={() =>
+                                    setSelectedProdImages((prev) => ({
+                                      ...prev,
+                                      [`${look.key}-${prod.id}`]: imgUrl,
+                                    }))
+                                  }
+                                >
+                                  <img src={imgUrl} alt="" loading="lazy" />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         <fieldset className="rw__opt">
                           <legend className="rw__opt-name">{prod.legend}</legend>
                           <div className="rw__pills">

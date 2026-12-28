@@ -1,13 +1,16 @@
 import { NextResponse } from 'next/server';
 import { getUserProfileServer } from '@/lib/firebase-admin';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import {
+  adminSignInHint,
   buildSessionCookieOptions,
   createSessionFromIdToken,
   getSessionFromRequest,
   isSameOriginRequest,
+  revokeAdminSessions,
   sessionToAuthUser,
 } from '@/lib/session';
-import type { AuthProviderKind, AuthUser } from '@/types/auth';
+import type { AuthUser } from '@/types/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -15,7 +18,11 @@ export const dynamic = 'force-dynamic';
 async function hydrateAuthUserWithProfile(
   session: NonNullable<Awaited<ReturnType<typeof getSessionFromRequest>>>
 ): Promise<AuthUser> {
-  const baseUser = sessionToAuthUser(session);
+  const adminHint = adminSignInHint(session);
+  const baseUser: AuthUser = {
+    ...sessionToAuthUser(session),
+    ...(adminHint ? { adminHint } : {}),
+  };
   try {
     const profile = await getUserProfileServer({
       uid: session.uid,
@@ -76,11 +83,23 @@ export async function POST(req: Request) {
     );
   }
 
+  // Generous: many phones share one IP on Nigerian mobile networks.
+  const limit = checkRateLimit({
+    key: `session:ip:${getClientIp(req)}`,
+    limit: 60,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: 'RATE_LIMITED', message: 'Too many sign-in attempts. Please wait a few minutes.' },
+      { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(limit.retryAfterSec) } }
+    );
+  }
+
   try {
     const body = (await req.json()) as {
       idToken?: unknown;
       fullName?: unknown;
-      provider?: unknown;
     };
 
     if (typeof body?.idToken !== 'string' || !body.idToken.trim()) {
@@ -91,10 +110,8 @@ export async function POST(req: Request) {
     }
 
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : undefined;
-    const provider: AuthProviderKind | undefined =
-      body.provider === 'google' || body.provider === 'password' ? body.provider : undefined;
 
-    const created = await createSessionFromIdToken(body.idToken, { fullName, provider });
+    const created = await createSessionFromIdToken(body.idToken, { fullName });
     if (!created.ok) {
       return NextResponse.json(
         { error: created.code, message: created.message },
@@ -136,6 +153,8 @@ export async function DELETE(req: Request) {
       { status: 403 }
     );
   }
+
+  await revokeAdminSessions(await getSessionFromRequest(req));
 
   const res = NextResponse.json(
     { ok: true, authenticated: false },

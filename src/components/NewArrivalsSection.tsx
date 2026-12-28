@@ -9,9 +9,16 @@ import {
   isSizeAvailableForItem,
 } from '@/lib/product-availability';
 import type { RunwayProduct } from '@/types/catalog';
+import type { HomePoliciesConfig } from '@/types/homepage';
 import { useStylingBag } from '@/context/StylingBagContext';
 import { RailDetailModal } from './rail/RailDetailModal';
-import { NEW_ARRIVALS, arrivalHasAlpha, arrivalImage, arrivalProductId } from '@/lib/new-arrivals';
+import {
+  arrivalHasAlpha,
+  arrivalImage,
+  arrivalOptionImage,
+  arrivalOptionProductId,
+  resolveArrivals,
+} from '@/lib/new-arrivals';
 import { getSimilarArrivalItems } from '@/lib/similar-clothes';
 
 const PAPER_MASK = Array.from({ length: 256 }, (_, value) => value >= 218 && value <= 237 ? '0' : '1').join(' ');
@@ -19,18 +26,16 @@ const PAPER_MASK = Array.from({ length: 256 }, (_, value) => value >= 218 && val
 export function NewArrivalsSection({
   products,
   deletedProductIds,
+  policies,
 }: {
   products: Record<string, RunwayProduct>;
   deletedProductIds?: readonly string[];
+  policies?: HomePoliciesConfig;
 }) {
-  const visibleArrivals = useMemo(() => {
-    const deleted = new Set(deletedProductIds ?? []);
-    return NEW_ARRIVALS.filter((option) => {
-      const id = arrivalProductId(option.key);
-      if (deleted.has(id)) return false;
-      return !products[id]?.archived;
-    });
-  }, [products, deletedProductIds]);
+  const visibleArrivals = useMemo(
+    () => resolveArrivals(products, deletedProductIds),
+    [products, deletedProductIds]
+  );
 
   const count = visibleArrivals.length;
   const step = count > 0 ? (2 * Math.PI) / count : 1;
@@ -41,7 +46,6 @@ export function NewArrivalsSection({
 
   const [active, setActive] = useState(0);
   const [angle, setAngle] = useState(0);
-  const [face, setFace] = useState<'front' | 'back'>('front');
   const [size, setSize] = useState('M');
   const [status, setStatus] = useState('');
   const [adding, setAdding] = useState(false);
@@ -60,7 +64,7 @@ export function NewArrivalsSection({
 
   const safeActive = count > 0 ? Math.min(active, count - 1) : 0;
   const item = visibleArrivals[safeActive];
-  const product = item ? products[arrivalProductId(item.key)] : undefined;
+  const product = item ? products[arrivalOptionProductId(item)] : undefined;
   const familyOptions = item
     ? visibleArrivals.filter((option) => option.family === item.family)
     : [];
@@ -120,9 +124,8 @@ export function NewArrivalsSection({
     if (count === 0) return;
     const next = wrap(index);
     setActive(next);
-    setFace('front');
     setStatus('');
-    const nextProduct = products[arrivalProductId(visibleArrivals[next].key)];
+    const nextProduct = products[arrivalOptionProductId(visibleArrivals[next])];
     if (nextProduct) {
       setSize(firstAvailableSize(nextProduct.sizes, nextProduct, size));
     }
@@ -227,7 +230,6 @@ export function NewArrivalsSection({
             suppressClickRef.current = true;
             const index = Math.round(-angleRef.current / step);
             setActive(wrap(index));
-            setFace('front');
             rotateTo(-index * step);
             event.currentTarget.releasePointerCapture(event.pointerId);
           }
@@ -245,29 +247,69 @@ export function NewArrivalsSection({
             return (
               <button
                 key={option.key}
-                className={`arrivals__piece arrivals__piece--${option.family}${arrivalHasAlpha(option.key) ? ' is-cutout' : ''}${safeActive === index ? ' is-selected' : ''}`}
+                className={`arrivals__piece arrivals__piece--${option.productId ? 'added' : option.family}${arrivalHasAlpha(option.key) ? ' is-cutout' : ''}${safeActive === index ? ' is-selected' : ''}`}
                 style={{ left: `${50 + Math.sin(theta) * 40}%`, top: `${15 + depth * 43}%`, transform: `translate(-50%, -50%) scale(${.25 + Math.pow(depth, 4) * .75})`, zIndex: Math.round(depth * 100) }}
-                aria-label={`Inspect ${option.name} — ${option.color}`}
+                aria-label={`Inspect ${[option.name, option.color].filter(Boolean).join(' — ')}`}
                 aria-haspopup="dialog"
                 onClick={() => { select(index); setOpen(true); }}
                 type="button"
               >
-                <img src={arrivalImage(option.key)} alt="" width={355} height={option.family === 'short' ? 530 : option.family === 'long' ? 680 : 950} loading="lazy" draggable={false} />
+                {(() => {
+                  const p = products[arrivalOptionProductId(option)];
+                  const pSoldOut = p ? isItemSoldOut(p) : false;
+                  const pDiscount = clampDiscountPct(p?.discountPct);
+                  const pHasDiscount = pDiscount > 0 && (p?.price ?? 0) > 0;
+                  if (!pSoldOut && !pHasDiscount && !p?.isNew) return null;
+                  return (
+                    <span className="arrivals__badges">
+                      {pSoldOut ? (
+                        <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                          Sold out
+                        </span>
+                      ) : (
+                        pHasDiscount && (
+                          <span className="lx-tag lx-tag--sm lx-tag--discount">
+                            {pDiscount}% off
+                          </span>
+                        )
+                      )}
+                      {p?.isNew && (
+                        <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                      )}
+                    </span>
+                  );
+                })()}
+                <img src={arrivalOptionImage(option)} alt="" width={355} height={option.family === 'short' || option.productId ? 530 : option.family === 'long' ? 680 : 950} loading="lazy" draggable={false} />
               </button>
             );
           })}
         </div>
         <div className="arrivals__controls">
           <button type="button" className="arrivals__caption" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            {(productSoldOut || hasDiscount || product?.isNew) && (
+              <span className="lx-tag-row">
+                {productSoldOut ? (
+                  <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                ) : (
+                  hasDiscount && (
+                    <span className="lx-tag lx-tag--sm lx-tag--discount">
+                      {discountPct}% off
+                    </span>
+                  )
+                )}
+                {product?.isNew && (
+                  <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                )}
+              </span>
+            )}
             <span>{item.name}</span>
-            <span>
-              {hasDiscount ? (
+            <span className="arrivals__price">
+              <strong className="oc-price-current">{effectivePriceStr}</strong>
+              {hasDiscount && (
                 <>
-                  <s className="oc-price-orig">{product?.priceStr}</s> {effectivePriceStr}{' '}
-                  <span className="oc-discount-tag">-{discountPct}%</span>
+                  {' '}
+                  <s className="oc-price-orig">{product?.priceStr}</s>
                 </>
-              ) : (
-                effectivePriceStr
               )}
             </span>
           </button>
@@ -277,12 +319,20 @@ export function NewArrivalsSection({
           </div>
         </div>
       </div>
-      <dialog ref={dialogRef} className="arrivals-modal oc-section is-open" aria-label={`${item.name} — ${item.color}`} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
+      <dialog ref={dialogRef} className="arrivals-modal oc-section is-open" aria-label={[item.name, item.color].filter(Boolean).join(' — ')} onCancel={() => setOpen(false)} onClose={() => setOpen(false)}>
         {open && <RailDetailModal
           instanceId="arrival"
+          policies={policies}
           standaloneDetail={{
             name: item.name,
-            imageUrl: arrivalImage(item.key, face),
+            imageUrl: arrivalOptionImage(item),
+            images:
+              product?.images && product.images.length > 1
+                ? product.images
+                : item.productId
+                  ? [arrivalOptionImage(item)]
+                  : [arrivalImage(item.key), arrivalImage(item.key, 'back')],
+            isNew: Boolean(product?.isNew),
             priceStr: effectivePriceStr,
             originalPriceStr: hasDiscount ? product?.priceStr : undefined,
             discountPct: hasDiscount ? discountPct : undefined,
@@ -295,8 +345,6 @@ export function NewArrivalsSection({
           selectedSize={effectiveSize}
           colorway={item.key}
           colorways={familyOptions.map((option) => ({ key: option.key, label: option.color, swatch: option.swatch }))}
-          hasDedicatedBackImage
-          viewFace={face}
           soldOut={!available}
           adding={adding}
           status={status}
@@ -307,7 +355,6 @@ export function NewArrivalsSection({
           }}
           onSelectSize={setSize}
           onSelectColorway={(key) => { const index = visibleArrivals.findIndex((option) => option.key === key); if (index >= 0) select(index); }}
-          onSelectFace={setFace}
           onShelfPrev={() => select(safeActive - 1)}
           onShelfNext={() => select(safeActive + 1)}
           onShelfClose={() => setOpen(false)}

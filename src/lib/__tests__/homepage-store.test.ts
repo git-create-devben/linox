@@ -27,14 +27,15 @@ vi.mock('@/lib/firebase-admin', () => ({
 }));
 
 import {
-  deductPaidOrderStock,
   getHomePageConfig,
   HOMEPAGE_DOC_PATH,
   resetHomePageConfig,
   saveHomePageConfig,
 } from '@/lib/homepage-store';
+import { settlePaidOrderStock } from '@/lib/stock';
 import type { LinoxOrder } from '@/types/orders';
-import { DEFAULT_HOME_ANNOUNCEMENT } from '@/types/homepage';
+import { DEFAULT_HOME_ANNOUNCEMENT, DEFAULT_HOME_POLICIES } from '@/types/homepage';
+import { formatDeliveryWindowText } from '@/lib/store-policies';
 
 beforeEach(() => db.docs.clear());
 afterEach(() => vi.unstubAllEnvs());
@@ -556,7 +557,7 @@ describe('homepage store (Firestore)', () => {
       },
     });
 
-    await deductPaidOrderStock({
+    await settlePaidOrderStock({
       id: 'ord-abc12345',
       items: [
         { id: 'rw-1001', name: 'Tee', quantity: 2, price: 50000 },
@@ -572,5 +573,223 @@ describe('homepage store (Firestore)', () => {
     expect(after.railCategories.shirts.items[0].soldOut).toBeUndefined();
     expect(after.shelfProducts.caps[0].availablePieces).toBe(0);
     expect(after.shelfProducts.caps[0].soldOut).toBe(true);
+  });
+
+  it('deducts stock from the exact shelf product when one id starts with another', async () => {
+    const cap = (id: string) => ({
+      id,
+      dept: 'caps',
+      subCat: 'cadet',
+      name: id,
+      price: 30000,
+      priceStr: '₦30,000',
+      imageUrl: '/assets/store/cap-obsidian-6p.svg',
+      availablePieces: 3,
+    });
+    db.docs.set(HOMEPAGE_DOC_PATH, { shelfProducts: { caps: [cap('cap-x'), cap('cap-x-pro')] } });
+
+    await settlePaidOrderStock({
+      id: 'ord-abc12345',
+      items: [{ id: 'shelf-cap-x-pro-OS-BLACK', name: 'Pro', quantity: 1, price: 30000 }],
+    } as LinoxOrder);
+
+    const { caps } = (await getHomePageConfig()).shelfProducts;
+    expect(caps.map((c) => c.availablePieces)).toEqual([3, 2]);
+  });
+
+  it('persists more than 30 rail items, multi-image galleries, custom XXL sizes, and syncs isNew', async () => {
+    const thirtyFiveShirts = Array.from({ length: 35 }, (_, i) => ({
+      name: `Shirt ${i + 1}`,
+      price: '₦45,000',
+      spriteIndex: i,
+      ...(i === 0
+        ? {
+            imageUrl: '/assets/drop/collection/campaign-illustrated-rib-tank.webp',
+            images: [
+              '/assets/drop/collection/campaign-illustrated-rib-tank.webp',
+              '/assets/campaign/pieces/white-graphic-tank.webp',
+              '/assets/campaign/pieces/black-graphic-tee.webp',
+            ],
+            sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+            isNew: true,
+          }
+        : {}),
+    }));
+
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {
+        'campaign-white-graphic-tank': {
+          id: 'campaign-white-graphic-tank',
+          name: 'LINØX Illustrated Rib Tank',
+          price: 45000,
+          priceStr: '₦45,000',
+          image: '/assets/campaign/pieces/white-graphic-tank.webp',
+          sizes: ['S', 'M', 'L', 'XL', 'XXL'],
+          images: [
+            '/assets/campaign/pieces/white-graphic-tank.webp',
+            '/assets/campaign/pieces/black-graphic-tee.webp',
+          ],
+          isNew: false,
+        },
+      },
+      railCategories: {
+        shirts: { key: 'shirts', label: 'Shirts', title: 'Shirts.', items: thirtyFiveShirts },
+      },
+      shelfProducts: {
+        caps: [
+          {
+            id: 'cap-new',
+            dept: 'caps',
+            subCat: 'cadet',
+            name: 'New Drop Cap',
+            price: 60000,
+            priceStr: '₦60,000',
+            imageUrl: '/assets/store/cap-obsidian-6p.svg',
+            images: ['/assets/store/cap-obsidian-6p.svg', '/assets/store/cap-chalk-twill.svg'],
+            sizes: ['S/M', 'M/L', 'XL', 'OS'],
+            isNew: true,
+          },
+        ],
+      },
+    });
+
+    const loaded = await getHomePageConfig();
+    expect(loaded.railCategories.shirts.items).toHaveLength(35);
+    expect(loaded.railCategories.shirts.items[0].images).toHaveLength(3);
+    expect(loaded.railCategories.shirts.items[0].sizes).toEqual(['S', 'M', 'L', 'XL', 'XXL']);
+    expect(loaded.railCategories.shirts.items[0].isNew).toBe(true);
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].isNew).toBe(true);
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].sizes).toEqual([
+      'S',
+      'M',
+      'L',
+      'XL',
+      'XXL',
+    ]);
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].variants.map((v) => v.o[0])).toEqual([
+      'S',
+      'M',
+      'L',
+      'XL',
+      'XXL',
+    ]);
+    expect(loaded.shelfProducts.caps[0].isNew).toBe(true);
+    expect(loaded.shelfProducts.caps[0].images).toHaveLength(2);
+    expect(loaded.shelfProducts.caps[0].sizes).toEqual(['S/M', 'M/L', 'XL', 'OS']);
+
+    // Clearing isNew on rail propagates to linked runway piece
+    const cleared = await saveHomePageConfig({
+      ...loaded,
+      railCategories: {
+        ...loaded.railCategories,
+        shirts: {
+          ...loaded.railCategories.shirts,
+          items: loaded.railCategories.shirts.items.map((it, idx) =>
+            idx === 0 ? { ...it, isNew: false } : it
+          ),
+        },
+      },
+    });
+    expect(cleared.railCategories.shirts.items[0].isNew).toBeUndefined();
+    expect(cleared.runwayProducts['campaign-white-graphic-tank'].isNew).toBeUndefined();
+  });
+
+  it('strips legacy railCategories.archive on read via normalizeHomePageConfig', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [{ name: 'Tee', price: '₦50,000', spriteIndex: 0 }],
+        },
+        archive: {
+          key: 'archive',
+          label: 'Archive',
+          title: 'Archive.',
+          items: [{ name: 'Legacy Archive Piece', price: '₦99,000', spriteIndex: 0 }],
+        },
+      },
+    });
+
+    const loaded = await getHomePageConfig();
+    expect(Object.keys(loaded.railCategories)).toEqual([
+      'shirts',
+      'trousers',
+      'jorts',
+      'hoodies',
+      'tracksuits',
+      'outerwear',
+    ]);
+    expect('archive' in loaded.railCategories).toBe(false);
+  });
+
+  it('populates default store policies when absent and round-trips custom policies with clamping', async () => {
+    const emptyLoaded = await getHomePageConfig();
+    expect(emptyLoaded.policies).toEqual(DEFAULT_HOME_POLICIES);
+
+    const saved = await saveHomePageConfig({
+      ...emptyLoaded,
+      policies: {
+        shippingNote: '   ',
+        deliveryEnabled: true,
+        deliveryMode: 'auto',
+        deliveryPrefix: 'Order now for delivery between',
+        deliveryMinDays: 10,
+        deliveryMaxDays: 4, // should clamp up to minDays (10)
+        deliveryCustomText: 'Ships in 48 hours.',
+        returnsEnabled: false,
+        returnsText: '30-day exchanges',
+        shippingEnabled: true,
+        shippingText: 'Express worldwide shipping',
+        pickupEnabled: true,
+        pickupTitle: 'Pickup at Victoria Island Flagship',
+        pickupSubtitle: '',
+        accordionEnabled: true,
+        accordionTitle: 'SHIPPING & CARE',
+        accordionBody: 'Handle cold.\n\nNo tumble dry.',
+      },
+    });
+
+    expect(saved.policies.shippingNote).toBe('');
+    expect(saved.policies.pickupSubtitle).toBe('');
+    expect(saved.policies.deliveryMinDays).toBe(10);
+    expect(saved.policies.deliveryMaxDays).toBe(10);
+    expect(saved.policies.returnsEnabled).toBe(false);
+    expect(saved.policies.pickupTitle).toBe('Pickup at Victoria Island Flagship');
+    expect(saved.policies.accordionTitle).toBe('SHIPPING & CARE');
+
+    const reloaded = await getHomePageConfig();
+    expect(reloaded.policies).toEqual(saved.policies);
+  });
+
+  it('formats auto rolling delivery dates and custom delivery text accurately', () => {
+    const autoText = formatDeliveryWindowText(
+      {
+        ...DEFAULT_HOME_POLICIES,
+        deliveryMode: 'auto',
+        deliveryPrefix: 'Order now for delivery between',
+        deliveryMinDays: 3,
+        deliveryMaxDays: 9,
+      },
+      new Date(2026, 11, 28, 12, 0, 0) // Mon, Dec 28, 2026
+    );
+    expect(autoText).toBe('Order now for delivery between Thu, Dec 31 and Wed, Jan 6.');
+
+    const customText = formatDeliveryWindowText({
+      ...DEFAULT_HOME_POLICIES,
+      deliveryMode: 'custom',
+      deliveryCustomText: 'Same-day Lagos dispatch before 2 PM.',
+    });
+    expect(customText).toBe('Same-day Lagos dispatch before 2 PM.');
+
+    const ssrFallback = formatDeliveryWindowText({
+      ...DEFAULT_HOME_POLICIES,
+      deliveryMode: 'auto',
+      deliveryPrefix: 'Order now for delivery between',
+      deliveryMinDays: 3,
+      deliveryMaxDays: 9,
+    });
+    expect(ssrFallback).toBe('Order now for delivery between 3–9 days.');
   });
 });

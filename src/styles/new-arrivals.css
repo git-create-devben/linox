@@ -10,32 +10,16 @@
 .arrivals__piece--reflective img { filter: brightness(1.23); }
 .arrivals__piece:focus-visible { outline: 2px solid var(--linox-asphalt); outline-offset: 10px; border-radius: 20px; }
 .arrivals__controls { position: relative; z-index: 110; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: clamp(6px,1svh,10px); padding-top: 4px; }
-.arrivals__caption { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: min(85%,520px); padding: 4px 12px; border: 0; background: none; font: 600 clamp(13px,1.15vw,17px)/1.3 'SFMono-Regular',Consolas,monospace; text-transform: uppercase; cursor: pointer; }
+.arrivals__caption { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: min(85%,560px); padding: 4px 12px; border: 0; background: none; font: 600 clamp(13.5px,1.2vw,18px)/1.3 'SFMono-Regular',Consolas,monospace; text-transform: uppercase; cursor: pointer; }
+.arrivals__price { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .arrivals__arrows { display: flex; align-items: center; justify-content: center; gap: clamp(96px,20vw,240px); }
 .arrivals__arrow { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid rgb(22 26 28/.2); border-radius: 50%; background: rgb(248 249 250/.35); font-size: 20px; line-height: 1; cursor: pointer; }
 .arrivals__arrow:hover { background: var(--linox-ivory); }
-/* Reuse the store's detail popup, with the same hangtags, controls and glass CTA. */
+/* Reuse the store's split-stage detail popup, keeping arrival paper-key filtering. */
 .arrivals-modal:not([open]) { display: none; }
-.arrivals-modal.oc-section { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: auto; }
+.arrivals-modal.oc-section { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: hidden; }
 .arrivals-modal::backdrop { background: rgb(216 226 232/.92); backdrop-filter: blur(22px); }
-.arrivals-modal .oc-det-art { width: 100%; height: 100%; min-height: 650px; background: linear-gradient(180deg,rgb(236 241 244/.95),rgb(214 224 230/.97)); backdrop-filter: blur(24px); }
-.arrivals-modal .oc-shelf-big { left: 50%; top: 5%; width: min(42%,430px); height: 52%; margin-left: 0; transform: translateX(-50%); mix-blend-mode: normal; }
-.arrivals-modal .oc-shelf-big-img { position: absolute; inset: 0; width: auto; height: auto; max-width: 100%; max-height: 100%; margin: auto; filter: url(#arrival-paper-key); mix-blend-mode: normal; }
-.arrivals-modal .oc-info { top: 60%; width: 90%; gap: 9px; }
-.arrivals-modal .oc-name { white-space: normal; font-size: clamp(26px,3vw,40px); }
-.arrivals-modal .oc-meta { max-width: 90%; line-height: 1.5; font-size: 10px; }
-.arrivals-modal .oc-arr { top: 30%; }
-.arrivals-modal .oc-prev { left: 22%; }
-.arrivals-modal .oc-next { left: auto; right: 22%; }
-.arrivals-modal .oc-hangtags { top: 24px; right: 120px; left: auto; transform: none; max-width: calc(100% - 150px); flex-wrap: nowrap; justify-content: flex-end; gap: 12px; }
-.arrivals-modal .oc-hangtag { width: 58px; }
-.arrivals-modal .oc-hangtag-card { width: 30px; height: 44px; }
-.arrivals-modal .oc-hangtag-name { max-width: 58px; font-size: 7px; letter-spacing: .05em; text-align: center; }
-.arrivals-modal .oc-close { z-index: 20; top: 20px; right: 20px; }
-.arrivals-modal .oc-detail-status { font-size: 11px; margin: 0; }
-.arrivals-modal .oc-det.has-similar .oc-shelf-big { top: 4%; height: 42%; }
-.arrivals-modal .oc-det.has-similar .oc-info { top: 47%; gap: 7px; }
-.arrivals-modal .oc-det.has-similar .oc-arr { top: 24%; }
+.arrivals-modal .oc-shelf-big-img { filter: url(#arrival-paper-key); mix-blend-mode: normal; }
 @media (max-width: 749px) {
   .arrivals { height: auto; min-height: 0; margin: 8px; padding: 32px 10px 18px; border-radius: 24px; }
   .arrivals__heading h2 { font-size: 26px; }
@@ -43,32 +27,34 @@
   .arrivals__orbit { flex: none; height: 420px; }
   .arrivals__piece { width: 205px; height: 310px; max-width: none; aspect-ratio: auto; }
   .arrivals__controls { gap: 8px; padding-top: 6px; }
-  .arrivals__caption { font-size: 12px; gap: 4px; }
+  .arrivals__caption { font-size: 12.5px; gap: 5px; }
   .arrivals__arrows { gap: 88px; }
   .arrivals__arrow { width: 34px; height: 34px; font-size: 18px; }
   .site-header .nav-arrivals { font-size: 8px; letter-spacing: .02em; }
   .site-header .nav-left { gap: 9px; }
   .site-header .nav-left .nav-only-sm { display: none !important; }
-  .arrivals-modal .oc-det-art { min-height: 690px; }
-  .arrivals-modal .oc-shelf-big { top: 23%; height: 33%; width: 55%; }
-  .arrivals-modal .oc-info { top: 59%; gap: 7px; }
-  .arrivals-modal .oc-name { font-size: 26px; }
-  .arrivals-modal .oc-prev { left: 5%; }
-  .arrivals-modal .oc-next { right: 5%; }
-  .arrivals-modal .oc-hangtags { top: 70px; right: 14px; left: auto; width: auto; max-width: calc(100% - 28px); gap: 8px; flex-wrap: nowrap; justify-content: flex-end; }
-  .arrivals-modal .oc-hangtag { width: 47px; }
-  .arrivals-modal .oc-hangtag-card { width: 27px; height: 39px; }
-  .arrivals-modal .oc-hangtag-name { font-size: 6px; max-width: 46px; }
-  .arrivals-modal .oc-hangtag-mark { width: 14px; }
-  .arrivals-modal .oc-close { top: 17px; right: 12px; }
-  .arrivals-modal .oc-det.has-similar .oc-det-art { min-height: 760px; }
-  .arrivals-modal .oc-det.has-similar .oc-shelf-big { top: 18%; height: 29%; }
-  .arrivals-modal .oc-det.has-similar .oc-info { top: 49%; }
 }
 @media (prefers-reduced-motion: reduce) { .arrivals * { transition: none !important; animation: none !important; } }
 
 .arrivals__piece.is-cutout { mix-blend-mode: normal; }
 .arrivals__piece.is-cutout img, .arrivals-modal .oc-shelf-big-img[src*="cutout-v2"] { filter: none; }
+.arrivals__badges {
+  position: absolute;
+  top: 6%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  max-width: 92%;
+  z-index: 5;
+  pointer-events: none;
+}
+/* Pieces added in the admin are ordinary photos: keep every tone and round the frame. */
+.arrivals__piece--added { display: grid; place-items: center; }
+.arrivals__piece--added img { width: auto; height: auto; max-width: 100%; max-height: 100%; border-radius: 18px; }
+.arrivals-modal .oc-shelf-big-img[src*="/api/studio/assets/"] { filter: none; border-radius: 18px; }
 
 /* Product popup opened from outside New Arrivals: store photos need no paper keying. */
 .product-popup.arrivals-modal .oc-shelf-big-img { filter: none; }

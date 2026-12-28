@@ -1,13 +1,21 @@
 import { NextResponse } from 'next/server';
 import { resolveAppOrigin } from '@/lib/app-origin';
 import { notifyOrderConfirmed } from '@/lib/email/order-notifications';
-import { deductPaidOrderStock } from '@/lib/homepage-store';
 import { confirmOrderPayment, getOrderById, isValidOrderId } from '@/lib/orders-store';
 import { verifyTransaction } from '@/lib/paystack';
 import { getSessionFromRequest } from '@/lib/session';
+import { needsStockSettlement, settlePaidOrderStock } from '@/lib/stock';
+import type { LinoxOrder } from '@/types/orders';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+/** Stock trouble must not hide a successful payment; the next webhook or visit tries again. */
+async function settleStock(order: LinoxOrder): Promise<void> {
+  await settlePaidOrderStock(order).catch((err) => {
+    console.error('[LINOX Stock] Deduction failed:', err);
+  });
+}
 
 /**
  * Called by /checkout/callback after Paystack redirects back.
@@ -34,6 +42,7 @@ export async function GET(req: Request) {
 
   const noStore = { 'Cache-Control': 'no-store' };
   if (order.paymentStatus === 'paid') {
+    if (needsStockSettlement(order)) await settleStock(order);
     return NextResponse.json({ status: 'paid', orderNumber: order.orderNumber }, { headers: noStore });
   }
 
@@ -41,10 +50,8 @@ export async function GET(req: Request) {
     const charge = await verifyTransaction(reference);
     const result = await confirmOrderPayment(charge, 'verify');
     if (result.status === 'paid') {
-      // Only the request that flips the order to paid sends the receipt and deducts stock.
-      await deductPaidOrderStock(result.order).catch((err) => {
-        console.error('[LINOX Stock] Deduction failed:', err);
-      });
+      // Only the request that flips the order to paid sends the receipt.
+      await settleStock(result.order);
       await notifyOrderConfirmed(result.order, resolveAppOrigin(req.url));
     }
     if (result.status === 'paid' || result.status === 'already_paid') {

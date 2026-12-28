@@ -8,6 +8,7 @@ import { StylingBagProvider } from '@/context/StylingBagContext';
 import { getStoreCatalog } from '@/lib/catalog';
 import { getHomePageConfig } from '@/lib/homepage-store';
 import { filterPublicHomePageConfig } from '@/lib/product-availability';
+import { applyProductPlacements } from '@/lib/product-placement';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export default async function HomePage() {
     getStoreCatalog(),
     getHomePageConfig(),
   ]);
-  const publicConfig = filterPublicHomePageConfig(homeConfig);
+  const publicConfig = applyProductPlacements(filterPublicHomePageConfig(homeConfig));
 
   return (
     <StylingBagProvider
@@ -35,6 +36,7 @@ export default async function HomePage() {
         <NewArrivalsSection
           products={publicConfig.runwayProducts}
           deletedProductIds={homeConfig.deletedProductIds}
+          policies={publicConfig.policies}
         />
         {/* Narrow headers have no room for this link; wider screens show it there. */}
         <Link href="/lookbook" className="home-lookbook-link">
@@ -46,6 +48,7 @@ export default async function HomePage() {
           categories={publicConfig.railCategories}
           storefrontConfig={publicConfig.storefront}
           shelfProducts={publicConfig.shelfProducts}
+          policies={publicConfig.policies}
         />
       </main>
     </StylingBagProvider>

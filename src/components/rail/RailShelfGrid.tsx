@@ -84,10 +84,11 @@ export function RailShelfGrid({
                     const isHovered = hoveredId === item.id;
                     const isFocused = focusedIdx === idx;
                     const soldOut = isItemSoldOut(item);
+                    const itemSizes = item.sizes?.length ? item.sizes : sizes;
                     const activeSize = firstAvailableSize(
-                      sizes,
+                      itemSizes,
                       item,
-                      selectedSizes[item.id] ?? sizes[1] ?? sizes[0]
+                      selectedSizes[item.id] ?? itemSizes[1] ?? itemSizes[0]
                     );
                     const discountPct = clampDiscountPct(item.discountPct);
                     const hasDiscount = discountPct > 0 && item.price > 0;
@@ -112,6 +113,24 @@ export function RailShelfGrid({
                           aria-label={`Inspect ${item.name} (${soldOut ? "sold out" : effectivePriceStr})`}
                           onClick={() => onOpenDetail(item, idx)}
                         >
+                          {(soldOut || hasDiscount || item.isNew) && (
+                            <span className="oc-shelf-badges">
+                              {soldOut ? (
+                                <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                                  Sold out
+                                </span>
+                              ) : (
+                                hasDiscount && (
+                                  <span className="lx-tag lx-tag--sm lx-tag--discount">
+                                    {discountPct}% off
+                                  </span>
+                                )
+                              )}
+                              {item.isNew && (
+                                <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                              )}
+                            </span>
+                          )}
                           <img
                             src={item.imageUrl}
                             alt={item.name}
@@ -122,21 +141,37 @@ export function RailShelfGrid({
 
                         <div className="oc-shelf-hover-card" onClick={(e) => e.stopPropagation()}>
                           <div className="oc-shelf-card-head">
+                            {(soldOut || hasDiscount || item.isNew) && (
+                              <span className="lx-tag-row">
+                                {soldOut ? (
+                                  <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                                ) : (
+                                  hasDiscount && (
+                                    <span className="lx-tag lx-tag--sm lx-tag--discount">
+                                      {discountPct}% off
+                                    </span>
+                                  )
+                                )}
+                                {item.isNew && (
+                                  <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                                )}
+                              </span>
+                            )}
                             <span className="oc-shelf-card-name">{item.name}</span>
                             <span className="oc-shelf-card-price">
+                              <strong className="oc-price-current">{effectivePriceStr}</strong>
                               {hasDiscount && (
                                 <>
-                                  <s className="oc-price-orig">{item.priceStr}</s>{' '}
+                                  {' '}
+                                  <s className="oc-price-orig">{item.priceStr}</s>
                                 </>
                               )}
-                              {effectivePriceStr}
-                              {hasDiscount && <span className="oc-discount-tag"> -{discountPct}%</span>}
                               {soldOut ? ' · Sold out' : piecesLabel ? ` · ${piecesLabel}` : ''}
                             </span>
                           </div>
                           <div className="oc-cap-controls">
                             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
-                              {sizes.map((sz) => {
+                              {itemSizes.map((sz) => {
                                 const sizeAvail = isSizeAvailableForItem(sz, item);
                                 return (
                                   <button
@@ -193,10 +228,11 @@ export function RailShelfGrid({
     const isHov = hoveredId === item.id;
     const isFocused = focusedIdx === idx;
     const soldOut = isItemSoldOut(item);
+    const itemSizes = item.sizes?.length ? item.sizes : sizes;
     const activeSize = firstAvailableSize(
-      sizes,
+      itemSizes,
       item,
-      selectedSizes[item.id] ?? sizes[1] ?? sizes[0]
+      selectedSizes[item.id] ?? itemSizes[1] ?? itemSizes[0]
     );
     const discountPct = clampDiscountPct(item.discountPct);
     const hasDiscount = discountPct > 0 && item.price > 0;
@@ -222,20 +258,54 @@ export function RailShelfGrid({
           aria-label={`Inspect ${item.name} (${soldOut ? "sold out" : effectivePriceStr})`}
           onClick={() => onOpenDetail(item, idx)}
         >
+          {(soldOut || hasDiscount || item.isNew) && (
+            <span className="oc-shelf-badges">
+              {soldOut ? (
+                <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                  Sold out
+                </span>
+              ) : (
+                hasDiscount && (
+                  <span className="lx-tag lx-tag--sm lx-tag--discount">
+                    {discountPct}% off
+                  </span>
+                )
+              )}
+              {item.isNew && (
+                <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+              )}
+            </span>
+          )}
           <img src={item.imageUrl} alt={item.name} className={`oc-corner-img${soldOut ? " is-soldout" : ""}`} loading="eager" />
         </button>
 
         <div className="oc-shelf-hover-card oc-corner-hover-card" onClick={(e) => e.stopPropagation()}>
           <div className="oc-shelf-card-head">
+            {(soldOut || hasDiscount || item.isNew) && (
+              <span className="lx-tag-row">
+                {soldOut ? (
+                  <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                ) : (
+                  hasDiscount && (
+                    <span className="lx-tag lx-tag--sm lx-tag--discount">
+                      {discountPct}% off
+                    </span>
+                  )
+                )}
+                {item.isNew && (
+                  <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                )}
+              </span>
+            )}
             <span className="oc-shelf-card-name">{item.name}</span>
             <span className="oc-shelf-card-price">
+              <strong className="oc-price-current">{effectivePriceStr}</strong>
               {hasDiscount && (
                 <>
-                  <s className="oc-price-orig">{item.priceStr}</s>{' '}
+                  {' '}
+                  <s className="oc-price-orig">{item.priceStr}</s>
                 </>
               )}
-              {effectivePriceStr}
-              {hasDiscount && <span className="oc-discount-tag"> -{discountPct}%</span>}
               {soldOut ? ' · Sold out' : piecesLabel ? ` · ${piecesLabel}` : ''}
             </span>
           </div>
@@ -254,7 +324,7 @@ export function RailShelfGrid({
           )}
           <div className="oc-cap-controls">
             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
-              {sizes.map((sz) => {
+              {itemSizes.map((sz) => {
                 const sizeAvail = isSizeAvailableForItem(sz, item);
                 return (
                   <button

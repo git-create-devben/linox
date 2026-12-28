@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { AccountTabs } from '@/components/orders/AccountTabs';
 import '@/styles/orders.css';
 
 interface ProfileClientProps {
@@ -100,25 +101,20 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
 
   return (
     <div className="ord-page">
-      <div className="ord-shell" style={{ maxWidth: 760 }}>
-        <header className="ord-hero">
-          <div>
-            <span className="ord-kicker">LINØX MEMBER PROFILE</span>
-            <h1>Profile &amp; delivery</h1>
-            <p>
-              Save your delivery address and call number once so checkout asks to confirm your saved
-              address instead of making you re-type it every time.
-            </p>
-          </div>
-          <div className="ord-hero-actions">
-            <Link href="/orders" className="ord-btn">
-              My Orders &amp; Tracking
-            </Link>
-            <Link href="/" className="ord-btn ord-btn--primary">
-              Back to Runway
-            </Link>
+      <div className="ord-shell">
+        <header className="ord-topbar">
+          <div className="ord-topbar__title">
+            <span className="ord-kicker">LINØX Client Care</span>
+            <h1>Delivery Details</h1>
+            <p>Save your address and phone number once, then just confirm them at checkout.</p>
           </div>
         </header>
+
+        {(user || (loading && initialProfile)) && (
+          <div className="ord-toolbar">
+            <AccountTabs current="delivery" />
+          </div>
+        )}
 
         {!loading && !user ? (
           <section className="ord-glass ord-empty">
@@ -141,7 +137,10 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
             </div>
           </section>
         ) : (
-          <section className="ord-glass" aria-label="Delivery and contact preferences">
+          <section
+            className="ord-glass ord-glass--form"
+            aria-label="Delivery and contact preferences"
+          >
             <div className="ord-summary-head">
               <div>
                 <span className="ord-kicker">DEFAULT DELIVERY DETAILS</span>
@@ -247,9 +246,6 @@ export function ProfileClient({ initialProfile }: ProfileClientProps) {
                 >
                   {saving ? 'Saving changes…' : 'Save delivery details'}
                 </button>
-                <Link href="/orders" className="ord-btn">
-                  View my orders →
-                </Link>
               </div>
             </form>
           </section>

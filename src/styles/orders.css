@@ -30,7 +30,7 @@
 }
 
 .ord-kicker {
-  display: inline-block;
+  display: block;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.2em;
@@ -67,6 +67,81 @@
   gap: 10px;
 }
 
+/* Account sections on the left, page actions on the right */
+.ord-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  border-bottom: 1px solid rgba(22, 26, 28, 0.12);
+}
+
+.ord-toolbar .ord-topbar__controls {
+  margin-left: auto;
+  padding-bottom: 12px;
+}
+
+.ord-tabs {
+  display: flex;
+  align-self: flex-end;
+  gap: 26px;
+}
+
+.ord-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #5a6469;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ord-tab:hover,
+.ord-tab[aria-current='page'] {
+  color: #161a1c;
+}
+
+.ord-tab[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: #161a1c;
+}
+
+.ord-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #161a1c;
+  text-decoration: none;
+}
+
+.ord-back:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.ord-tab:focus-visible,
+.ord-back:focus-visible,
+.ord-btn:focus-visible,
+.ord-view-toggle__btn:focus-visible,
+.ord-grid-card__details-btn:focus-visible,
+.ord-recent-card:focus-visible,
+.ord-search-wrap:focus-within {
+  outline: 2px solid #161a1c;
+  outline-offset: 2px;
+}
+
 /* Search Input in Top Bar */
 .ord-search-wrap {
   display: inline-flex;
@@ -93,37 +168,6 @@
 
 .ord-search-input::placeholder {
   color: #7d888d;
-}
-
-.ord-icon-bell {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid rgba(196, 214, 219, 0.9);
-  background: rgba(255, 255, 255, 0.9);
-  color: #161a1c;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.16s, background-color 0.18s;
-}
-
-.ord-icon-bell:hover {
-  background: #ffffff;
-  transform: translateY(-1px);
-}
-
-.ord-bell-dot {
-  position: absolute;
-  top: 8px;
-  right: 9px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #161a1c;
-  box-shadow: 0 0 0 2px #ffffff;
 }
 
 /* Buttons */
@@ -186,7 +230,20 @@
     0 18px 42px -20px rgba(22, 26, 28, 0.2);
 }
 
+/* A form reads badly at the full page width */
+.ord-glass--form {
+  width: 100%;
+  max-width: 760px;
+}
+
 /* Order Lookup Form */
+.ord-lookup-note {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #161a1c;
+}
+
 .ord-lookup {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
@@ -234,7 +291,13 @@
   gap: 20px;
 }
 
+/* One or two orders share the full row instead of leaving empty columns */
+.ord-cards-grid--few {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .ord-grid-card {
+  min-width: 0;
   background: linear-gradient(
     150deg,
     rgba(255, 255, 255, 0.96) 0%,
@@ -272,58 +335,23 @@
   gap: 10px;
 }
 
-.ord-grid-card__eyebrow {
-  display: block;
-  font-size: 11px;
-  color: #6b757a;
-  margin-bottom: 2px;
-}
-
 .ord-grid-card__id {
   margin: 0;
   font-size: 16.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: #161a1c;
-}
-
-.ord-grid-card__pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.ord-grid-card__eta-pill,
-.ord-grid-card__status-pill {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 11px;
-  font-weight: 600;
   white-space: nowrap;
 }
 
-.ord-grid-card__eta-pill {
-  background: #edf1f4;
+.ord-grid-card__eta {
+  margin: 3px 0 0;
+  font-size: 12.5px;
   color: #5a6469;
-  border: 1px solid rgba(196, 214, 219, 0.55);
 }
 
-.ord-grid-card__status-pill {
-  background: #dce7ea;
-  color: #161a1c;
-}
-
-.ord-grid-card__status-pill.is-delivered {
-  background: #e3f4ea;
-  color: #1b6b45;
-}
-
-.ord-grid-card__status-pill.is-delayed {
-  background: #f5e6e7;
+.ord-grid-card__eta.is-delayed,
+.ord-spec-sub.is-delayed {
   color: #8f2329;
 }
 
@@ -347,10 +375,16 @@
   color: #4d575c;
   font-size: 11px;
   font-weight: 500;
-  max-width: 44%;
+  flex: 0 0 auto;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ord-route-chip--dest {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 56%;
 }
 
 .ord-route-chip span {
@@ -423,18 +457,12 @@
   object-fit: contain;
 }
 
-.ord-grid-card__thumb-sprite,
-.ord-recent-card__thumb--sprite,
-.ord-item-thumb--sprite {
-  width: 100%;
-  height: 100%;
-  border-radius: 10px;
-}
-
-.ord-grid-card__thumb-fallback {
+/* No photo and no rail artwork for this piece */
+.ord-thumb-fallback {
+  display: grid;
+  place-items: center;
   font-family: var(--font-heading--family, 'Bodoni Moda', Georgia, serif);
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 16px;
   color: #5a6469;
 }
 
@@ -455,23 +483,10 @@
   text-overflow: ellipsis;
 }
 
-.ord-grid-card__prod-price {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #161a1c;
-  font-variant-numeric: tabular-nums;
-}
-
 .ord-grid-card__prod-meta {
   margin: 0;
   font-size: 12px;
   color: #6b757a;
-}
-
-.ord-grid-card__prod-meta strong {
-  color: #161a1c;
-  font-weight: 600;
 }
 
 /* Card Footer */
@@ -484,20 +499,28 @@
   border-top: 1px solid rgba(196, 214, 219, 0.65);
 }
 
-.ord-grid-card__count {
-  font-size: 12.5px;
-  font-weight: 600;
+.ord-grid-card__total {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: #161a1c;
 }
 
+.ord-grid-card__count {
+  font-size: 12px;
+  color: #5a6469;
+}
+
 .ord-grid-card__unread {
-  margin-left: 5px;
+  margin-left: 8px;
   color: #8f2329;
   font-weight: 600;
 }
 
 .ord-grid-card__details-btn {
-  height: 34px;
+  flex-shrink: 0;
+  height: 40px;
   padding: 0 18px;
   border-radius: 10px;
   border: 1px solid rgba(196, 214, 219, 0.8);
@@ -519,14 +542,6 @@
 /* =========================================================
    VIEW 2: ORDER PREVIEW + VAN ROUTE CANVAS (Inspired by Image 2)
    ========================================================= */
-.ord-preview-section-head,
-.ord-recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .ord-preview-heading {
   margin: 0;
   font-family: var(--font-body--family, 'Plus Jakarta Sans', sans-serif);
@@ -556,30 +571,35 @@
 }
 
 .ord-preview-specs {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.ord-preview-id-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ord-preview-id {
   margin: 0;
-  font-size: clamp(21px, 2.2vw, 27px);
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: #161a1c;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
 
 .ord-spec-block {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.ord-spec-block dd {
+  margin: 0;
+}
+
+.ord-spec-lead {
+  font-size: clamp(21px, 2.2vw, 26px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.ord-spec-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: #161a1c;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .ord-spec-pair {
@@ -593,7 +613,7 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #7b868b;
+  color: #5a6469;
 }
 
 .ord-spec-value {
@@ -608,24 +628,9 @@
   color: #5a6469;
 }
 
-.ord-spec-metric {
-  font-size: 18px;
-  color: #161a1c;
-  font-variant-numeric: tabular-nums;
-}
-
-.ord-spec-metric strong {
-  font-weight: 700;
-}
-
-.ord-spec-metric small {
-  font-size: 13px;
-  font-weight: 500;
-  color: #7b868b;
-}
-
 /* Right Column: Tabs + Glacier Route Canvas */
 .ord-preview-visual-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -633,10 +638,18 @@
 
 .ord-preview-tabs-row {
   display: flex;
-  justify-content: flex-end;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.ord-preview-tabs-row .ord-meta-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
 }
 
 .ord-view-toggle {
+  flex-shrink: 0;
   display: inline-flex;
   padding: 3px;
   border-radius: 10px;
@@ -645,8 +658,8 @@
 }
 
 .ord-view-toggle__btn {
-  height: 28px;
-  padding: 0 13px;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 7px;
   border: 0;
   background: transparent;
@@ -666,7 +679,7 @@
 .ord-route-stage {
   position: relative;
   flex: 1 1 auto;
-  min-height: 295px;
+  min-height: 235px;
   border-radius: 20px;
   background: linear-gradient(180deg, #e1eaee 0%, #eaeff2 64%, #dfe7eb 100%);
   border: 1px solid rgba(196, 214, 219, 0.8);
@@ -681,67 +694,9 @@
   justify-content: center;
 }
 
-.ord-route-stage__badge {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.96);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #161a1c;
-  box-shadow: 0 6px 18px -8px rgba(22, 26, 28, 0.16);
-}
-
-.ord-route-stage__dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #161a1c;
-}
-
-/* Floating Next Stop Card (Top Right of Canvas) */
-.ord-next-stop-card {
-  position: absolute;
-  top: 26px;
-  right: 28px;
-  max-width: 235px;
-  padding: 12px 15px;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.98);
-  box-shadow: 0 14px 32px -12px rgba(22, 26, 28, 0.18);
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  z-index: 2;
-}
-
-.ord-next-stop-card__label {
-  font-size: 10.5px;
-  color: #7b868b;
-  font-weight: 500;
-}
-
-.ord-next-stop-card__addr {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #161a1c;
-  line-height: 1.35;
-}
-
-.ord-next-stop-card__trk {
-  font-size: 10.5px;
-  color: #5a6469;
-  margin-top: 2px;
-}
-
 /* Road + Poles + Animated Van Scene */
 .ord-road-scene {
+  --ord-van: 214px;
   position: relative;
   height: 165px;
   margin-top: auto;
@@ -805,9 +760,9 @@
 .ord-van-actor {
   position: absolute;
   bottom: 16px;
-  transform: translateX(-50%);
-  width: 214px;
-  height: 100px;
+  left: calc((100% - var(--ord-van)) * var(--ord-progress));
+  width: var(--ord-van);
+  aspect-ratio: 240 / 112;
   z-index: 2;
   transition: left 0.7s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -829,7 +784,9 @@
   margin-bottom: 12px;
 }
 
+/* Ends under the van, and reaches the far end once the order is delivered */
 .ord-road-track__fill {
+  width: calc((100% - var(--ord-van)) * var(--ord-progress) + var(--ord-van) * (0.5 + var(--ord-progress) * 0.5));
   height: 100%;
   border-radius: 999px;
   background: #161a1c;
@@ -845,189 +802,60 @@
   gap: 14px;
 }
 
-.ord-recent-FormatArrows {
-  display: inline-flex;
-  gap: 6px;
-}
-
-.ord-recent-arrow {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1px solid rgba(196, 214, 219, 0.9);
-  background: rgba(255, 255, 255, 0.88);
-  color: #161a1c;
-  font-size: 18px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.18s;
-}
-
-.ord-recent-arrow:hover {
-  background: #ffffff;
-}
-
 .ord-recent-strip {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(265px, 1fr);
-  gap: 16px;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  scrollbar-width: thin;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 12px;
 }
 
 .ord-recent-card {
-  border-radius: 20px;
-  padding: 18px 20px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.96);
   box-shadow: 0 14px 32px -20px rgba(22, 26, 28, 0.18);
   color: #161a1c;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  font-family: inherit;
+  text-align: left;
   cursor: pointer;
-  transition:
-    transform 0.2s ease,
-    background-color 0.2s ease,
-    color 0.2s ease,
-    box-shadow 0.2s ease;
+  transition: border-color 0.18s;
 }
 
 .ord-recent-card:hover {
-  transform: translateY(-2px);
-}
-
-/* Active Selected Card in LINØX Asphalt (#161A1C) */
-.ord-recent-card.is-active {
-  background: linear-gradient(155deg, #161a1c 0%, #232a2e 100%);
-  border-color: #161a1c;
-  color: #f8f9fa;
-  box-shadow: 0 20px 40px -18px rgba(22, 26, 28, 0.42);
-}
-
-.ord-recent-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ord-recent-card__id {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #6b757a;
-}
-
-.ord-recent-card.is-active .ord-recent-card__id {
-  color: rgba(248, 249, 250, 0.78);
-}
-
-.ord-recent-card__ext {
-  font-size: 13px;
-  color: #6b757a;
-}
-
-.ord-recent-card.is-active .ord-recent-card__ext {
-  color: #c4d6db;
-}
-
-.ord-recent-card__item {
-  display: grid;
-  grid-template-columns: 60px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
+  border-color: #c4d6db;
 }
 
 .ord-recent-card__thumb {
-  width: 60px;
-  height: 60px;
+  width: 52px;
+  height: 52px;
   border-radius: 12px;
-  background: #edf1f4;
+  background-color: #edf1f4;
   object-fit: contain;
   padding: 5px;
 }
 
+.ord-recent-card__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .ord-recent-card__name {
-  margin: 0 0 5px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.ord-recent-card__link {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  color: #6b757a;
-}
-
-.ord-recent-card.is-active .ord-recent-card__link {
-  color: #c4d6db;
-}
-
-.ord-recent-card__meta,
-.ord-recent-card__customer {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ord-recent-card__label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #7b868b;
-}
-
-.ord-recent-card.is-active .ord-recent-card__label {
-  color: rgba(196, 214, 219, 0.76);
-}
-
 .ord-recent-card__val {
   font-size: 12px;
-  font-weight: 500;
-}
-
-.ord-recent-card__person {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.ord-recent-card__avatar {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #161a1c;
-  color: #f8f9fa;
-  font-size: 10px;
-  font-weight: 700;
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-}
-
-.ord-recent-card.is-active .ord-recent-card__avatar {
-  background: #c4d6db;
-  color: #161a1c;
-}
-
-.ord-recent-card__person-name {
-  font-size: 12.5px;
-  font-weight: 600;
+  color: #5a6469;
 }
 
 /* =========================================================
@@ -1077,17 +905,6 @@
   letter-spacing: 0.04em;
   background: #dce7ea;
   color: #161a1c;
-}
-
-.ord-pill--dark {
-  background: #161a1c;
-  color: #f8f9fa;
-}
-
-.ord-pill--delay {
-  background: #f5e6e7;
-  color: #8f2329;
-  border: 1px solid rgba(143, 35, 41, 0.22);
 }
 
 .ord-pill--delivered {
@@ -1327,6 +1144,13 @@
 }
 
 /* Timeline */
+.ord-timeline__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #161a1c;
+}
+
 .ord-timeline {
   display: flex;
   flex-direction: column;
@@ -1400,13 +1224,13 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ord-preview-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 860px) {
   .ord-details-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ord-lookup {
     grid-template-columns: 1fr;
@@ -1418,7 +1242,7 @@
     padding-top: 76px;
   }
   .ord-cards-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .ord-glass,
   .ord-preview-card {
@@ -1428,14 +1252,36 @@
   .ord-input {
     font-size: 16px;
   }
-  .ord-next-stop-card {
-    position: static;
-    max-width: 100%;
-    margin-top: 10px;
+  .ord-toolbar {
+    border-bottom: 0;
   }
-  .ord-van-actor {
-    width: 160px;
-    height: 76px;
+  .ord-toolbar .ord-tabs {
+    width: 100%;
+    border-bottom: 1px solid rgba(22, 26, 28, 0.12);
+  }
+  .ord-toolbar .ord-topbar__controls {
+    width: 100%;
+    margin-left: 0;
+    padding-bottom: 0;
+  }
+  .ord-toolbar .ord-btn,
+  .ord-toolbar .ord-search-wrap {
+    flex: 1 1 auto;
+    height: 44px;
+  }
+  .ord-search-input {
+    font-size: 16px;
+  }
+  .ord-btn,
+  .ord-grid-card__details-btn {
+    min-height: 44px;
+  }
+  .ord-route-stage {
+    min-height: 0;
+    padding: 18px 16px;
+  }
+  .ord-road-scene {
+    --ord-van: 150px;
   }
   .ord-stepper {
     grid-template-columns: 1fr;

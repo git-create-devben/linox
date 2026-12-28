@@ -38,7 +38,6 @@ function catalog(): PricingCatalog {
       hoodies: { key: 'hoodies', label: 'Hoodies', title: 'Hoodies.', items: [] },
       tracksuits: { key: 'tracksuits', label: 'Tracksuits', title: 'Tracksuits.', items: [] },
       outerwear: { key: 'outerwear', label: 'Outerwear', title: 'Outerwear.', items: [] },
-      archive: { key: 'archive', label: 'Archive', title: 'Archive.', items: [] },
     },
     shelfProducts: {
       caps: [{ id: 'cap-blue', dept: 'caps', subCat: '6-panel', name: 'Blue Cap', priceStr: '₦93,000', price: 93000, imageUrl: '/c.svg', story: '' }],
@@ -350,5 +349,39 @@ describe('priceCheckout', () => {
     );
     expect(over.ok).toBe(false);
     if (!over.ok) expect(over.message).toContain('Only 2 pieces of Skull Tee');
+  });
+
+  it('supports custom sizes like XXL and rejects sizes absent from item.sizes', () => {
+    const cat = catalog();
+    cat.railCategories.shirts.items[0].sizes = ['S', 'M', 'L', 'XL', 'XXL'];
+    cat.shelfProducts.caps[0].sizes = ['S/M', 'M/L', 'XXL'];
+
+    const okRes = priceCheckout(
+      parse([
+        { type: 'rail', id: 'shirts-0-XXL-BLACK', size: 'XXL', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+        { type: 'shelf', id: 'cap-blue-XXL-BLACK', size: 'XXL', colorway: 'BLACK', quantity: 1 },
+      ]),
+      cat
+    );
+    expect(okRes.ok).toBe(true);
+
+    const badRes = priceCheckout(
+      parse([
+        { type: 'rail', id: 'shirts-0-3XL-BLACK', size: '3XL', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+      ]),
+      cat
+    );
+    expect(badRes.ok).toBe(false);
+  });
+
+  it('rejects rail lines targeting the removed archive category', () => {
+    const cat = catalog();
+    const res = priceCheckout(
+      parse([
+        { type: 'rail', id: 'archive-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+      ]),
+      cat
+    );
+    expect(res.ok).toBe(false);
   });
 });

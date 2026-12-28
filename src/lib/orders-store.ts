@@ -122,7 +122,14 @@ async function generateUniqueOrderNumber(): Promise<string> {
   throw new Error('Unable to allocate a unique order number.');
 }
 
+/** New order id, for work that must happen before the order is saved (such as holding stock). */
+export function newOrderId(): string {
+  return `ord-${crypto.randomBytes(10).toString('hex')}`;
+}
+
 export interface CreateOrderInput {
+  /** Id from `newOrderId()` whose pieces are already held. Omit for orders without a hold. */
+  heldOrderId?: string;
   userId: string | null;
   customerName: string;
   customerEmail: string;
@@ -150,7 +157,7 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
     const qty = Math.max(1, Math.min(20, Math.round(Number(raw.quantity) || 1)));
     const price = Number(Math.max(0, Number(raw.price) || 0).toFixed(2));
     sanitizedItems.push({
-      id: cleanText(raw.id, crypto.randomUUID(), 80),
+      id: cleanText(raw.id, crypto.randomUUID(), 200),
       name,
       size: cleanOptionalText(raw.size, 32),
       category: cleanOptionalText(raw.category, 60),
@@ -172,7 +179,7 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
   const subtotal = Number(Math.max(0, rawSubtotal - safeDiscount).toFixed(2));
 
   const isPaid = input.paymentStatus === 'paid';
-  const id = `ord-${crypto.randomBytes(10).toString('hex')}`;
+  const id = input.heldOrderId ?? newOrderId();
   const payment: OrderPaymentInfo = {
     provider: isPaid ? 'manual' : 'paystack',
     reference: id,
@@ -196,6 +203,7 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
     paymentStatus: isPaid ? 'paid' : 'pending',
     paidAt: isPaid ? now : null,
     payment,
+    ...(input.heldOrderId ? { stockState: 'held' as const } : {}),
     status: 'confirmed',
     estimatedDelivery: cleanIsoDate(input.estimatedDelivery, 5),
     deliveryExtended: false,

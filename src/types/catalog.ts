@@ -22,6 +22,10 @@ export interface RunwayProduct {
   sizes: string[];
   variants: RunwayVariant[];
   url: string;
+  /** Optional gallery URLs when multiple product photos are uploaded (index 0 matches `image`). */
+  images?: string[];
+  /** Show the editorial `NEW` tag on this product across storefront views. */
+  isNew?: boolean;
   /** Admin switch: the whole piece is sold out, whatever the per-size flags say. */
   soldOut?: boolean;
   /** Optional per-product discount percentage (0..90). */
@@ -30,6 +34,10 @@ export interface RunwayProduct {
   availablePieces?: number;
   /** When true, hidden from the live storefront and blocked from checkout. */
   archived?: boolean;
+  /** Admin-added pieces: where to show them. Missing means New Arrivals only. */
+  showIn?: ProductPlacement[];
+  /** The uploaded photo already shows a hanger, so the clothing rail must not draw one. */
+  photoHasHanger?: boolean;
 }
 
 export interface RunwayPin {
@@ -55,7 +63,15 @@ export interface RunwayLook {
   pins: RunwayPin[];
 }
 
-export type RailCategoryKey = 'shirts' | 'trousers' | 'jorts' | 'hoodies' | 'tracksuits' | 'outerwear' | 'archive';
+export type RailCategoryKey = 'shirts' | 'trousers' | 'jorts' | 'hoodies' | 'tracksuits' | 'outerwear';
+
+export type CapCategoryKey = 'cadet' | 'buckets' | 'beanies' | 'technical';
+
+/** A storefront spot, with its category where the section has them. */
+export type ProductPlacement =
+  | 'new-arrivals'
+  | `clothing:${RailCategoryKey}`
+  | `caps:${CapCategoryKey}`;
 
 export interface RailColorVariant {
   key: string;
@@ -71,12 +87,19 @@ export interface RailItem {
   spriteIndex: number;
   imageUrl?: string;
   backImageUrl?: string;
+  images?: string[];
   colorways?: RailColorVariant[];
+  sizes?: string[];
+  isNew?: boolean;
   soldOut?: boolean;
   discountPct?: number;
   availablePieces?: number;
   availableSizes?: string[];
   archived?: boolean;
+  /** The uploaded photo already shows a hanger, so the clothing rail must not draw one. */
+  photoHasHanger?: boolean;
+  /** Set only on pieces placed here from the Runway list; the bag adds them by variant. */
+  variants?: RunwayVariant[];
 }
 
 export interface RailCategory {

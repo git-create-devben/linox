@@ -9,6 +9,7 @@ import {
   type MaisonProduct,
   type MaisonTabFilter,
 } from '@/lib/maison-data';
+import { clampDiscountPct, getDiscountedPrice } from '@/lib/money';
 import type { StudioProduct } from '@/lib/studio-types';
 import {
   BuilderBudgetCard,
@@ -281,6 +282,11 @@ export function BuilderShopPanel({
                 const isWorn = look[p.cat] === p.key;
                 const isSaved = savedKeys.has(p.key);
                 const studioItem = 'processing' in p ? (p as StudioProduct) : null;
+                const studioDiscountPct = studioItem ? clampDiscountPct(studioItem.discountPct) : 0;
+                const hasStudioDiscount = studioDiscountPct > 0 && p.price > 0;
+                const discountedPrice = hasStudioDiscount
+                  ? getDiscountedPrice(p.price, studioDiscountPct)
+                  : p.price;
                 const isProcessing =
                   studioItem?.processing.status === 'queued' ||
                   studioItem?.processing.status === 'processing';
@@ -297,7 +303,11 @@ export function BuilderShopPanel({
                     }}
                   >
                     <div className="me-thumb pt" style={getProductThumbStyle(p, 400)}>
-                      {isProcessing ? (
+                      {hasStudioDiscount ? (
+                        <span className="lx-tag lx-tag--sm lx-tag--discount me-discount-badge">
+                          {studioDiscountPct}% off
+                        </span>
+                      ) : isProcessing ? (
                         <span className="me-asset-badge is-proc">Processing</span>
                       ) : hasGlb && hasSpin ? (
                         <span className="me-asset-badge">3D · 360°</span>
@@ -342,7 +352,16 @@ export function BuilderShopPanel({
                     <div className="me-card-meta">
                       <span className="me-card-store">{p.storeLabel}</span>
                       <span className="me-card-name">{p.name}</span>
-                      <span className="me-card-price">{formatMaisonPrice(p.price)}</span>
+                      <span className="me-card-price">
+                        {hasStudioDiscount ? (
+                          <>
+                            <strong>{formatMaisonPrice(discountedPrice)}</strong>{' '}
+                            <s className="oc-price-orig">{formatMaisonPrice(p.price)}</s>
+                          </>
+                        ) : (
+                          formatMaisonPrice(p.price)
+                        )}
+                      </span>
                     </div>
                   </article>
                 );

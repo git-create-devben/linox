@@ -86,4 +86,31 @@ describe('campaign product connections', () => {
     expect(built.runwayProducts['linox-tracksuit-black-crimson'].price).toBe(145000);
     expect(built.runwayProducts['linox-tracksuit-rust-black'].price).toBe(175000);
   });
+
+  it('keeps pieces added or re-photographed in the admin', () => {
+    const upload = '/api/studio/assets/home/products/new-1a2b3c4d.webp?v=1';
+    const base = {
+      vendor: 'LINØX', type: 'LINØX Collection', price: 5000, priceStr: '₦5,000',
+      w: 400, h: 480, sw: 160, sh: 192, legend: 'Size', sizes: ['M'],
+      variants: [{ id: 58000000000001, a: true, o: ['M'] }], url: '#store-clothing',
+    };
+    const added = { ...base, id: 'new-piece', name: 'New piece', type: 'Admin curated piece', image: upload };
+    const rephotographed = {
+      ...base, id: 'campaign-white-graphic-tank', name: 'Tank', image: upload,
+    };
+    const railItem = { name: 'Uploaded shirt', price: '₦9,000', spriteIndex: 79, imageUrl: upload };
+    const stored = { [added.id]: added, [rephotographed.id]: rephotographed };
+    const rails = {
+      ...RAIL_CATEGORIES,
+      shirts: { ...RAIL_CATEGORIES.shirts, items: [railItem, ...RAIL_CATEGORIES.shirts.items] },
+    };
+
+    const built = buildCampaignCatalog([], stored, rails);
+    expect(built.runwayProducts['new-piece']).toEqual(added);
+    expect(built.runwayProducts['campaign-white-graphic-tank'].image).toBe(upload);
+    expect(built.railCategories.shirts.items[0]).toEqual(railItem);
+
+    const afterDelete = buildCampaignCatalog([], stored, rails, ['new-piece']);
+    expect(afterDelete.runwayProducts['new-piece']).toBeUndefined();
+  });
 });

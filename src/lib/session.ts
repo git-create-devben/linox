@@ -9,6 +9,8 @@ import {
 
 export const SESSION_COOKIE_NAME = 'linox_session';
 export const SESSION_MAX_AGE_SECONDS = 5 * 24 * 60 * 60; // 5 days
+/** Admin cookies can change prices and orders, so a stolen one must stop working sooner. */
+export const ADMIN_SESSION_MAX_AGE_SECONDS = 24 * 60 * 60; // 1 day
 
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
@@ -170,16 +172,46 @@ export function getConfiguredAdminEmails(): Set<string> {
   );
 }
 
-/** Determine whether a verified account qualifies for admin access. */
+/** True when a verified account's email is on the ADMIN_EMAILS allowlist. */
+function isAllowlistedAdminEmail(email: string, emailVerified: boolean): boolean {
+  const normalized = email.trim().toLowerCase();
+  return Boolean(normalized) && emailVerified && getConfiguredAdminEmails().has(normalized);
+}
+
+function isAdminPasswordSignInAllowed(): boolean {
+  return (process.env.ADMIN_ALLOW_PASSWORD_SIGNIN ?? '').trim().toLowerCase() === 'true';
+}
+
+/**
+ * Determine whether a verified account qualifies for admin access.
+ *
+ * Allowlisted emails must sign in with Google. Anyone can register an admin's address with
+ * their own password; one mistaken click on the "verify email" message would then make the
+ * attacker an admin. Google sign-in proves control of the mailbox owner's account (and its 2FA).
+ * `provider` must come from the verified token, never from the request.
+ */
 export function isAuthorizedAdminAccount(params: {
   email: string;
   emailVerified: boolean;
   viaClaim: boolean;
+  provider: AuthProviderKind;
 }): boolean {
   if (params.viaClaim) return true;
-  const normalized = params.email.trim().toLowerCase();
-  if (!normalized || !params.emailVerified) return false;
-  return getConfiguredAdminEmails().has(normalized);
+  if (!isAllowlistedAdminEmail(params.email, params.emailVerified)) return false;
+  return params.provider === 'google' || isAdminPasswordSignInAllowed();
+}
+
+/** Explain a denial to an allowlisted admin who signed in with a password; null otherwise. */
+export function adminSignInHint(params: {
+  email: string;
+  emailVerified: boolean;
+  viaClaim: boolean;
+  provider: AuthProviderKind;
+}): string | null {
+  if (isAuthorizedAdminAccount(params)) return null;
+  return isAllowlistedAdminEmail(params.email, params.emailVerified)
+    ? 'Sign out, then use “Continue with Google” to open the admin workspace.'
+    : null;
 }
 
 async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
@@ -356,7 +388,7 @@ function signPayload(payloadB64: string, secret: string): string {
  */
 export async function createSessionFromIdToken(
   idToken: string,
-  overrides?: { fullName?: string; provider?: AuthProviderKind }
+  overrides?: { fullName?: string }
 ): Promise<SessionCreateResult> {
   const verified = await verifyFirebaseIdToken(idToken);
   if (!verified.ok) {
@@ -388,18 +420,20 @@ export async function createSessionFromIdToken(
     overrides?.fullName?.trim().slice(0, 100) ||
     tok.name ||
     (tok.email ? nameFromEmail(tok.email) : 'LINØX Member');
-  const provider: AuthProviderKind = overrides?.provider ?? tok.provider;
+  const provider = tok.provider;
   const isAdmin = isAuthorizedAdminAccount({
     email: tok.email,
     emailVerified: true,
     viaClaim: tok.viaClaim,
+    provider,
   });
+  const maxAge = isAdmin ? ADMIN_SESSION_MAX_AGE_SECONDS : SESSION_MAX_AGE_SECONDS;
 
   if (isFirebaseAdminConfigured()) {
     try {
       const adminAuth = getFirebaseAdminAuth();
       const fbCookie = await adminAuth.createSessionCookie(idToken.trim(), {
-        expiresIn: SESSION_MAX_AGE_SECONDS * 1000,
+        expiresIn: maxAge * 1000,
       });
 
       let syncedProfile = false;
@@ -419,7 +453,7 @@ export async function createSessionFromIdToken(
       return {
         ok: true,
         cookieValue: `fb.${fbCookie}`,
-        maxAge: SESSION_MAX_AGE_SECONDS,
+        maxAge,
         syncedProfile,
         session: {
           uid: tok.uid,
@@ -467,7 +501,7 @@ export async function createSessionFromIdToken(
     emailVerified: true,
     admin: tok.viaClaim,
     iat: nowSec,
-    exp: nowSec + SESSION_MAX_AGE_SECONDS,
+    exp: nowSec + maxAge,
   };
   const payloadB64 = encodeBase64UrlJson(payload);
   const sig = signPayload(payloadB64, secret);
@@ -475,7 +509,7 @@ export async function createSessionFromIdToken(
   return {
     ok: true,
     cookieValue: `hs.${payloadB64}.${sig}`,
-    maxAge: SESSION_MAX_AGE_SECONDS,
+    maxAge,
     syncedProfile: false,
     session: {
       uid: payload.uid,
@@ -517,7 +551,7 @@ export async function verifySessionCookieValue(
         provider,
         photoURL: sanitizePhotoUrl(decoded.picture),
         emailVerified: true,
-        isAdmin: isAuthorizedAdminAccount({ email, emailVerified: true, viaClaim }),
+        isAdmin: isAuthorizedAdminAccount({ email, emailVerified: true, viaClaim, provider }),
         viaClaim,
         mode: 'firebase-admin',
       };
@@ -527,6 +561,9 @@ export async function verifySessionCookieValue(
   }
 
   if (rawCookie.startsWith('hs.')) {
+    // Only minted when Firebase Admin is absent. Accepting them alongside it would let a leaked
+    // SESSION_SECRET forge any account, admins included, with no way to revoke it.
+    if (isFirebaseAdminConfigured()) return null;
     const secret = getSigningSecret();
     if (!secret) return null;
     const parts = rawCookie.split('.');
@@ -555,17 +592,19 @@ export async function verifySessionCookieValue(
       return null;
     }
 
+    const provider: AuthProviderKind = payload.provider === 'google' ? 'google' : 'password';
     return {
       uid: payload.uid,
       email: payload.email,
       name: payload.name,
-      provider: payload.provider === 'google' ? 'google' : 'password',
+      provider,
       photoURL: sanitizePhotoUrl(payload.photoURL),
       emailVerified: true,
       isAdmin: isAuthorizedAdminAccount({
         email: payload.email,
         emailVerified: true,
         viaClaim: payload.admin === true,
+        provider,
       }),
       viaClaim: payload.admin === true,
       mode: 'signed-cookie',
@@ -602,6 +641,19 @@ export function extractCookieFromHeader(
 export async function getSessionFromRequest(req: Request): Promise<VerifiedSession | null> {
   const raw = extractCookieFromHeader(req.headers.get('cookie'), SESSION_COOKIE_NAME);
   return verifySessionCookieValue(raw);
+}
+
+/**
+ * End an admin's session everywhere on sign-out, so a copied cookie dies with it.
+ * Customers keep their other devices signed in. Never throws: sign-out must always succeed.
+ */
+export async function revokeAdminSessions(session: VerifiedSession | null): Promise<void> {
+  if (!session?.isAdmin || session.mode !== 'firebase-admin') return;
+  try {
+    await getFirebaseAdminAuth().revokeRefreshTokens(session.uid);
+  } catch (err) {
+    console.error('[LINOX Session] Could not revoke admin sessions:', err);
+  }
 }
 
 /** Read and verify the HttpOnly session cookie inside a Next.js Server Component or Route Handler. */

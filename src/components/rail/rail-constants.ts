@@ -20,7 +20,6 @@ export const RAIL_TAB_KEYS: RailCategoryKey[] = [
   'hoodies',
   'tracksuits',
   'outerwear',
-  'archive',
 ];
 
 export const RAIL_SIZES = ['S', 'M', 'L', 'XL'] as const;
@@ -50,8 +49,6 @@ export const RAIL_STORIES: Record<RailCategoryKey, string> = {
     'Water-resistant shell sets and curved contrast-panel tracksuits with starburst LX crest and arched varsity back typography.',
   outerwear:
     'Insulated wool varsities, leather moto shells, and cropped bombers tailored for colder nights.',
-  archive:
-    'Small-batch runway pieces and numbered limited editions from our previous seasonal capsules.',
 };
 
 export function parseRailPrice(priceStr: string): number {

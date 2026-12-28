@@ -88,6 +88,11 @@ export interface OrderMessage {
   readByCustomer: boolean;
 }
 
+export interface StockShortage {
+  name: string;
+  pieces: number;
+}
+
 export interface LinoxOrder {
   id: string;
   orderNumber: string;
@@ -104,6 +109,10 @@ export interface LinoxOrder {
   /** ISO time payment was confirmed; null until Paystack confirms. */
   paidAt: string | null;
   payment?: OrderPaymentInfo;
+  /** 'held' until the paid pieces are taken out of stock, then 'settled'. Unset on older orders. */
+  stockState?: 'held' | 'settled';
+  /** Pieces this customer paid for that were already gone. The admin must restock or refund. */
+  stockShortage?: StockShortage[];
   status: OrderStatus;
   estimatedDelivery: string;
   previousEstimatedDelivery?: string;

@@ -13,16 +13,8 @@ export const metadata: Metadata = {
   description: 'Follow your LINØX order from studio confirmation to delivery.',
 };
 
-interface OrdersPageProps {
-  searchParams?: Promise<{ code?: string }>;
-}
-
-export default async function OrdersPage({ searchParams }: OrdersPageProps) {
-  const [catalog, session, resolvedParams] = await Promise.all([
-    getStoreCatalog(),
-    getServerSession(),
-    searchParams ?? Promise.resolve({} as { code?: string }),
-  ]);
+export default async function OrdersPage() {
+  const [catalog, session] = await Promise.all([getStoreCatalog(), getServerSession()]);
 
   const initialOrders = session
     ? await listOrdersForUser(session.uid, session.email)
@@ -30,12 +22,9 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
 
   return (
     <StylingBagProvider products={catalog.products}>
-      <SiteHeader variant="studio" />
+      <SiteHeader variant="account" />
       <main>
-        <OrdersClient
-          initialOrders={initialOrders}
-          initialSelectedCode={typeof resolvedParams.code === 'string' ? resolvedParams.code : undefined}
-        />
+        <OrdersClient initialOrders={initialOrders} initiallySignedIn={Boolean(session)} />
       </main>
     </StylingBagProvider>
   );

@@ -241,8 +241,9 @@
 
 .cg-card-plate-left {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .cg-card-idx {
@@ -270,6 +271,12 @@
 .cg-card-badge.is-soldout {
   background: rgba(22, 26, 28, 0.08);
   color: var(--linox-asphalt);
+}
+
+.cg-card-badge.is-new {
+  background: var(--linox-asphalt);
+  color: var(--linox-ivory);
+  border-color: var(--linox-asphalt);
 }
 
 /* Passive colorway dots on flanking / single-tone cards */
@@ -597,7 +604,7 @@
 
 .cg-console-name {
   margin: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: 0.08em;
@@ -611,9 +618,9 @@
 
 .cg-console-price {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: var(--linox-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -626,13 +633,13 @@
 }
 
 .cg-size {
-  min-width: 30px;
-  height: 24px;
+  min-width: 34px;
+  height: 28px;
   padding: 0 9px;
-  border-radius: 999px;
+  border-radius: 7px;
   border: 1px solid rgba(22, 26, 28, 0.18);
   background: rgba(255, 255, 255, 0.64);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--linox-asphalt);
   display: inline-flex;
@@ -765,54 +772,17 @@
   filter: none;
 }
 
-/* 3-tag sliding carousel row beside the garment, always clear of Close & sleeves */
-.oc-section:not(.arrivals-modal) .oc-hangtags {
-  left: calc(50% + 130px);
-  right: auto;
-  top: 64px;
-  max-width: none;
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  gap: 8px;
-  z-index: 6;
-}
-
-.oc-section:not(.arrivals-modal) .oc-hangtag {
-  padding-top: 18px;
-  width: 58px;
-  flex: 0 0 auto;
-}
-
-.oc-section:not(.arrivals-modal) .oc-hangtag::before {
-  display: block;
-  top: -120px;
-  height: 138px;
-}
-
-.oc-section:not(.arrivals-modal) .oc-hangtag-card {
-  width: 36px;
-  height: 54px;
-}
-
-.oc-section:not(.arrivals-modal) .oc-hangtag-name {
-  max-width: 60px;
-  font-size: 9.5px;
-  font-weight: 700;
-  color: #0e1113;
-  text-align: center;
-  line-height: 1.2;
-}
-
+/* Hangtag nav button inside split-stage detail modal */
 .oc-hangtag-nav {
   align-self: flex-start;
-  margin-top: 34px;
-  width: 20px;
-  height: 20px;
+  margin-top: 40px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
   border: 1px solid rgba(22, 26, 28, 0.24);
   background: rgba(255, 255, 255, 0.88);
   color: #0e1113;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
   display: grid;
   place-items: center;
@@ -824,30 +794,6 @@
 .oc-hangtag-nav:hover {
   background: #ffffff;
   transform: scale(1.08);
-}
-
-@media (min-width: 1180px) {
-  .oc-section:not(.arrivals-modal) .oc-hangtags {
-    left: calc(50% + 186px);
-    top: 56px;
-    gap: 12px;
-  }
-
-  .oc-section:not(.arrivals-modal) .oc-hangtag {
-    padding-top: 26px;
-    width: 68px;
-  }
-
-  .oc-section:not(.arrivals-modal) .oc-hangtag-card {
-    width: 42px;
-    height: 62px;
-  }
-
-  .oc-section:not(.arrivals-modal) .oc-hangtag-name {
-    max-width: 72px;
-    font-size: 10.5px;
-    color: #0e1113;
-  }
 }
 
 /* Tight Mobile Responsiveness (<= 749px) */

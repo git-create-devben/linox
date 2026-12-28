@@ -396,23 +396,6 @@ export const RAIL_CATEGORIES: Record<RailCategoryKey, RailCategory> = {
       { name: 'Ecru Cropped Trucker', price: '₦323,000', spriteIndex: 2 },
     ],
   },
-  archive: {
-    key: 'archive',
-    label: 'Archive',
-    title: 'Archive.',
-    items: [
-      { name: 'Rose & Chain Edition', price: '₦109,000', spriteIndex: 4 },
-      { name: 'Barbed Heart Sample', price: '₦98,500', spriteIndex: 8 },
-      { name: '01 Winged Skull Run', price: '₦105,500', spriteIndex: 0 },
-      { name: '06 Varsity Sample', price: '₦476,000', spriteIndex: 5 },
-      { name: '08 Arch Heavyweight', price: '₦187,000', spriteIndex: 7 },
-      { name: '10 Zip Prototype', price: '₦212,500', spriteIndex: 9 },
-      { name: '07 White Longsleeve', price: '₦115,500', spriteIndex: 6 },
-      { name: '04 Studio Longsleeve', price: '₦102,000', spriteIndex: 3 },
-      { name: '02 Noir Blank', price: '₦75,000', spriteIndex: 1 },
-      { name: '03 Optic Blank', price: '₦75,000', spriteIndex: 2 },
-    ],
-  },
 };
 
 export const LOCAL_CATALOG: StoreCatalog = {

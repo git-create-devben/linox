@@ -417,7 +417,7 @@ export function AuthModal() {
           </div>
 
           <img
-            src="/assets/model-1-640.webp"
+            src="/assets/auth-model.webp"
             alt=""
             className="auth-editorial-model"
           />

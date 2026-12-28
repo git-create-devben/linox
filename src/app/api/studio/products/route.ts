@@ -15,10 +15,11 @@ export async function GET() {
       lookCacheStats,
     });
   } catch (err) {
+    console.error('[LINOX Studio Products] Request failed:', err);
     return NextResponse.json(
       {
         error: 'PRODUCTS_FETCH_FAILED',
-        message: err instanceof Error ? err.message : 'Unable to fetch Studio products',
+        message: 'Unable to fetch Studio products',
       },
       { status: 500 }
     );

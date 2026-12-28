@@ -17,7 +17,7 @@ import type { StudioJob, StudioProduct } from '@/lib/studio-types';
 
 interface ProductUploadFormProps {
   onCreated: (product: StudioProduct, job: StudioJob) => void;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: 'success' | 'error') => void;
 }
 
 export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProps) {
@@ -72,11 +72,11 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageFile) {
-      onNotify('Choose a primary product image first.');
+      onNotify('Add a photo first.', 'error');
       return;
     }
     if (!name.trim()) {
-      onNotify('Enter a product name.');
+      onNotify('Enter a name.', 'error');
       return;
     }
 
@@ -120,7 +120,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
 
       onCreated(data.product, data.job);
       onNotify(
-        `Published "${data.product.name}" immediately — background cleanup & 360° frames queued.`
+        `“${data.product.name}” is in the studio. Its photo is being cleaned up now.`
       );
       window.dispatchEvent(new Event('linox:studio-catalog-refresh'));
 
@@ -137,7 +137,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
       if (angleInputRef.current) angleInputRef.current.value = '';
       if (glbInputRef.current) glbInputRef.current.value = '';
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to upload product');
+      onNotify(err instanceof Error ? err.message : 'The piece was not added.', 'error');
     } finally {
       setSubmitting(false);
     }
@@ -147,9 +147,9 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
     <section className="adm-panel" aria-label="Upload new catalog product">
       <div className="adm-panel-head">
         <div>
-          <h2>Add Catalog Piece</h2>
+          <h2>Add a studio piece</h2>
           <span className="adm-panel-sub">
-            Publishes immediately · BG strip &amp; 360° frames run async
+            It shows in the 360° Studio straight away. The photo is cleaned up in the background.
           </span>
         </div>
       </div>
@@ -179,21 +179,21 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
             <>
               <img src={previewUrl} alt="Upload preview" />
               <span className="adm-meta-line">
-                {imageFile?.name} · {Math.round((imageFile?.size ?? 0) / 1024)} KB (click to replace)
+                Choose this photo again to replace it.
               </span>
             </>
           ) : (
             <>
-              <strong>Drop product image or click to browse</strong>
+              <strong>Add a photo</strong>
               <span className="adm-meta-line">
-                Flat-lay, ghost mannequin, or studio cutout (PNG / WebP / JPG)
+                The clothing on its own works best. PNG, WebP or JPG.
               </span>
             </>
           )}
         </label>
 
         <label className="adm-field">
-          <span className="adm-field-label">Product Name</span>
+          <span className="adm-field-label">Name</span>
           <input
             className="adm-input"
             type="text"
@@ -205,8 +205,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
         </label>
 
         <div className="adm-field">
-          <span className="adm-field-label">Slot Category</span>
-          <div className="adm-pills" role="group" aria-label="Slot category">
+          <span className="adm-field-label">Category</span>
+          <div className="adm-pills" role="group" aria-label="Category">
             {MAISON_CAT_ORDER.map((c) => (
               <button
                 key={c}
@@ -223,8 +223,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
 
         <div className="adm-field-row">
           <div className="adm-field">
-            <span className="adm-field-label">Model Gender</span>
-            <div className="adm-pills" role="group" aria-label="Model gender">
+            <span className="adm-field-label">Model</span>
+            <div className="adm-pills" role="group" aria-label="Model">
               {(['female', 'male'] as const).map((g) => (
                 <button
                   key={g}
@@ -240,7 +240,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
           </div>
 
           <label className="adm-field">
-            <span className="adm-field-label">Price (NGN)</span>
+            <span className="adm-field-label">Price in naira</span>
             <input
               className="adm-input"
               type="number"
@@ -255,7 +255,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
 
         <div className="adm-field-row">
           <label className="adm-field">
-            <span className="adm-field-label">Store</span>
+            <span className="adm-field-label">Collection</span>
             <select
               className="adm-select"
               value={store}
@@ -275,7 +275,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
           </label>
 
           <label className="adm-field">
-            <span className="adm-field-label">Brand / Label</span>
+            <span className="adm-field-label">Brand</span>
             <input
               className="adm-input"
               type="text"
@@ -295,32 +295,32 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
             >
               {DISCOUNT_PRESETS.map((pct) => (
                 <option key={pct} value={String(pct)}>
-                  {pct === 0 ? 'No discount (0%)' : `${pct}% off`}
+                  {pct === 0 ? 'No discount' : `${pct}% off`}
                 </option>
               ))}
             </select>
           </label>
 
           <label className="adm-field">
-            <span className="adm-field-label">Available Pieces</span>
+            <span className="adm-field-label">Pieces left</span>
             <select
               className="adm-select"
               value={availablePieces}
               onChange={(e) => setAvailablePieces(e.target.value)}
             >
-              <option value="">Unlimited stock</option>
+              <option value="">No limit</option>
               {AVAILABLE_PIECES_PRESETS.map((n) => (
                 <option key={n} value={String(n)}>
-                  {n === 1 ? '1 piece available' : `${n} pieces available`}
+                  {n === 1 ? '1 piece' : `${n} pieces`}
                 </option>
               ))}
-              <option value="0">0 pieces (Sold out)</option>
+              <option value="0">Sold out</option>
             </select>
           </label>
         </div>
 
         <label className="adm-field">
-          <span className="adm-field-label">Style Tags (comma separated)</span>
+          <span className="adm-field-label">Style words, separated by commas</span>
           <input
             className="adm-input"
             type="text"
@@ -336,11 +336,11 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
             checked={budgetEligible}
             onChange={(e) => setBudgetOverride(e.target.checked)}
           />
-          <span>Eligible for Under {formatMoney(STUDIO_BUDGET_CAP_NGN)} Studio budget presets &amp; Auto-style</span>
+          <span>Suggest it in outfits under {formatMoney(STUDIO_BUDGET_CAP_NGN)}</span>
         </label>
 
         <details className="adm-advanced">
-          <summary>Multi-Angle &amp; Optional .GLB Pipeline Settings</summary>
+          <summary>3D settings</summary>
 
           <label className="adm-check">
             <input
@@ -348,7 +348,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
               checked={generateSpinFrames}
               onChange={(e) => setGenerateSpinFrames(e.target.checked)}
             />
-            <span>Generate 8-angle stepped 360° turntable frames (local $0)</span>
+            <span>Make a 360° view from the photo (free)</span>
           </label>
 
           <label className="adm-check">
@@ -357,7 +357,7 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
               checked={aiMultiView}
               onChange={(e) => setAiMultiView(e.target.checked)}
             />
-            <span>Enhance angles with HF ZeroGPU multi-view (when quota allows)</span>
+            <span>Improve the angles with AI when it is available</span>
           </label>
 
           <label className="adm-check">
@@ -366,17 +366,16 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
               checked={generateGlb}
               onChange={(e) => setGenerateGlb(e.target.checked)}
             />
-            <span>Generate optional .glb 3D mesh (only needed for 3D AR orbit)</span>
+            <span>Make a 3D model file</span>
           </label>
 
           <label className="adm-field">
             <span className="adm-field-label">
-              Optional Multi-Angle Photos ({angleFiles.length} selected)
+              Photos from other angles ({angleFiles.length} chosen)
             </span>
             <input
               ref={angleInputRef}
               className="adm-input"
-              style={{ paddingTop: 7 }}
               type="file"
               accept="image/*"
               multiple
@@ -386,12 +385,11 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
 
           <label className="adm-field">
             <span className="adm-field-label">
-              Optional Pre-Built .GLB Override {glbFile ? `(${glbFile.name})` : ''}
+              Your own 3D model file {glbFile ? `(${glbFile.name})` : ''}
             </span>
             <input
               ref={glbInputRef}
               className="adm-input"
-              style={{ paddingTop: 7 }}
               type="file"
               accept=".glb,.gltf"
               onChange={(e) => setGlbFile(e.target.files?.[0] ?? null)}
@@ -403,9 +401,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
           type="submit"
           className="adm-btn adm-btn--primary"
           disabled={submitting}
-          style={{ width: '100%', height: 40 }}
         >
-          {submitting ? 'Publishing & Queueing Assets…' : 'Upload & Publish Immediately'}
+          {submitting ? 'Adding…' : 'Add to the studio'}
         </button>
       </form>
     </section>

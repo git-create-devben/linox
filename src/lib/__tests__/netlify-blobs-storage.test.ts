@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const blobs = vi.hoisted(() => ({
   objects: new Map<string, { data: ArrayBuffer; metadata?: Record<string, unknown> }>(),
   storeOptions: [] as unknown[],
+  openError: null as Error | null,
 }));
 
 vi.mock('@netlify/blobs', () => ({
   getStore: (options: unknown) => {
+    if (blobs.openError) throw blobs.openError;
     blobs.storeOptions.push(options);
     return {
       get: async (key: string) => blobs.objects.get(key)?.data ?? null,
@@ -38,6 +40,7 @@ import {
 beforeEach(() => {
   blobs.objects.clear();
   blobs.storeOptions.length = 0;
+  blobs.openError = null;
 });
 
 describe('createBlobStore', () => {
@@ -49,6 +52,22 @@ describe('createBlobStore', () => {
   it('uses explicit API credentials when both are set', () => {
     createBlobStore({ NETLIFY_SITE_ID: ' site ', NETLIFY_BLOBS_TOKEN: 'tok' } as unknown as NodeJS.ProcessEnv);
     expect(blobs.storeOptions[0]).toEqual({ name: BLOB_STORE_NAME, siteID: 'site', token: 'tok' });
+  });
+});
+
+describe('createBlobStore without Netlify access', () => {
+  it('names the settings to add instead of the raw library error', () => {
+    const raw = new Error('The environment has not been configured to use Netlify Blobs.');
+    raw.name = 'MissingBlobsEnvironmentError';
+    blobs.openError = raw;
+    expect(() => createBlobStore({} as unknown as NodeJS.ProcessEnv)).toThrow(
+      /NETLIFY_SITE_ID and NETLIFY_BLOBS_TOKEN/
+    );
+  });
+
+  it('passes other errors through unchanged', () => {
+    blobs.openError = new Error('boom');
+    expect(() => createBlobStore({} as unknown as NodeJS.ProcessEnv)).toThrow('boom');
   });
 });
 

@@ -20,9 +20,9 @@ runway-section.rw {
   --rw-label: var(--rw-label-d, 10px);
   --rw-chip: var(--rw-chip-d, 17px);
   --rw-ph: var(--rw-ph-d, 18px);
-  --rw-pt-size: var(--rw-pt-size-d, 13px);
-  --rw-price: var(--rw-price-d, 12px);
-  --rw-opt: var(--rw-opt-d, 11px);
+  --rw-pt-size: var(--rw-pt-size-d, 14.5px);
+  --rw-price: var(--rw-price-d, 13.5px);
+  --rw-opt: var(--rw-opt-d, 12.5px);
   --rw-total: var(--rw-total-d, 16px);
   --rw-thumb: var(--rw-thumb-d, 92px);
   --rw-panel-pad: var(--rw-panel-pad-d, 32px);
@@ -984,23 +984,30 @@ runway-section.rw {
   gap: 6px;
 }
 
+.rw__media-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.rw__media-badge.has-new-tag {
+  top: auto;
+  bottom: 6px;
+}
+
+.rw__price-current {
+  color: var(--rw-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .rw__price-orig {
   color: var(--rw-muted);
   text-decoration: line-through;
   font-size: 0.9em;
-}
-
-.rw__discount-tag {
-  align-self: center;
-  white-space: nowrap;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #e3f4ea;
-  color: #165e3b;
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
 }
 
 .rw__pieces-tag {
@@ -1034,6 +1041,42 @@ runway-section.rw {
 .rw__item.is-soldout .rw__price > span:first-child:not(.rw__soldout) {
   text-decoration: line-through;
   color: var(--rw-muted);
+}
+
+.rw__picker-gallery {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 0 2px;
+  scrollbar-width: none;
+}
+
+.rw__picker-gallery::-webkit-scrollbar {
+  display: none;
+}
+
+.rw__picker-gthumb {
+  width: 40px;
+  height: 48px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(22, 26, 28, 0.14);
+  background: rgba(255, 255, 255, 0.72);
+  cursor: pointer;
+  flex-shrink: 0;
+  overflow: hidden;
+  transition: border-color 0.15s, transform 0.15s;
+}
+
+.rw__picker-gthumb.is-on {
+  border-color: var(--rw-text, #161a1c);
+  box-shadow: 0 0 0 1px var(--rw-text, #161a1c);
+}
+
+.rw__picker-gthumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .rw__item.is-soldout .rw__media img {
@@ -1202,14 +1245,15 @@ runway-section.rw {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 40px;
+  min-width: 48px;
+  min-height: 42px;
   padding: 0 14px;
-  border-radius: var(--rw-pill-radius, 30px);
+  border-radius: 9px;
   border: 1px solid var(--rw-line, #c8c8c8);
   background: transparent;
   color: var(--rw-text, #151413);
-  font-size: var(--rw-opt, 11px);
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1;
   transition: background-color .3s, color .3s, border-color .3s, transform .45s var(--rw-ease-spring), box-shadow .45s;
 }
@@ -1233,11 +1277,6 @@ runway-section.rw {
   outline-offset: 2px;
 }
 
-.rw__pill.is-unavailable .rw__pill-label {
-  color: var(--rw-muted, #66625c);
-  background-image: linear-gradient(to top right, transparent calc(50% - .5px), var(--rw-line, #c8c8c8) 50%, transparent calc(50% + .5px));
-}
-
 .rw__confirm {
   position: relative;
   overflow: hidden;
@@ -1248,7 +1287,7 @@ runway-section.rw {
   backdrop-filter: blur(16px) saturate(180%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), 0 10px 24px -10px rgba(22, 26, 28, .32);
   color: var(--rw-btn-fg, #F8F9FA);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: .04em;
   display: flex;

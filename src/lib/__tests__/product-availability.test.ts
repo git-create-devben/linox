@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clampDiscountPct, getDiscountedPrice } from '@/lib/money';
 import {
+  detectSizeScalePreset,
   filterPublicHomePageConfig,
   firstAvailableSize,
   formatAvailablePiecesLabel,
@@ -8,6 +9,9 @@ import {
   isSizeAvailableForItem,
   normalizeAvailablePieces,
   normalizeAvailableSizes,
+  normalizeCustomSizeToken,
+  normalizeProductSizes,
+  SIZE_SCALE_PRESETS,
 } from '@/lib/product-availability';
 import { getDefaultHomePageConfig } from '@/lib/homepage-normalize';
 
@@ -101,5 +105,29 @@ describe('product availability helpers', () => {
     expect(filtered.looks[0].pins).toEqual([]);
     expect(filtered.railCategories.shirts.items.some((i) => i.archived)).toBe(false);
     expect(filtered.shelfProducts.caps.some((i) => i.archived)).toBe(false);
+  });
+
+  it('supports size scale enum presets including XXL and custom tokens', () => {
+    const ext = SIZE_SCALE_PRESETS.find((p) => p.key === 'APPAREL_EXTENDED');
+    expect(ext?.sizes).toContain('XXL');
+    expect(detectSizeScalePreset(['S', 'M', 'L', 'XL'])).toBe('APPAREL_STANDARD');
+    expect(detectSizeScalePreset(['XS', 'S', 'M', 'L', 'XL', 'XXL'])).toBe('APPAREL_EXTENDED');
+    expect(detectSizeScalePreset(['S', 'M', 'XXL', '4XL'])).toBe('CUSTOM');
+
+    expect(normalizeCustomSizeToken(' xxl ')).toBe('XXL');
+    expect(normalizeCustomSizeToken('x-large')).toBe('X/LARGE');
+    expect(normalizeCustomSizeToken('')).toBeNull();
+
+    expect(normalizeProductSizes(['S', 'M', 'L', 'XL'], ['S', 'M', 'L', 'XL'])).toBeUndefined();
+    expect(normalizeProductSizes(['s', 'm', 'l', 'xl', 'xxl', 'XXL'], ['S', 'M', 'L', 'XL'])).toEqual([
+      'S',
+      'M',
+      'L',
+      'XL',
+      'XXL',
+    ]);
+
+    expect(isSizeAvailableForItem('XXL', { sizes: ['S', 'M', 'L', 'XL'] })).toBe(false);
+    expect(isSizeAvailableForItem('XXL', { sizes: ['S', 'M', 'L', 'XL', 'XXL'] })).toBe(true);
   });
 });

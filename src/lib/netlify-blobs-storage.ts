@@ -3,6 +3,9 @@ import { getStore, type Store } from '@netlify/blobs';
 /** Single private Blobs store holding every uploaded or generated file. */
 export const BLOB_STORE_NAME = 'linox-files';
 
+const STORAGE_NOT_CONNECTED_MESSAGE =
+  'Photo storage is not connected on this computer. Add NETLIFY_SITE_ID and NETLIFY_BLOBS_TOKEN to .env.local, then restart the dev server.';
+
 const globalBlobs = globalThis as typeof globalThis & { __linoxBlobStore?: Store };
 
 /**
@@ -16,7 +19,14 @@ export function createBlobStore(env: NodeJS.ProcessEnv = process.env): Store {
   if (siteID && token) {
     return getStore({ name: BLOB_STORE_NAME, siteID, token });
   }
-  return getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
+  try {
+    return getStore({ name: BLOB_STORE_NAME, consistency: 'strong' });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'MissingBlobsEnvironmentError') {
+      throw new Error(STORAGE_NOT_CONNECTED_MESSAGE, { cause: err });
+    }
+    throw err;
+  }
 }
 
 function blobStore(): Store {

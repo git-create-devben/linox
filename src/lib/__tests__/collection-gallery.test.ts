@@ -5,6 +5,7 @@ import {
   computeVitrineTransform,
   hasGarmentBackView,
   resolveGarmentFaceUrl,
+  resolveGarmentGallery,
   resolveStoreCollectionTarget,
 } from '../collection-gallery';
 
@@ -513,5 +514,40 @@ describe('resolveStoreCollectionTarget', () => {
       dept: 'bags',
       index: 0,
     });
+  });
+});
+
+describe('resolveGarmentGallery', () => {
+  const item = {
+    imageUrl: '/red-front.webp',
+    backImageUrl: '/red-back.webp',
+    images: ['/red-front.webp', '/red-back.webp', '/red-detail.webp'],
+    colorways: [
+      { key: 'red', label: 'Red', swatch: '#a00000', imageUrl: '/red-front.webp', backImageUrl: '/red-back.webp' },
+      { key: 'navy', label: 'Navy', swatch: '#000040', imageUrl: '/navy-front.webp', backImageUrl: '/navy-back.webp' },
+      { key: 'grey', label: 'Grey', swatch: '#808080', imageUrl: '/grey-front.webp' },
+    ],
+  };
+
+  it('lists front, back, then extra photos without duplicates', () => {
+    expect(resolveGarmentGallery(item, 'red')).toEqual([
+      '/red-front.webp',
+      '/red-back.webp',
+      '/red-detail.webp',
+    ]);
+  });
+
+  it('follows the selected colorway instead of showing another color', () => {
+    expect(resolveGarmentGallery(item, 'navy')).toEqual(['/navy-front.webp', '/navy-back.webp']);
+    expect(resolveGarmentGallery(item, 'grey')).toEqual([]);
+  });
+
+  it('uses the item photos when there are no colorways', () => {
+    expect(resolveGarmentGallery({ imageUrl: '/a.webp', backImageUrl: '/b.webp' })).toEqual([
+      '/a.webp',
+      '/b.webp',
+    ]);
+    expect(resolveGarmentGallery({ imageUrl: '/a.webp' })).toEqual([]);
+    expect(resolveGarmentGallery(undefined)).toEqual([]);
   });
 });

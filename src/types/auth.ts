@@ -14,6 +14,8 @@ export interface AuthUser {
   emailVerified?: boolean;
   phone?: string | null;
   shippingAddress?: string | null;
+  /** Set when this account is an admin that must sign in another way. */
+  adminHint?: string | null;
 }
 
 export interface UserDeliveryProfile {

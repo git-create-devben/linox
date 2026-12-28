@@ -36,7 +36,6 @@ const CLOTHING_SEARCH_ORDER: readonly RailCategoryKey[] = [
   'hoodies',
   'tracksuits',
   'outerwear',
-  'archive',
 ];
 
 const CAMPAIGN_STEM_TO_COLLECTION_NAME: Record<string, string> = {
@@ -279,10 +278,42 @@ export function resolveGarmentFaceUrl(
   const matchedCw = resolveGarmentColorway(item, colorwayKey);
   if (matchedCw) {
     if (face === 'back' && matchedCw.backImageUrl) return matchedCw.backImageUrl;
+    if (face === 'back' && item.images && item.images.length > 1) return item.images[1];
     return matchedCw.imageUrl;
   }
-  if (face === 'back' && item.backImageUrl) return item.backImageUrl;
-  return item.imageUrl;
+  if (face === 'back') {
+    if (item.backImageUrl) return item.backImageUrl;
+    if (item.images && item.images.length > 1) return item.images[1];
+  }
+  return item.imageUrl ?? item.images?.[0];
+}
+
+interface GalleryPhotoSource {
+  imageUrl?: string;
+  backImageUrl?: string;
+  images?: readonly string[];
+  colorways?: readonly RailColorVariant[];
+}
+
+/**
+ * Photos for the detail-popup thumbnails, matched to the selected colorway: front, back,
+ * then the item's extra photos when they show that same colorway. Empty when there is
+ * nothing to switch between.
+ */
+export function resolveGarmentGallery(
+  item: GalleryPhotoSource | undefined,
+  colorwayKey?: string
+): string[] {
+  if (!item) return [];
+  const itemPhotos = item.images ?? [];
+  const cw = item.colorways?.find((c) => c.key === colorwayKey) ?? item.colorways?.[0];
+  const showsItemPhotos =
+    !cw || cw.imageUrl === item.imageUrl || itemPhotos.includes(cw.imageUrl);
+  const front = cw?.imageUrl ?? item.imageUrl;
+  const back = cw?.backImageUrl ?? (showsItemPhotos ? item.backImageUrl : undefined);
+  const urls = [front, back, ...(showsItemPhotos ? itemPhotos : [])];
+  const unique = [...new Set(urls.filter((url): url is string => Boolean(url)))];
+  return unique.length > 1 ? unique : [];
 }
 
 /** Return true if the resolved colorway or base item has a dedicated back photograph. */
@@ -292,8 +323,8 @@ export function hasGarmentBackView(
 ): boolean {
   if (!item) return false;
   const matchedCw = resolveGarmentColorway(item, colorwayKey);
-  if (matchedCw) return Boolean(matchedCw.backImageUrl);
-  return Boolean(item.backImageUrl);
+  if (matchedCw) return Boolean(matchedCw.backImageUrl || (item.images && item.images.length > 1));
+  return Boolean(item.backImageUrl || (item.images && item.images.length > 1));
 }
 
 /**

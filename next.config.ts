@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
+import { BASE_SECURITY_HEADERS, buildContentSecurityPolicy } from './src/lib/security-headers';
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   // Bundle firebase-admin (and its jose/jwks-rsa chain) instead of loading it as an external
   // package: AWS Lambda (Netlify) blocks require() of the ESM-only jose at runtime.
   transpilePackages: ['firebase-admin', 'jwks-rsa', 'jose'],
@@ -23,13 +25,12 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/(.*)',
-        headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'X-Frame-Options', value: 'DENY' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
-          { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
-        ],
+        headers: BASE_SECURITY_HEADERS,
+      },
+      {
+        // API routes return data, not pages; uploaded files set a stricter policy themselves.
+        source: '/((?!api/).*)',
+        headers: [{ key: 'Content-Security-Policy', value: buildContentSecurityPolicy() }],
       },
       {
         // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
@@ -38,15 +39,8 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: 'reel-ref-try-the-look.vercel.app' },
-      { protocol: 'https', hostname: 'images.higgs.ai' },
-      { protocol: 'https', hostname: 'd8j0ntlcm91z4.cloudfront.net' },
-      { protocol: 'https', hostname: 'firebasestorage.googleapis.com' },
-      { protocol: 'https', hostname: '*.supabase.co' },
-    ],
-  },
+  // No remote image hosts: the store does not use next/image, and an allowed host would let
+  // anyone run images from it through our /_next/image proxy.
 };
 
 export default nextConfig;

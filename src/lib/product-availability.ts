@@ -8,9 +8,144 @@ export const AVAILABLE_PIECES_PRESETS = [
 
 export const MAX_AVAILABLE_PIECES = 9999;
 
+export type SizeScalePresetKey =
+  | 'APPAREL_STANDARD'
+  | 'APPAREL_EXTENDED'
+  | 'APPAREL_PLUS'
+  | 'HEADWEAR'
+  | 'ONE_SIZE'
+  | 'WAIST_DENIM'
+  | 'SHOES_EU'
+  | 'BAGS_VOLUME'
+  | 'CUSTOM';
+
+export interface SizeScalePreset {
+  key: SizeScalePresetKey;
+  label: string;
+  legend: string;
+  sizes: readonly string[];
+}
+
+export const SIZE_SCALE_PRESETS: readonly SizeScalePreset[] = [
+  {
+    key: 'APPAREL_STANDARD',
+    label: 'Apparel — Standard (S, M, L, XL)',
+    legend: 'Size',
+    sizes: ['S', 'M', 'L', 'XL'],
+  },
+  {
+    key: 'APPAREL_EXTENDED',
+    label: 'Apparel — Extended (XS, S, M, L, XL, XXL)',
+    legend: 'Size',
+    sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+  },
+  {
+    key: 'APPAREL_PLUS',
+    label: 'Apparel — Full Range (XS – 3XL)',
+    legend: 'Size',
+    sizes: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'],
+  },
+  {
+    key: 'HEADWEAR',
+    label: 'Headwear / Caps (S/M, M/L, OS)',
+    legend: 'Size',
+    sizes: ['S/M', 'M/L', 'OS'],
+  },
+  {
+    key: 'ONE_SIZE',
+    label: 'One Size (OS)',
+    legend: 'Size',
+    sizes: ['OS'],
+  },
+  {
+    key: 'WAIST_DENIM',
+    label: 'Waist / Denim (28 – 36)',
+    legend: 'Waist size',
+    sizes: ['28', '30', '32', '34', '36'],
+  },
+  {
+    key: 'SHOES_EU',
+    label: 'Shoes EU (40 – 46)',
+    legend: 'Shoe size',
+    sizes: ['40', '41', '42', '43', '44', '45', '46'],
+  },
+  {
+    key: 'BAGS_VOLUME',
+    label: 'Bags & Packs (24L, 32L, OS)',
+    legend: 'Size',
+    sizes: ['24L', '32L', 'OS'],
+  },
+  {
+    key: 'CUSTOM',
+    label: 'Custom Sizes…',
+    legend: 'Size',
+    sizes: [],
+  },
+] as const;
+
+export const QUICK_ADD_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', 'OS'] as const;
+
+const SIZE_TOKEN_RE = /^[\p{L}\p{N} ./_]{1,16}$/u;
+
+/** Normalize a single size label (e.g. "xxl" -> "XXL", "x-large" -> "X/LARGE"). */
+export function normalizeCustomSizeToken(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw
+    .trim()
+    .replace(/-/g, '/')
+    .replace(/\s+/g, ' ');
+  if (!cleaned || !SIZE_TOKEN_RE.test(cleaned)) return null;
+  return /^[a-z0-9/]+$/.test(cleaned) ? cleaned.toUpperCase() : cleaned;
+}
+
+/** Detect which SizeScalePresetKey matches an array of sizes, or 'CUSTOM'. */
+export function detectSizeScalePreset(sizes: readonly string[]): SizeScalePresetKey {
+  for (const preset of SIZE_SCALE_PRESETS) {
+    if (preset.key === 'CUSTOM') continue;
+    if (
+      preset.sizes.length === sizes.length &&
+      preset.sizes.every((sz, idx) => sz === sizes[idx])
+    ) {
+      return preset.key;
+    }
+  }
+  return 'CUSTOM';
+}
+
+/**
+ * Normalize a product's custom size list (up to 16 unique tokens).
+ * If `defaultSizes` is provided and the normalized list matches it exactly, returns undefined.
+ */
+export function normalizeProductSizes(
+  raw: unknown,
+  defaultSizes?: readonly string[]
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const token = normalizeCustomSizeToken(entry);
+    if (!token || seen.has(token)) continue;
+    seen.add(token);
+    out.push(token);
+    if (out.length >= 16) break;
+  }
+  if (out.length === 0) return undefined;
+  if (
+    defaultSizes &&
+    out.length === defaultSizes.length &&
+    out.every((sz, idx) => sz === defaultSizes[idx])
+  ) {
+    return undefined;
+  }
+  return out;
+}
+
 export interface AvailabilityShape {
   soldOut?: boolean;
   availablePieces?: number;
+  sizes?: readonly string[];
   availableSizes?: readonly string[];
   variants?: readonly { a: boolean; o?: readonly string[] }[];
 }
@@ -64,6 +199,9 @@ export function isSizeAvailableForItem(
   if (isItemSoldOut(item)) return false;
   if (item?.variants?.length) {
     return item.variants.some((v) => v.a && v.o?.[0] === size);
+  }
+  if (Array.isArray(item?.sizes) && item.sizes.length > 0 && !item.sizes.includes(size)) {
+    return false;
   }
   if (Array.isArray(item?.availableSizes)) {
     return item.availableSizes.includes(size);
@@ -126,8 +264,11 @@ export function filterPublicHomePageConfig(config: HomePageConfig): HomePageConf
     shoes: config.shelfProducts.shoes.filter((item) => !item.archived),
   };
 
+  const shopperConfig = { ...config };
+  delete shopperConfig.stockSold; // sales figures stay private
+
   return {
-    ...config,
+    ...shopperConfig,
     runwayProducts,
     looks,
     railCategories,

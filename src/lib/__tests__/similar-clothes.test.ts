@@ -272,12 +272,6 @@ function buildFixtureCategories(): Record<RailCategoryKey, RailCategory> {
         },
       ],
     },
-    archive: {
-      key: 'archive',
-      label: 'Archive',
-      title: 'Archive.',
-      items: [],
-    },
   };
 }
 
@@ -391,7 +385,7 @@ describe('getSimilarClothingItems', () => {
     expect(
       getSimilarClothingItems({
         categories: buildFixtureCategories(),
-        activeCat: 'archive',
+        activeCat: 'tracksuits',
         activeIndex: 0,
       })
     ).toEqual([]);

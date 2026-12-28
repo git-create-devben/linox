@@ -1,5 +1,21 @@
 import type { RunwayProduct } from '@/types/catalog';
 
+/** `type` given to every Runway piece created in the admin editor. */
+export const ADMIN_PIECE_TYPE = 'Admin curated piece';
+
+/** One spot in the New Arrivals orbit: a built-in tracksuit or a piece added in the admin. */
+export interface ArrivalOption {
+  key: string;
+  name: string;
+  color: string;
+  family: string;
+  sku?: string;
+  swatch?: string;
+  /** Set for admin-added pieces only; tracksuits derive theirs from `key`. */
+  productId?: string;
+  image?: string;
+}
+
 /** Original artwork and product facts extracted from the seven-page tracksuit PDF. */
 export const NEW_ARRIVALS = [
   { key: 'black-crimson', sku: 'LNX-TRK-S01-BLKRED', name: 'Hooded Short Tracksuit', color: 'Jet Black / Crimson Red', swatch: '#b90d2b', family: 'short' },
@@ -17,6 +33,34 @@ export const arrivalHasAlpha = (_key: string) => {
 };
 export const arrivalImage = (key: string, face: 'front' | 'back' = 'front') => `/assets/new-arrivals/${key}-${face}${arrivalHasAlpha(key) ? '-cutout-v2' : ''}.webp`;
 export const arrivalProductId = (key: string) => `linox-tracksuit-${key}`;
+export const arrivalOptionProductId = (option: ArrivalOption) =>
+  option.productId ?? arrivalProductId(option.key);
+export const arrivalOptionImage = (option: ArrivalOption) =>
+  option.image ?? arrivalImage(option.key);
+
+/** Pieces to show in New Arrivals: admin-added pieces first, then the tracksuits. */
+export function resolveArrivals(
+  products: Record<string, RunwayProduct>,
+  deletedProductIds: readonly string[] = []
+): ArrivalOption[] {
+  const isLive = (id: string) => !deletedProductIds.includes(id) && !products[id]?.archived;
+  const added = Object.values(products)
+    .filter(
+      (product) =>
+        product.type === ADMIN_PIECE_TYPE &&
+        isLive(product.id) &&
+        (!product.showIn || product.showIn.includes('new-arrivals'))
+    )
+    .map((product) => ({
+      key: product.id,
+      name: product.name,
+      color: '',
+      family: `piece-${product.id}`,
+      productId: product.id,
+      image: product.image,
+    }));
+  return [...added, ...NEW_ARRIVALS.filter((option) => isLive(arrivalProductId(option.key)))];
+}
 
 export const NEW_ARRIVAL_PRODUCTS: Record<string, RunwayProduct> = Object.fromEntries(NEW_ARRIVALS.map((item, index) => {
   const id = arrivalProductId(item.key);

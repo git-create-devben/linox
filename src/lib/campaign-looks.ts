@@ -1,4 +1,4 @@
-import { NEW_ARRIVAL_PRODUCTS } from './new-arrivals';
+import { ADMIN_PIECE_TYPE, NEW_ARRIVAL_PRODUCTS } from './new-arrivals';
 import { formatMoney } from './money';
 import { findMatchingRailItems, parseNairaPrice } from './catalog-price-sync';
 import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
@@ -93,6 +93,9 @@ export const CAMPAIGN_LOOKS: RunwayLook[] = [
   },
 ];
 
+const isUploadedImage = (url: string | undefined) =>
+  Boolean(url?.startsWith('/api/studio/assets/'));
+
 /** An explicit six-look selection replaces the disabled prototype avatars. */
 export function buildCampaignLineup(stored: readonly RunwayLook[]): RunwayLook[] {
   return CAMPAIGN_LOOKS.map((look) => ({
@@ -104,6 +107,7 @@ export function buildCampaignLineup(stored: readonly RunwayLook[]): RunwayLook[]
 /** Connect every campaign garment to the original product-card and bag flow.
  * Existing catalog prices/variants win; new garments start at the admin's ₦0 placeholder.
  * Sprite-only prototype clothes stay in the stored config, but are disabled in this drop.
+ * Anything added or re-photographed in the admin is kept: the editor saves this result back.
  */
 export function buildCampaignCatalog(
   storedLooks: readonly RunwayLook[],
@@ -114,7 +118,9 @@ export function buildCampaignCatalog(
   const deletedSet = new Set(deletedProductIds ?? []);
   const rails = Object.fromEntries(Object.entries(storedRails).map(([key, category]) => [key, {
     ...category,
-    items: category.items.filter((item) => Boolean(item.imageUrl && /\/assets\/(drop|campaign)\//.test(item.imageUrl))),
+    items: category.items.filter((item) =>
+      isUploadedImage(item.imageUrl) || /\/assets\/(drop|campaign)\//.test(item.imageUrl ?? '')
+    ),
   }])) as Record<RailCategoryKey, RailCategory>;
 
   const products: Record<string, RunwayProduct> = Object.fromEntries(
@@ -140,8 +146,12 @@ export function buildCampaignCatalog(
   const pieces = [...new Map(CAMPAIGN_LOOKS.flatMap((look) => look.outfitPieces ?? []).map((piece) => [piece.image, piece])).values()];
   const ids = new Map<string, string>();
   pieces.forEach((piece, index) => {
-    const existing = Object.values(storedProducts).find((product) => product.image === piece.image);
-    const id = existing?.id ?? `campaign-${piece.image.split('/').pop()!.replace(/\.[^.]+$/, '')}`;
+    const campaignId = `campaign-${piece.image.split('/').pop()!.replace(/\.[^.]+$/, '')}`;
+    // Fall back to the id so a piece keeps its edits after its photo is replaced.
+    const existing =
+      Object.values(storedProducts).find((product) => product.image === piece.image) ??
+      storedProducts[campaignId];
+    const id = existing?.id ?? campaignId;
     if (deletedSet.has(id)) return;
     const matches = findMatchingRailItems({ id, name: piece.name, image: piece.image }, rails);
     const rail = matches[0]?.item;
@@ -175,6 +185,12 @@ export function buildCampaignCatalog(
         };
     ids.set(piece.image, id);
   });
+  for (const product of Object.values(storedProducts)) {
+    if (products[product.id] || deletedSet.has(product.id)) continue;
+    if (product.type === ADMIN_PIECE_TYPE || isUploadedImage(product.image)) {
+      products[product.id] = product;
+    }
+  }
   const looks = buildCampaignLineup(storedLooks).map((look) => ({
     ...look,
     pins: (look.outfitPieces ?? [])

@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
 import { resolveAppOrigin } from '@/lib/app-origin';
 import { parseCheckoutLines, priceCheckout } from '@/lib/checkout-pricing';
+import { checkDurableRateLimit } from '@/lib/durable-rate-limit';
 import {
   sanitizeDeliveryAddress,
   sanitizeDeliveryPhone,
   updateUserDeliveryProfileServer,
 } from '@/lib/firebase-admin';
 import { getHomePageConfig } from '@/lib/homepage-store';
-import { createOrder } from '@/lib/orders-store';
+import { createOrder, newOrderId } from '@/lib/orders-store';
 import { initializeTransaction, isPaystackCheckoutUrl, isPaystackConfigured } from '@/lib/paystack';
 import { getSessionFromRequest, isSameOriginRequest } from '@/lib/session';
+import { holdStock, releaseStock } from '@/lib/stock';
 import { getStudioProductMap } from '@/lib/studio-store';
 
 export const runtime = 'nodejs';
@@ -34,7 +36,9 @@ export async function POST(req: Request) {
     );
   }
   if (!isPaystackConfigured()) {
-    console.error('[LINOX Checkout] PAYSTACK_SECRET_KEY is missing.');
+    console.error(
+      '[LINOX Checkout] PAYSTACK_SECRET_KEY is missing, or is a test key in production.'
+    );
     return NextResponse.json(
       { error: 'PAYMENTS_UNAVAILABLE', message: 'Payments are temporarily unavailable.' },
       { status: 503 }
@@ -77,7 +81,25 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'INVALID_ITEMS', message: parsed.message }, { status: 400 });
   }
 
+  const orderId = newOrderId();
+  let held = false;
   try {
+    // Every start writes an order and calls Paystack, so one account cannot loop it.
+    const limit = await checkDurableRateLimit({
+      key: `checkout:uid:${session.uid}`,
+      limit: 20,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!limit.ok) {
+      return NextResponse.json(
+        {
+          error: 'RATE_LIMITED',
+          message: 'Too many checkout attempts. Please wait a while and try again.',
+        },
+        { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(limit.retryAfterSec) } }
+      );
+    }
+
     const [homeConfig, studioProducts] = await Promise.all([
       getHomePageConfig(),
       getStudioProductMap(),
@@ -94,12 +116,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'ITEMS_UNAVAILABLE', message: priced.message }, { status: 409 });
     }
 
+    // Set the pieces aside before the customer can pay, so two people cannot buy the same one.
+    const hold = await holdStock({ orderId, uid: session.uid, items: priced.value.items });
+    if (!hold.ok) {
+      return NextResponse.json({ error: 'ITEMS_UNAVAILABLE', message: hold.message }, { status: 409 });
+    }
+    held = true;
+
     const customerName =
       typeof body.customerName === 'string' && body.customerName.trim().length >= 2
         ? body.customerName.trim()
         : session.name;
 
     const order = await createOrder({
+      heldOrderId: orderId,
       userId: session.uid,
       customerName,
       customerEmail: session.email,
@@ -152,6 +182,12 @@ export async function POST(req: Request) {
     );
   } catch (err) {
     console.error('[LINOX Checkout] Failed to start checkout:', err);
+    if (held) {
+      // The customer never got a payment link. If this fails too, the hold simply expires.
+      await releaseStock(orderId).catch((releaseErr) => {
+        console.error('[LINOX Stock] Could not release a hold:', releaseErr);
+      });
+    }
     return NextResponse.json(
       { error: 'CHECKOUT_FAILED', message: 'Unable to start payment right now. Please try again.' },
       { status: 502 }

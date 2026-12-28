@@ -3,11 +3,11 @@ import { getAuth, type Auth } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type { AuthProviderKind } from '@/types/auth';
 
-const globalAdmin = globalThis as typeof globalThis & {
-  __linoxFirebaseAdminApp?: App;
-  __linoxFirebaseAdminAuth?: Auth;
-  __linoxFirebaseAdminDb?: Firestore;
-};
+// Keep singletons module-scoped (not on globalThis) so transpiled SSR and Route Handler
+// bundles never share an App across separate `ServiceAccountCredential` class realms.
+let cachedAdminApp: App | undefined;
+let cachedAdminAuth: Auth | undefined;
+let cachedAdminDb: Firestore | undefined;
 
 function getProjectId(): string {
   return (
@@ -56,17 +56,17 @@ export function isRunningOnGoogleCloud(): boolean {
 
 /** Lazily initialize the singleton Firebase Admin App. */
 export function getFirebaseAdminApp(): App {
-  if (globalAdmin.__linoxFirebaseAdminApp) {
-    return globalAdmin.__linoxFirebaseAdminApp;
+  if (cachedAdminApp) {
+    return cachedAdminApp;
   }
   if (getApps().length > 0) {
-    globalAdmin.__linoxFirebaseAdminApp = getApp();
-    return globalAdmin.__linoxFirebaseAdminApp;
+    cachedAdminApp = getApp();
+    return cachedAdminApp;
   }
 
   const creds = getServiceAccountCreds();
   if (creds) {
-    globalAdmin.__linoxFirebaseAdminApp = initializeApp({
+    cachedAdminApp = initializeApp({
       credential: cert({
         projectId: creds.projectId,
         clientEmail: creds.clientEmail,
@@ -74,15 +74,15 @@ export function getFirebaseAdminApp(): App {
       }),
       projectId: creds.projectId,
     });
-    return globalAdmin.__linoxFirebaseAdminApp;
+    return cachedAdminApp;
   }
 
   // Application Default Credentials: a key file locally, or the built-in service account on App Hosting.
   if (process.env.GOOGLE_APPLICATION_CREDENTIALS || isRunningOnGoogleCloud()) {
-    globalAdmin.__linoxFirebaseAdminApp = initializeApp({
+    cachedAdminApp = initializeApp({
       projectId: getProjectId() || undefined,
     });
-    return globalAdmin.__linoxFirebaseAdminApp;
+    return cachedAdminApp;
   }
 
   throw new Error(
@@ -92,24 +92,29 @@ export function getFirebaseAdminApp(): App {
 
 /** Return the singleton Firebase Admin Auth service. */
 export function getFirebaseAdminAuth(): Auth {
-  if (!globalAdmin.__linoxFirebaseAdminAuth) {
-    globalAdmin.__linoxFirebaseAdminAuth = getAuth(getFirebaseAdminApp());
+  if (!cachedAdminAuth) {
+    cachedAdminAuth = getAuth(getFirebaseAdminApp());
   }
-  return globalAdmin.__linoxFirebaseAdminAuth;
+  return cachedAdminAuth;
 }
 
 /** Return the singleton Firebase Admin Firestore service targeting the configured database. */
 export function getFirebaseAdminDb(): Firestore {
-  if (!globalAdmin.__linoxFirebaseAdminDb) {
+  if (!cachedAdminDb) {
     const dbId = getDatabaseId();
-    globalAdmin.__linoxFirebaseAdminDb =
+    const db =
       dbId === '(default)'
         ? getFirestore(getFirebaseAdminApp())
         : getFirestore(getFirebaseAdminApp(), dbId);
     // Optional fields (e.g. order.carrier) may be undefined; drop them instead of throwing.
-    globalAdmin.__linoxFirebaseAdminDb.settings({ ignoreUndefinedProperties: true });
+    const tagged = db as Firestore & { __linoxSettingsApplied?: boolean };
+    if (!tagged.__linoxSettingsApplied) {
+      db.settings({ ignoreUndefinedProperties: true });
+      tagged.__linoxSettingsApplied = true;
+    }
+    cachedAdminDb = db;
   }
-  return globalAdmin.__linoxFirebaseAdminDb;
+  return cachedAdminDb;
 }
 
 function clampString(val: string, maxLen: number): string {

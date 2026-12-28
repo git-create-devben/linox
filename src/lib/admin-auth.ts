@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import {
+  adminSignInHint,
   getConfiguredAdminEmails,
   getSessionFromRequest,
+  isAuthorizedAdminAccount,
   isSameOriginRequest,
   verifyFirebaseIdToken,
 } from '@/lib/session';
@@ -16,6 +18,8 @@ export interface VerifiedAdminUser {
 export type AdminVerifyResult =
   | { ok: true; admin: VerifiedAdminUser }
   | { ok: false; status: 401 | 403 | 500; code: string; message: string; response: NextResponse };
+
+const NOT_ADMIN_MESSAGE = 'This account does not have administrator permissions.';
 
 function makeFail(status: 401 | 403 | 500, code: string, message: string): AdminVerifyResult {
   return {
@@ -46,7 +50,7 @@ export async function verifyAdminRequest(req: Request): Promise<AdminVerifyResul
       return makeFail(403, 'CSRF_ORIGIN_MISMATCH', 'Cross-site requests to admin endpoints are blocked.');
     }
     if (!session.isAdmin) {
-      return makeFail(403, 'FORBIDDEN', 'This account does not have administrator permissions.');
+      return makeFail(403, 'FORBIDDEN', adminSignInHint(session) ?? NOT_ADMIN_MESSAGE);
     }
 
     return {
@@ -78,8 +82,8 @@ export async function verifyAdminRequest(req: Request): Promise<AdminVerifyResul
     );
   }
 
-  if (!tok.viaClaim && !inAllowlist) {
-    return makeFail(403, 'FORBIDDEN', 'This account does not have administrator permissions.');
+  if (!isAuthorizedAdminAccount(tok)) {
+    return makeFail(403, 'FORBIDDEN', adminSignInHint(tok) ?? NOT_ADMIN_MESSAGE);
   }
 
   return {

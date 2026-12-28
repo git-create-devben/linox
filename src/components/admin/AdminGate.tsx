@@ -55,11 +55,11 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
 
       if (!prodRes.ok) {
         const err = (await prodRes.json().catch(() => ({}))) as { message?: string };
-        throw new Error(err.message ?? 'Unable to load catalog workspace.');
+        throw new Error(err.message ?? 'The studio clothes did not load.');
       }
       if (!homeRes.ok) {
         const err = (await homeRes.json().catch(() => ({}))) as { message?: string };
-        throw new Error(err.message ?? 'Unable to load Home Page workspace.');
+        throw new Error(err.message ?? 'Your products did not load.');
       }
 
       const prodData = (await prodRes.json()) as {
@@ -81,7 +81,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
       });
     } catch (err) {
       setFetchError(
-        err instanceof Error ? err.message : 'Unable to load admin workspace.'
+        err instanceof Error ? err.message : 'Check your connection and try again.'
       );
     } finally {
       setFetching(false);
@@ -100,13 +100,8 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">LINØX ADMIN</span>
-          <h1>{isEffectiveAdmin ? 'Loading Workspace…' : 'Verifying session…'}</h1>
-          <p>
-            {isEffectiveAdmin
-              ? 'Preparing Home Page CMS and 360° Studio catalog controls.'
-              : 'Checking administrator permissions for your session.'}
-          </p>
+          <h1>{isEffectiveAdmin ? 'Opening your admin…' : 'Checking your account…'}</h1>
+          <p>This takes a few seconds.</p>
         </div>
       </div>
     );
@@ -116,22 +111,18 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">PRIVATE WORKSPACE</span>
-          <h1>Administrator Sign-In Required</h1>
-          <p>
-            This workspace is reserved for LINØX administrators to upload garments and
-            manage the Home Page. Sign in with an authorized account to continue.
-          </p>
+          <h1>Sign in to manage the store</h1>
+          <p>Use the account that runs LINØX.</p>
           <div className="adm-gate-actions">
             <button
               type="button"
               className="adm-btn adm-btn--primary"
               onClick={() => openAuthModal('signin')}
             >
-              Sign in as Admin
+              Sign in
             </button>
             <Link href="/" className="adm-btn">
-              ← Back to Store
+              Back to the store
             </Link>
           </div>
         </div>
@@ -143,16 +134,15 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">ACCESS RESTRICTED</span>
-          <h1>Administrator Access Required</h1>
+          <h1>This account can’t manage the store</h1>
           <p>
             Signed in as <strong>{user.email}</strong>.{' '}
             {adminDenialReason ||
-              'This account does not have administrator permissions for this workspace.'}
+              'Sign out, then sign in with the account that runs the store.'}
           </p>
           <div className="adm-gate-actions">
             <Link href="/" className="adm-btn adm-btn--primary">
-              ← Back to Store
+              Back to the store
             </Link>
             <button type="button" className="adm-btn" onClick={() => void signOut()}>
               Sign out
@@ -167,8 +157,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">WORKSPACE ERROR</span>
-          <h1>Unable to Load Admin Data</h1>
+          <h1>Your admin didn’t open</h1>
           <p>{fetchError}</p>
           <div className="adm-gate-actions">
             <button
@@ -179,7 +168,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
               Try again
             </button>
             <Link href="/" className="adm-btn">
-              ← Back to Store
+              Back to the store
             </Link>
           </div>
         </div>
@@ -191,9 +180,8 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
     return (
       <div className="adm-page">
         <div className="adm-gate">
-          <span className="adm-banner-kicker">LINØX ADMIN</span>
-          <h1>Loading Workspace…</h1>
-          <p>Preparing Home Page CMS and 360° Studio catalog controls.</p>
+          <h1>Opening your admin…</h1>
+          <p>This takes a few seconds.</p>
         </div>
       </div>
     );

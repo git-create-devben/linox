@@ -3,7 +3,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
 import { formatAvailablePiecesLabel, isItemSoldOut } from '@/lib/product-availability';
+import { formatDeliveryWindowText } from '@/lib/store-policies';
 import type { SimilarClothRecommendation } from '@/lib/similar-clothes';
+import { DEFAULT_HOME_POLICIES, type HomePoliciesConfig } from '@/types/homepage';
 import { RAIL_COLORWAYS, type RailColorway } from './rail-constants';
 import type { ShelfProduct } from './rail-store-data';
 
@@ -12,6 +14,8 @@ interface RailDetailModalProps {
   standaloneDetail?: {
     name: string;
     imageUrl?: string;
+    images?: readonly string[];
+    isNew?: boolean;
     priceStr: string;
     originalPriceStr?: string;
     discountPct?: number;
@@ -19,6 +23,7 @@ interface RailDetailModalProps {
     blendMultiply?: boolean;
     spriteFallback?: { sheetUrl: string; spriteIndex: number; clipPath: string };
   };
+  policies?: HomePoliciesConfig;
   instanceId?: string;
   status?: string;
   adding?: boolean;
@@ -27,8 +32,6 @@ interface RailDetailModalProps {
   selectedSize: string;
   colorway: RailColorway['key'];
   colorways?: readonly RailColorway[];
-  hasDedicatedBackImage?: boolean;
-  viewFace: 'front' | 'back';
   shelfDetailItem: ShelfProduct | null;
   /** The piece on show is sold out: say so and block add to bag. */
   soldOut?: boolean;
@@ -37,7 +40,6 @@ interface RailDetailModalProps {
   onSelectSimilar?: (item: SimilarClothRecommendation) => void;
   onSelectSize: (sz: string) => void;
   onSelectColorway: (cw: RailColorway['key']) => void;
-  onSelectFace: (face: 'front' | 'back') => void;
   /** Leave both out when there is only one piece to show; the arrows are hidden. */
   onShelfPrev?: () => void;
   onShelfNext?: () => void;
@@ -54,8 +56,23 @@ function isLightHex(hex: string): boolean {
   return 0.299 * r + 0.587 * g + 0.114 * b > 155;
 }
 
+function renderShippingNote(note: string) {
+  if (/^shipping\b/i.test(note)) {
+    const firstWord = note.slice(0, 8);
+    const rest = note.slice(8);
+    return (
+      <>
+        <span className="oc-shipping-link">{firstWord}</span>
+        {rest}
+      </>
+    );
+  }
+  return note;
+}
+
 export function RailDetailModal({
   standaloneDetail,
+  policies,
   instanceId,
   status,
   adding = false,
@@ -64,8 +81,6 @@ export function RailDetailModal({
   selectedSize,
   colorway,
   colorways,
-  hasDedicatedBackImage = false,
-  viewFace,
   shelfDetailItem,
   soldOut = false,
   shelfIndexLabel,
@@ -73,7 +88,6 @@ export function RailDetailModal({
   onSelectSimilar,
   onSelectSize,
   onSelectColorway,
-  onSelectFace,
   onShelfPrev,
   onShelfNext,
   onShelfClose,
@@ -81,8 +95,39 @@ export function RailDetailModal({
 }: RailDetailModalProps) {
   const shelfImgRef = useRef<HTMLImageElement | null>(null);
   const spriteRef = useRef<HTMLDivElement | null>(null);
+  const detRef = useRef<HTMLDivElement | null>(null);
+  const activePolicies = policies ?? DEFAULT_HOME_POLICIES;
   const detailItem = standaloneDetail ?? shelfDetailItem;
   const isShelf = detailItem !== null;
+  const isNew = Boolean(standaloneDetail ? standaloneDetail.isNew : shelfDetailItem?.isNew);
+  const galleryImages = standaloneDetail?.images?.length
+    ? standaloneDetail.images
+    : shelfDetailItem?.images?.length
+      ? shelfDetailItem.images
+      : [];
+  const [selectedGalleryUrl, setSelectedGalleryUrl] = useState<string | null>(null);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const [mountedNow, setMountedNow] = useState<Date | undefined>(undefined);
+
+  useEffect(() => {
+    setMountedNow(new Date());
+  }, []);
+
+  const gallerySig = galleryImages.join('|');
+  useEffect(() => {
+    setSelectedGalleryUrl(null);
+    setPolicyOpen(false);
+  }, [gallerySig, detailItem?.name]);
+
+  // Similar pieces sit at the end of the scroll on small screens, so start each piece at the top
+  useEffect(() => {
+    detRef.current?.scrollTo({ top: 0 });
+  }, [detailItem?.name, shelfIndexLabel]);
+
+  const displayImageUrl =
+    selectedGalleryUrl && galleryImages.includes(selectedGalleryUrl)
+      ? selectedGalleryUrl
+      : detailItem?.imageUrl;
   const shelfDiscountPct = shelfDetailItem ? clampDiscountPct(shelfDetailItem.discountPct) : 0;
   const shelfHasDiscount =
     Boolean(shelfDetailItem) && shelfDiscountPct > 0 && (shelfDetailItem?.price ?? 0) > 0;
@@ -109,10 +154,12 @@ export function RailDetailModal({
       ? formatAvailablePiecesLabel(shelfDetailItem.availablePieces, isItemSoldOut(shelfDetailItem)) ?? undefined
       : undefined;
   const disabledSet = new Set(disabledSizes);
-  const elementId = (id: string) => instanceId ? `${instanceId}-${id}` : id;
+  const elementId = (id: string) => (instanceId ? `${instanceId}-${id}` : id);
   const activeColorways = colorways && colorways.length > 0 ? colorways : RAIL_COLORWAYS;
   const activeCwObj = activeColorways.find((c) => c.key === colorway) ?? activeColorways[0];
   const usesCustomSwatches = Boolean(colorways && colorways.length > 0);
+  // Pieces added in the admin have no colour name, so there is nothing to choose between
+  const hasColorwayNames = activeColorways.some((c) => c.label);
   const hasSimilar = Boolean(similarItems && similarItems.length > 0 && onSelectSimilar);
 
   // Sliding 3-tag carousel window so 4+ colorways stay in a single tidy row
@@ -129,7 +176,9 @@ export function RailDetailModal({
       setTagWindowStart((prev) => {
         const clamped = Math.min(prev, maxTagStart);
         if (activeIdx < clamped) return activeIdx;
-        if (activeIdx >= clamped + MAX_VISIBLE_TAGS) return Math.min(activeIdx - MAX_VISIBLE_TAGS + 1, maxTagStart);
+        if (activeIdx >= clamped + MAX_VISIBLE_TAGS) {
+          return Math.min(activeIdx - MAX_VISIBLE_TAGS + 1, maxTagStart);
+        }
         return clamped;
       });
     }
@@ -151,8 +200,19 @@ export function RailDetailModal({
     }
   };
 
+  const deliveryText = activePolicies.deliveryEnabled
+    ? formatDeliveryWindowText(activePolicies, mountedNow)
+    : '';
+  const hasPolicyRows =
+    Boolean(deliveryText) ||
+    (activePolicies.returnsEnabled && Boolean(activePolicies.returnsText.trim())) ||
+    (activePolicies.shippingEnabled && Boolean(activePolicies.shippingText.trim())) ||
+    (activePolicies.pickupEnabled && Boolean(activePolicies.pickupTitle.trim()));
+  const showAccordion =
+    activePolicies.accordionEnabled && Boolean(activePolicies.accordionTitle.trim());
+
   return (
-    <div className={`oc-det${hasSimilar ? ' has-similar' : ''}`} id={elementId("det")} data-oc-det>
+    <div ref={detRef} className={`oc-det${hasSimilar ? ' has-similar' : ''}`} id={elementId('det')} data-oc-det>
       <div
         className="oc-hit"
         data-oc-hit
@@ -160,212 +220,274 @@ export function RailDetailModal({
           if (isShelf) onShelfClose();
         }}
       />
-      <div className="oc-det-art" data-oc-det-art>
-        {/* Clothing Rail enlarged lifted canvases (kept mounted for imperative animation) */}
-        <div
-          className="oc-big2"
-          id={elementId("big2")}
-          data-oc-big2
-          style={isShelf ? { opacity: 0, pointerEvents: 'none' } : undefined}
-        />
-        <div
-          className={`oc-big${viewFace === 'back' && !hasDedicatedBackImage ? ' is-back' : ''}${
-            !usesCustomSwatches && colorway === 'ecru' ? ' is-ecru' : ''
-          }`}
-          id={elementId("big")}
-          data-oc-big
-          style={isShelf ? { opacity: 0, pointerEvents: 'none' } : undefined}
-        />
 
-        {/* Standalone high-res visual for Clothing Gallery, New Arrivals, and Shelf detail popups */}
-        {detailItem && (
+      <button
+        className="oc-close oc-glass-pill oc-ui"
+        type="button"
+        id={elementId('close')}
+        data-oc-close
+        onClick={() => {
+          if (isShelf) onShelfClose();
+        }}
+      >
+        Close
+      </button>
+
+      <div className="oc-det-shell" data-oc-det-art>
+        {/* Left column: Visual Garment Showcase */}
+        <div className="oc-det-stage">
+          {/* Legacy imperative canvas hooks kept hidden for compatibility */}
           <div
-            className={`oc-shelf-big${viewFace === 'back' && !hasDedicatedBackImage ? ' is-back' : ''}${
+            className="oc-big2"
+            id={elementId('big2')}
+            data-oc-big2
+            style={{ opacity: 0, pointerEvents: 'none' }}
+          />
+          <div
+            className={`oc-big${
               !usesCustomSwatches && colorway === 'ecru' ? ' is-ecru' : ''
             }`}
-          >
-            {detailItem.imageUrl ? (
-              <img
-                ref={shelfImgRef}
-                src={detailItem.imageUrl}
-                alt={detailItem.name}
-                className={`oc-shelf-big-img${
-                  (standaloneDetail ? standaloneDetail.blendMultiply !== false : Boolean(shelfDetailItem?.blendMultiply))
-                    ? ' is-multiply'
-                    : ''
-                }`}
-              />
-            ) : standaloneDetail?.spriteFallback ? (
-              <div
-                ref={spriteRef}
-                className="oc-shelf-big-sprite"
-                role="img"
-                aria-label={detailItem.name}
-                style={{
-                  backgroundImage: `url("${standaloneDetail.spriteFallback.sheetUrl}")`,
-                  backgroundSize: '500% 256.6%',
-                  backgroundPosition: `${(((standaloneDetail.spriteFallback.spriteIndex % 5) + 5) % 5) * 25}% ${
-                    Math.floor((((standaloneDetail.spriteFallback.spriteIndex % 10) + 10) % 10) / 5) === 1
-                      ? 84.34
-                      : 9.64
-                  }%`,
-                  clipPath: standaloneDetail.spriteFallback.clipPath,
-                }}
-              />
-            ) : null}
-          </div>
-        )}
+            id={elementId('big')}
+            data-oc-big
+            style={{ opacity: 0, pointerEvents: 'none' }}
+          />
 
-        {/* Suspended physical swing hangtags on top-right strings (3-tag sliding carousel) */}
-        <div className="oc-hangtags" role="group" aria-label="Finish colorway tags">
-          {hasPrevTags && (
-            <button
-              type="button"
-              className="oc-hangtag-nav"
-              aria-label="Previous colors"
-              onClick={() => setTagWindowStart(Math.max(0, safeTagStart - 1))}
-            >
-              ‹
-            </button>
-          )}
-          {visibleColorways.map((tag, localIdx) => {
-            const active = activeCwObj?.key === tag.key;
-            const light = tag.swatch ? isLightHex(tag.swatch) : tag.key === 'ecru';
-            return (
+          {/* Suspended physical swing hangtags on top-right strings (3-tag sliding carousel) */}
+          <div className="oc-hangtags" role="group" aria-label="Finish colorway tags">
+            {hasPrevTags && (
               <button
-                key={tag.key}
                 type="button"
-                className={`oc-hangtag oc-hangtag--${tag.key === 'ecru' ? 'ecru' : 'black'}${active ? ' is-active' : ''}`}
-                aria-pressed={active}
-                onClick={() => handleSelectTag(tag.key, localIdx)}
+                className="oc-hangtag-nav"
+                aria-label="Previous colors"
+                onClick={() => setTagWindowStart(Math.max(0, safeTagStart - 1))}
               >
-                <span
-                  className="oc-hangtag-card"
-                  style={
-                    tag.swatch
-                      ? {
-                          background: tag.swatch,
-                          borderColor: light ? 'rgba(22, 26, 28, 0.22)' : 'rgba(255, 255, 255, 0.22)',
-                        }
-                      : undefined
-                  }
+                ‹
+              </button>
+            )}
+            {hasColorwayNames && visibleColorways.map((tag, localIdx) => {
+              const active = activeCwObj?.key === tag.key;
+              const light = tag.swatch ? isLightHex(tag.swatch) : tag.key === 'ecru';
+              return (
+                <button
+                  key={tag.key}
+                  type="button"
+                  className={`oc-hangtag oc-hangtag--${tag.key === 'ecru' ? 'ecru' : 'black'}${active ? ' is-active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => handleSelectTag(tag.key, localIdx)}
                 >
-                  <span className="oc-hangtag-hole" aria-hidden="true" />
-                  <img
-                    src="/assets/linox-x.svg"
-                    alt=""
-                    width={20}
-                    height={20}
-                    className="oc-hangtag-mark"
+                  <span
+                    className="oc-hangtag-card"
                     style={
                       tag.swatch
-                        ? { filter: light ? 'none' : 'invert(1)' }
+                        ? {
+                            background: tag.swatch,
+                            borderColor: light ? 'rgba(22, 26, 28, 0.22)' : 'rgba(255, 255, 255, 0.22)',
+                          }
                         : undefined
                     }
-                    aria-hidden="true"
-                  />
-                </span>
-                <span className="oc-hangtag-name">{tag.label}</span>
+                  >
+                    <span className="oc-hangtag-hole" aria-hidden="true" />
+                    <img
+                      src="/assets/linox-x.svg"
+                      alt=""
+                      width={20}
+                      height={20}
+                      className="oc-hangtag-mark"
+                      style={
+                        tag.swatch
+                          ? { filter: light ? 'none' : 'invert(1)' }
+                          : undefined
+                      }
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className="oc-hangtag-name">{tag.label}</span>
+                </button>
+              );
+            })}
+            {hasNextTags && (
+              <button
+                type="button"
+                className="oc-hangtag-nav"
+                aria-label="More colors"
+                onClick={() => setTagWindowStart(Math.min(maxTagStart, safeTagStart + 1))}
+              >
+                ›
               </button>
-            );
-          })}
-          {hasNextTags && (
-            <button
-              type="button"
-              className="oc-hangtag-nav"
-              aria-label="More colors"
-              onClick={() => setTagWindowStart(Math.min(maxTagStart, safeTagStart + 1))}
+            )}
+          </div>
+
+          <button
+            className="oc-arr oc-prev"
+            type="button"
+            id={elementId('prev')}
+            data-oc-prev
+            aria-label="Previous"
+            hidden={!onShelfPrev}
+            onClick={() => {
+              if (isShelf) onShelfPrev?.();
+            }}
+          >
+            <svg
+              width={18}
+              height={18}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
             >
-              ›
-            </button>
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+
+          {detailItem && (
+            <div
+              className={`oc-shelf-big${
+                !usesCustomSwatches && colorway === 'ecru' ? ' is-ecru' : ''
+              }`}
+            >
+              {displayImageUrl ? (
+                <img
+                  ref={shelfImgRef}
+                  src={displayImageUrl}
+                  alt={detailItem.name}
+                  className={`oc-shelf-big-img${
+                    (standaloneDetail ? standaloneDetail.blendMultiply !== false : Boolean(shelfDetailItem?.blendMultiply))
+                      ? ' is-multiply'
+                      : ''
+                  }`}
+                />
+              ) : standaloneDetail?.spriteFallback ? (
+                <div
+                  ref={spriteRef}
+                  className="oc-shelf-big-sprite"
+                  role="img"
+                  aria-label={detailItem.name}
+                  style={{
+                    backgroundImage: `url("${standaloneDetail.spriteFallback.sheetUrl}")`,
+                    backgroundSize: '500% 256.6%',
+                    backgroundPosition: `${(((standaloneDetail.spriteFallback.spriteIndex % 5) + 5) % 5) * 25}% ${
+                      Math.floor((((standaloneDetail.spriteFallback.spriteIndex % 10) + 10) % 10) / 5) === 1
+                        ? 84.34
+                        : 9.64
+                    }%`,
+                    clipPath: standaloneDetail.spriteFallback.clipPath,
+                  }}
+                />
+              ) : null}
+            </div>
+          )}
+
+          <button
+            className="oc-arr oc-next"
+            type="button"
+            id={elementId('next')}
+            data-oc-next
+            aria-label="Next"
+            hidden={!onShelfNext}
+            onClick={() => {
+              if (isShelf) onShelfNext?.();
+            }}
+          >
+            <svg
+              width={18}
+              height={18}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            >
+              <path d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+
+          {galleryImages.length > 1 && (
+            <div className="oc-stage-bar">
+              <div className="oc-gallery-strip" role="group" aria-label="Product gallery">
+                {galleryImages.map((url, idx) => {
+                  const active = (displayImageUrl ?? galleryImages[0]) === url;
+                  return (
+                    <button
+                      key={`${url}-${idx}`}
+                      type="button"
+                      className={`oc-gallery-thumb${active ? ' is-on' : ''}`}
+                      aria-label={`Photo ${idx + 1}`}
+                      aria-pressed={active}
+                      onClick={() => setSelectedGalleryUrl(url)}
+                    >
+                      <img src={url} alt="" loading="lazy" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Apple Liquid Glass prev/next arrows */}
-        <button
-          className="oc-arr oc-prev"
-          type="button"
-          id={elementId("prev")}
-          data-oc-prev
-          aria-label="Previous"
-          hidden={!onShelfPrev}
-          onClick={() => {
-            if (isShelf) onShelfPrev?.();
-          }}
-        >
-          <svg
-            width={16}
-            height={16}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          >
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </button>
-
-        <button
-          className="oc-arr oc-next"
-          type="button"
-          id={elementId("next")}
-          data-oc-next
-          aria-label="Next"
-          hidden={!onShelfNext}
-          onClick={() => {
-            if (isShelf) onShelfNext?.();
-          }}
-        >
-          <svg
-            width={16}
-            height={16}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            aria-hidden="true"
-          >
-            <path d="M9 5l7 7-7 7" />
-          </svg>
-        </button>
-
-        {/* Centered editorial info + Size picker + Angle toggle + Apple Glass CTA */}
-        <div className="oc-info" id={elementId("info")} data-oc-info>
-          <div className="oc-num">
-            {isShelf ? shelfIndexLabel : <span id={elementId("num")} data-oc-num />}
+        {/* Right column: Upsized Editorial Product Dossier */}
+        <div className="oc-info" id={elementId('info')} data-oc-info>
+          <div className="oc-info-top">
+            {(soldOut || discountPct > 0 || isNew) && (
+              <div className="lx-tag-row">
+                {soldOut ? (
+                  <span className="lx-tag lx-tag--lg lx-tag--soldout">Sold out</span>
+                ) : (
+                  discountPct > 0 && (
+                    <span className="lx-tag lx-tag--lg lx-tag--discount">
+                      {discountPct}% off
+                    </span>
+                  )
+                )}
+                {isNew && <span className="lx-tag lx-tag--lg lx-tag--new">New</span>}
+              </div>
+            )}
+            <div className="oc-num">
+              LINØX{hasColorwayNames ? ` · ${(activeCwObj?.label ?? colorway).toUpperCase()}` : ''}
+              {isShelf && shelfIndexLabel ? (
+                <span> · {shelfIndexLabel}</span>
+              ) : (
+                <span id={elementId('num')} data-oc-num />
+              )}
+            </div>
           </div>
-          <div className="oc-name">
-            {detailItem ? detailItem.name : <span id={elementId("name")} data-oc-name />}
-          </div>
-          <div className="oc-meta">
-            <span>
-              LINØX / {(activeCwObj?.label ?? colorway).toUpperCase()} ·{' '}
+
+          <h2 className="oc-name">
+            {detailItem ? detailItem.name : <span id={elementId('name')} data-oc-name />}
+          </h2>
+
+          <div className="oc-price-block">
+            <div className="oc-meta">
               {detailItem ? (
                 <>
+                  <strong className="oc-detail-price-current">{effectivePriceStr}</strong>
                   {originalPriceStr && (
-                    <>
-                      <s className="oc-price-orig">{originalPriceStr}</s>{' '}
-                    </>
+                    <s className="oc-detail-price-orig">{originalPriceStr}</s>
                   )}
-                  {effectivePriceStr}
-                  {discountPct > 0 && (
-                    <span className="oc-discount-tag"> -{discountPct}%</span>
+                  {soldOut ? (
+                    <span className="oc-detail-stock-pill">Sold out</span>
+                  ) : (
+                    availablePiecesLabel && (
+                      <span className="oc-detail-stock-pill">{availablePiecesLabel}</span>
+                    )
                   )}
-                  {soldOut
-                    ? ' · Sold out'
-                    : availablePiecesLabel
-                      ? ` · ${availablePiecesLabel}`
-                      : ''}
                 </>
               ) : (
-                <span id={elementId("price")} data-oc-price />
+                <span id={elementId('price')} data-oc-price />
               )}
-            </span>
+            </div>
+            {activePolicies.shippingNote.trim() && (
+              <p className="oc-shipping-note">
+                {renderShippingNote(activePolicies.shippingNote.trim())}
+              </p>
+            )}
           </div>
 
-          <div className="oc-det-controls">
-            {/* Dynamic Size picker pills (EU 40-44 for shoes, S-XL/OS for apparel/caps/bags) */}
+          <div className="oc-size-block">
+            <div className="oc-size-label">
+              SIZE : <span>{selectedSize}</span>
+            </div>
             <div className="oc-det-sizes" role="group" aria-label="Select size">
               {sizes.map((sz) => {
                 const disabled = disabledSet.has(sz);
@@ -385,24 +507,6 @@ export function RailDetailModal({
                 );
               })}
             </div>
-
-            {/* Front / Back segmented control */}
-            <div className="oc-face-seg" role="group" aria-label="Item perspective view">
-              <button
-                type="button"
-                className={viewFace === 'front' ? 'is-on' : ''}
-                onClick={() => onSelectFace('front')}
-              >
-                {isShelf && !standaloneDetail ? 'Profile' : 'Front'}
-              </button>
-              <button
-                type="button"
-                className={viewFace === 'back' ? 'is-on' : ''}
-                onClick={() => onSelectFace('back')}
-              >
-                {isShelf && !standaloneDetail ? 'Alt' : 'Back'}
-              </button>
-            </div>
           </div>
 
           <div className="oc-det-actions">
@@ -413,24 +517,148 @@ export function RailDetailModal({
               disabled={soldOut || adding}
               onClick={() => onAddDetailToBag(shelfImgRef.current ?? spriteRef.current)}
             >
-              {soldOut ? 'Sold out' : adding ? 'Adding…' : `Add to bag · Size ${selectedSize}`}
+              <span>
+                {soldOut ? 'Sold out' : adding ? 'Adding…' : `Add to bag · Size ${selectedSize}`}
+              </span>
+              {!soldOut && (
+                <span className="oc-det-cta-icon" aria-hidden="true">
+                  <svg
+                    width={17}
+                    height={17}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M6 7h12l1.2 13H4.8L6 7z" />
+                    <path d="M9 7V5a3 3 0 0 1 6 0v2" />
+                  </svg>
+                </span>
+              )}
             </button>
           </div>
-          {status && <p className="oc-detail-status" role="status">{status}</p>}
+          {status && (
+            <p className="oc-detail-status" role="status">
+              {status}
+            </p>
+          )}
+
+          {hasPolicyRows && (
+            <ul className="oc-policies" aria-label="Delivery and store policies">
+              {deliveryText && (
+                <li className="oc-policy-row">
+                  <svg
+                    className="oc-policy-icon"
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M1 4h14v12H1z" />
+                    <path d="M15 8h4l4 4v4h-8z" />
+                    <circle cx="5.5" cy="18.5" r="2" />
+                    <circle cx="18.5" cy="18.5" r="2" />
+                  </svg>
+                  <span suppressHydrationWarning>{deliveryText}</span>
+                </li>
+              )}
+              {activePolicies.returnsEnabled && activePolicies.returnsText.trim() && (
+                <li className="oc-policy-row">
+                  <svg
+                    className="oc-policy-icon"
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                  <span>{activePolicies.returnsText.trim()}</span>
+                </li>
+              )}
+              {activePolicies.shippingEnabled && activePolicies.shippingText.trim() && (
+                <li className="oc-policy-row">
+                  <svg
+                    className="oc-policy-icon"
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M3.6 9h16.8M3.6 15h16.8" />
+                    <path d="M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+                  </svg>
+                  <span>{activePolicies.shippingText.trim()}</span>
+                </li>
+              )}
+              {activePolicies.pickupEnabled && activePolicies.pickupTitle.trim() && (
+                <li className="oc-policy-row">
+                  <svg
+                    className="oc-policy-icon"
+                    width={18}
+                    height={18}
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M5 12.5l4.5 4.5L19 7" />
+                  </svg>
+                  <div className="oc-policy-copy">
+                    <span>{activePolicies.pickupTitle.trim()}</span>
+                    {activePolicies.pickupSubtitle.trim() && (
+                      <small>{activePolicies.pickupSubtitle.trim()}</small>
+                    )}
+                  </div>
+                </li>
+              )}
+            </ul>
+          )}
+
+          {showAccordion && (
+            <div className={`oc-policy-accordion${policyOpen ? ' is-open' : ''}`}>
+              <button
+                type="button"
+                className="oc-policy-acc-trigger"
+                aria-expanded={policyOpen}
+                onClick={() => setPolicyOpen((prev) => !prev)}
+              >
+                <span>{activePolicies.accordionTitle.trim()}</span>
+                <span className="oc-policy-acc-symbol" aria-hidden="true">
+                  {policyOpen ? '−' : '+'}
+                </span>
+              </button>
+              {policyOpen && activePolicies.accordionBody.trim() && (
+                <div className="oc-policy-acc-body">
+                  {activePolicies.accordionBody.trim()}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
-
-      <button
-        className="oc-close oc-glass-pill oc-ui"
-        type="button"
-        id={elementId("close")}
-        data-oc-close
-        onClick={() => {
-          if (isShelf) onShelfClose();
-        }}
-      >
-        Close
-      </button>
 
       {hasSimilar && similarItems && onSelectSimilar && (
         <aside className="oc-similar" data-oc-similar aria-label="Similar pieces">

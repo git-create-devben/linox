@@ -6,16 +6,32 @@ import { STORE_CURRENCY } from '@/lib/money';
 const PAYSTACK_API = 'https://api.paystack.co';
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * The secret key, or null when payments must stay off.
+ *
+ * With a test key anyone can "pay" using Paystack's published test cards and receive a real
+ * order for free, so production only accepts a live key. To rehearse checkout on a deployed
+ * site, set PAYSTACK_ALLOW_TEST_MODE=true there and remove it before selling.
+ */
+export function resolvePaystackSecretKey(
+  env: Record<string, string | undefined> = process.env
+): string | null {
+  const key = (env.PAYSTACK_SECRET_KEY ?? '').trim();
+  if (!key) return null;
+  if (env.NODE_ENV !== 'production' || key.startsWith('sk_live_')) return key;
+  return (env.PAYSTACK_ALLOW_TEST_MODE ?? '').trim().toLowerCase() === 'true' ? key : null;
+}
+
 function getSecretKey(): string {
-  const key = (process.env.PAYSTACK_SECRET_KEY ?? '').trim();
+  const key = resolvePaystackSecretKey();
   if (!key) {
-    throw new Error('PAYSTACK_SECRET_KEY is not configured.');
+    throw new Error('PAYSTACK_SECRET_KEY is missing, or is a test key in production.');
   }
   return key;
 }
 
 export function isPaystackConfigured(): boolean {
-  return Boolean((process.env.PAYSTACK_SECRET_KEY ?? '').trim());
+  return resolvePaystackSecretKey() !== null;
 }
 
 interface PaystackEnvelope<T> {

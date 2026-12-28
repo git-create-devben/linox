@@ -279,6 +279,7 @@ export function CollectionGalleryStage({
       ? formatMoney(getDiscountedPrice(activeBasePrice, activeDiscountPct))
       : activeItem.price
     : '';
+  const activeSizes = activeItem?.sizes?.length ? activeItem.sizes : RAIL_SIZES;
   const activePiecesLabel = formatAvailablePiecesLabel(activeItem?.availablePieces, activeSoldOut);
 
   return (
@@ -321,6 +322,13 @@ export function CollectionGalleryStage({
             const tr = computeVitrineTransform(u, stageWidth, isMobile);
             const itemColorways = item.colorways ?? [];
             const hasMultiColors = itemColorways.length > 1;
+            const itemSoldOut = isItemSoldOut(item);
+            const itemDiscountPct = clampDiscountPct(item.discountPct);
+            const itemBasePrice = parseRailPrice(item.price);
+            const itemHasDiscount = itemDiscountPct > 0 && itemBasePrice > 0;
+            const itemEffectivePriceStr = itemHasDiscount
+              ? formatMoney(getDiscountedPrice(itemBasePrice, itemDiscountPct))
+              : item.price;
             const faceUrl = isCenter
               ? resolveGarmentFaceUrl(item, viewFace, colorway)
               : resolveGarmentFaceUrl(item, 'front');
@@ -332,7 +340,7 @@ export function CollectionGalleryStage({
             return (
               <div
                 key={`${categoryKey}-${slot.index}`}
-                className={`cg-card-wrap${isCenter ? ' is-center' : ''}${item.soldOut ? ' is-soldout' : ''}`}
+                className={`cg-card-wrap${isCenter ? ' is-center' : ''}${itemSoldOut ? ' is-soldout' : ''}`}
                 style={{
                   transform: cardTransform,
                   opacity: tr.opacity,
@@ -348,7 +356,7 @@ export function CollectionGalleryStage({
                   data-index={slot.index}
                   aria-label={
                     isCenter
-                      ? `Inspect ${item.name} (${item.soldOut ? 'sold out' : item.price})`
+                      ? `Inspect ${item.name} (${itemSoldOut ? 'sold out' : itemEffectivePriceStr})`
                       : `Focus ${item.name}`
                   }
                   onPointerMove={isCenter ? handleCenterTiltMove : undefined}
@@ -379,8 +387,19 @@ export function CollectionGalleryStage({
                       <span className="cg-card-idx">
                         {String(slot.index + 1).padStart(2, '0')}
                       </span>
-                      {item.soldOut && (
-                        <span className="cg-card-badge is-soldout">SOLD OUT</span>
+                      {itemSoldOut ? (
+                        <span className="lx-tag lx-tag--sm lx-tag--soldout lx-tag--stamp">
+                          Sold out
+                        </span>
+                      ) : (
+                        itemHasDiscount && (
+                          <span className="lx-tag lx-tag--sm lx-tag--discount">
+                            {itemDiscountPct}% off
+                          </span>
+                        )
+                      )}
+                      {item.isNew && (
+                        <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
                       )}
                     </div>
                     {!(isCenter && hasMultiColors) && itemColorways.length > 0 && (
@@ -544,21 +563,31 @@ export function CollectionGalleryStage({
         {activeItem && (
           <div className="cg-console" aria-live="polite">
             <div className="cg-console-head">
+              {(activeSoldOut || activeItem.isNew) && (
+                <div className="lx-tag-row">
+                  {activeSoldOut && (
+                    <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                  )}
+                  {activeItem.isNew && (
+                    <span className="lx-tag lx-tag--sm lx-tag--new">New</span>
+                  )}
+                </div>
+              )}
               <h3 className="cg-console-name">{activeItem.name}</h3>
               <span className="cg-console-price">
+                <strong className="oc-price-current">{activeEffectivePriceStr}</strong>
                 {activeHasDiscount && (
                   <>
-                    <s className="oc-price-orig">{activeItem.price}</s>{' '}
+                    {' '}
+                    <s className="oc-price-orig">{activeItem.price}</s>
                   </>
                 )}
-                {activeEffectivePriceStr}
-                {activeHasDiscount && <span className="oc-discount-tag"> -{activeDiscountPct}%</span>}
                 {activeSoldOut ? ' · Sold out' : activePiecesLabel ? ` · ${activePiecesLabel}` : ''}
               </span>
             </div>
 
             <div className="cg-sizes" role="group" aria-label="Quick size">
-              {RAIL_SIZES.map((sz) => {
+              {activeSizes.map((sz) => {
                 const sizeAvail = isSizeAvailableForItem(sz, activeItem);
                 return (
                   <button

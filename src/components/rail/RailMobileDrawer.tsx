@@ -9,6 +9,9 @@ export interface MobileRailTarget {
   idx: number;
   name: string;
   priceStr: string;
+  originalPriceStr?: string;
+  discountPct?: number;
+  isNew?: boolean;
   spriteIndex: number;
   sheetUrl: string;
   imageUrl?: string;
@@ -58,13 +61,26 @@ export function RailMobileDrawer({
 
   const isShoe = target.kind === 'shelf' && target.item.dept === 'shoes';
   const title = target.kind === 'shelf' ? target.item.name : target.name;
+  const isNew = target.kind === 'shelf' ? Boolean(target.item.isNew) : Boolean(target.isNew);
   const shelfDiscount = target.kind === 'shelf' ? clampDiscountPct(target.item.discountPct) : 0;
-  const priceStr =
+  const railDiscount = target.kind === 'rail' ? clampDiscountPct(target.discountPct) : 0;
+  const discountPct = target.kind === 'shelf' ? shelfDiscount : railDiscount;
+  const hasDiscount =
     target.kind === 'shelf'
       ? shelfDiscount > 0 && target.item.price > 0
+      : Boolean(target.originalPriceStr && railDiscount > 0);
+  const priceStr =
+    target.kind === 'shelf'
+      ? hasDiscount
         ? formatMoney(getDiscountedPrice(target.item.price, shelfDiscount))
         : target.item.priceStr
       : target.priceStr;
+  const originalPriceStr =
+    target.kind === 'shelf'
+      ? hasDiscount
+        ? target.item.priceStr
+        : undefined
+      : target.originalPriceStr;
   const disabledSet = new Set(disabledSizes);
   const sizeLabel = isShoe ? 'Shoe size' : 'Select size';
 
@@ -106,8 +122,30 @@ export function RailMobileDrawer({
             )}
           </div>
           <div className="oc-mob-drawer-meta">
+            {(soldOut || hasDiscount || isNew) && (
+              <div className="lx-tag-row">
+                {soldOut ? (
+                  <span className="lx-tag lx-tag--sm lx-tag--soldout">Sold out</span>
+                ) : (
+                  hasDiscount && (
+                    <span className="lx-tag lx-tag--sm lx-tag--discount">
+                      {discountPct}% off
+                    </span>
+                  )
+                )}
+                {isNew && <span className="lx-tag lx-tag--sm lx-tag--new">New</span>}
+              </div>
+            )}
             <span className="oc-mob-drawer-title">{title}</span>
-            <span className="oc-mob-drawer-price">{priceStr}</span>
+            <span className="oc-mob-drawer-price">
+              <strong className="oc-price-current">{priceStr}</strong>
+              {originalPriceStr && (
+                <>
+                  {' '}
+                  <s className="oc-price-orig">{originalPriceStr}</s>
+                </>
+              )}
+            </span>
           </div>
           <button
             type="button"

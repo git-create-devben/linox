@@ -1,6 +1,10 @@
 import { RAIL_POLY } from '@/lib/catalog';
 import { resolveGarmentColorway, resolveGarmentFaceUrl } from '@/lib/collection-gallery';
-import { arrivalImage, arrivalProductId } from '@/lib/new-arrivals';
+import {
+  arrivalOptionImage,
+  arrivalOptionProductId,
+  type ArrivalOption,
+} from '@/lib/new-arrivals';
 import type { ShelfProduct } from '@/components/rail/rail-store-data';
 import type {
   RailCategory,
@@ -33,15 +37,6 @@ export interface SimilarClothRecommendation {
   target: SimilarClothTarget;
 }
 
-export interface ArrivalOption {
-  key: string;
-  sku: string;
-  name: string;
-  color: string;
-  swatch: string;
-  family: string;
-}
-
 const CANONICAL_CAT_ORDER: readonly RailCategoryKey[] = [
   'shirts',
   'jorts',
@@ -49,7 +44,6 @@ const CANONICAL_CAT_ORDER: readonly RailCategoryKey[] = [
   'hoodies',
   'tracksuits',
   'outerwear',
-  'archive',
 ];
 
 const CATEGORY_LABELS: Record<RailCategoryKey, string> = {
@@ -59,7 +53,6 @@ const CATEGORY_LABELS: Record<RailCategoryKey, string> = {
   hoodies: 'Hoodies',
   tracksuits: 'Tracksuits',
   outerwear: 'Outerwear',
-  archive: 'Archive',
 };
 
 const SIBLING_CATEGORY_AFFINITY: Partial<Record<RailCategoryKey, Partial<Record<RailCategoryKey, number>>>> = {
@@ -69,7 +62,6 @@ const SIBLING_CATEGORY_AFFINITY: Partial<Record<RailCategoryKey, Partial<Record<
   tracksuits: { outerwear: 18, hoodies: 16, trousers: 10 },
   outerwear: { hoodies: 18, tracksuits: 18, shirts: 10 },
   shirts: { hoodies: 10, outerwear: 10 },
-  archive: { shirts: 6, trousers: 6, jorts: 6, hoodies: 6, tracksuits: 6, outerwear: 6 },
 };
 
 type SilhouetteFamily = 'jorts' | 'trouser' | 'tee' | 'tank' | 'shirt' | 'hoodie' | 'outerwear';
@@ -652,7 +644,8 @@ export function getSimilarArrivalItems(params: {
     if (idx === activeIndex) continue;
     const cand = arrivals[idx];
     if (!cand) continue;
-    if (products[arrivalProductId(cand.key)]?.archived) continue;
+    const prod = products[arrivalOptionProductId(cand)];
+    if (prod?.archived) continue;
 
     const sameFamily = cand.family === active.family;
     const closeFamily =
@@ -671,7 +664,6 @@ export function getSimilarArrivalItems(params: {
     }
     const colorWordScore = Math.min(8, wordOverlap * 4);
 
-    const prod = products[arrivalProductId(cand.key)];
     const soldOut = Boolean(prod?.soldOut);
     const totalScore = familyScore + toneScore + colorWordScore + (soldOut ? -6 : 0);
 
@@ -684,10 +676,12 @@ export function getSimilarArrivalItems(params: {
     scored.push({
       id: `arrival-${cand.key}`,
       name: cand.name,
-      displayName: `${stripBrandPrefix(cand.name)} — ${cand.color.split('/')[0].trim()}`,
+      displayName: cand.color
+        ? `${stripBrandPrefix(cand.name)} — ${cand.color.split('/')[0].trim()}`
+        : stripBrandPrefix(cand.name),
       priceStr: prod?.priceStr ?? '₦0',
-      categoryLabel: cand.color,
-      imageUrl: arrivalImage(cand.key, 'front'),
+      categoryLabel: cand.color || 'New arrival',
+      imageUrl: arrivalOptionImage(cand),
       colorwayKey: cand.key,
       colorwayLabel: cand.color,
       swatch: cand.swatch,

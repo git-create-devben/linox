@@ -1,6 +1,11 @@
 import { clampDiscountPct, formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import { parseNairaPrice, syncHomePagePrices } from '@/lib/catalog-price-sync';
-import { normalizeAvailablePieces, normalizeAvailableSizes } from '@/lib/product-availability';
+import {
+  normalizeAvailablePieces,
+  normalizeAvailableSizes,
+  normalizeProductSizes,
+} from '@/lib/product-availability';
+import { normalizePlacements } from '@/lib/product-placement';
 import { SHELF_DEPT_SIZES, SHELF_PRODUCTS, type ShelfProduct } from '@/components/rail/rail-store-data';
 import { RAIL_CATEGORIES, RUNWAY_LOOKS, RUNWAY_PRODUCTS } from '@/lib/catalog';
 import type {
@@ -13,10 +18,12 @@ import type {
 import {
   DEFAULT_HOME_ANNOUNCEMENT,
   DEFAULT_HOME_HERO,
+  DEFAULT_HOME_POLICIES,
   DEFAULT_HOME_STOREFRONT,
   type HomeAnnouncementConfig,
   type HomeHeroConfig,
   type HomePageConfig,
+  type HomePoliciesConfig,
   type HomeShelfMap,
   type HomeStorefrontConfig,
 } from '@/types/homepage';
@@ -28,7 +35,6 @@ const RAIL_KEYS: readonly RailCategoryKey[] = [
   'hoodies',
   'tracksuits',
   'outerwear',
-  'archive',
 ];
 
 const SHELF_DEPTS: readonly ('caps' | 'bags' | 'shoes')[] = ['caps', 'bags', 'shoes'];
@@ -83,6 +89,7 @@ export function getDefaultHomePageConfig(): HomePageConfig {
   return {
     hero: { ...DEFAULT_HOME_HERO },
     storefront: { ...DEFAULT_HOME_STOREFRONT },
+    policies: { ...DEFAULT_HOME_POLICIES },
     announcement: { ...DEFAULT_HOME_ANNOUNCEMENT },
     looks: cloneJson(RUNWAY_LOOKS),
     runwayProducts: cloneJson(RUNWAY_PRODUCTS),
@@ -93,6 +100,73 @@ export function getDefaultHomePageConfig(): HomePageConfig {
       shoes: cloneJson([...SHELF_PRODUCTS.shoes]),
     },
     updatedAt: new Date(0).toISOString(),
+  };
+}
+
+function cleanOptionalText(val: unknown, fallback: string, maxLen = 160): string {
+  if (typeof val !== 'string') return fallback;
+  return val.trim().slice(0, maxLen);
+}
+
+function normalizePolicies(raw: unknown): HomePoliciesConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_HOME_POLICIES };
+  const p = raw as Partial<HomePoliciesConfig>;
+  const minDays = Math.round(
+    clampNumber(p.deliveryMinDays, 1, 60, DEFAULT_HOME_POLICIES.deliveryMinDays)
+  );
+  const maxDays = Math.max(
+    minDays,
+    Math.round(clampNumber(p.deliveryMaxDays, 1, 90, DEFAULT_HOME_POLICIES.deliveryMaxDays))
+  );
+  return {
+    shippingNote: cleanOptionalText(p.shippingNote, DEFAULT_HOME_POLICIES.shippingNote, 160),
+    deliveryEnabled:
+      typeof p.deliveryEnabled === 'boolean'
+        ? p.deliveryEnabled
+        : DEFAULT_HOME_POLICIES.deliveryEnabled,
+    deliveryMode: p.deliveryMode === 'custom' ? 'custom' : 'auto',
+    deliveryPrefix: cleanText(p.deliveryPrefix, DEFAULT_HOME_POLICIES.deliveryPrefix, 120),
+    deliveryMinDays: minDays,
+    deliveryMaxDays: maxDays,
+    deliveryCustomText: cleanOptionalText(
+      p.deliveryCustomText,
+      DEFAULT_HOME_POLICIES.deliveryCustomText,
+      160
+    ),
+    returnsEnabled:
+      typeof p.returnsEnabled === 'boolean'
+        ? p.returnsEnabled
+        : DEFAULT_HOME_POLICIES.returnsEnabled,
+    returnsText: cleanOptionalText(p.returnsText, DEFAULT_HOME_POLICIES.returnsText, 160),
+    shippingEnabled:
+      typeof p.shippingEnabled === 'boolean'
+        ? p.shippingEnabled
+        : DEFAULT_HOME_POLICIES.shippingEnabled,
+    shippingText: cleanOptionalText(p.shippingText, DEFAULT_HOME_POLICIES.shippingText, 160),
+    pickupEnabled:
+      typeof p.pickupEnabled === 'boolean'
+        ? p.pickupEnabled
+        : DEFAULT_HOME_POLICIES.pickupEnabled,
+    pickupTitle: cleanOptionalText(p.pickupTitle, DEFAULT_HOME_POLICIES.pickupTitle, 160),
+    pickupSubtitle: cleanOptionalText(
+      p.pickupSubtitle,
+      DEFAULT_HOME_POLICIES.pickupSubtitle,
+      160
+    ),
+    accordionEnabled:
+      typeof p.accordionEnabled === 'boolean'
+        ? p.accordionEnabled
+        : DEFAULT_HOME_POLICIES.accordionEnabled,
+    accordionTitle: cleanOptionalText(
+      p.accordionTitle,
+      DEFAULT_HOME_POLICIES.accordionTitle,
+      80
+    ),
+    accordionBody: cleanOptionalText(
+      p.accordionBody,
+      DEFAULT_HOME_POLICIES.accordionBody,
+      2000
+    ),
   };
 }
 
@@ -112,6 +186,34 @@ function normalizeAnnouncement(raw: unknown): HomeAnnouncementConfig {
 }
 
 const RAIL_DEFAULT_SIZES = ['S', 'M', 'L', 'XL'] as const;
+const MAX_RAIL_ITEMS_PER_CATEGORY = 80;
+const MAX_GALLERY_IMAGES = 12;
+
+function normalizeImageGallery(
+  rawImages: unknown,
+  primaryFallback: string,
+  secondaryFallback?: string
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (url: unknown) => {
+    const cleaned = cleanAssetUrl(url, '');
+    if (!cleaned || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    out.push(cleaned);
+  };
+  if (Array.isArray(rawImages)) {
+    for (const entry of rawImages) {
+      push(entry);
+      if (out.length >= MAX_GALLERY_IMAGES) break;
+    }
+  }
+  if (out.length === 0) {
+    push(primaryFallback);
+    if (secondaryFallback) push(secondaryFallback);
+  }
+  return out.slice(0, MAX_GALLERY_IMAGES);
+}
 
 function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
   const fallback = cloneJson(RUNWAY_PRODUCTS);
@@ -129,33 +231,48 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
       clampNumber(p.price, 0, MAX_PRODUCT_PRICE_NGN, seed?.price ?? 223500).toFixed(2)
     );
     const sizes =
-      Array.isArray(p.sizes) && p.sizes.every((s) => typeof s === 'string' && s.trim()) && p.sizes.length > 0
-        ? p.sizes.map((s) => s.trim())
-        : seed?.sizes ?? ['S', 'M', 'L', 'XL'];
+      normalizeProductSizes(p.sizes) ?? seed?.sizes ?? ['S', 'M', 'L', 'XL'];
 
-    const variants =
-      Array.isArray(p.variants) &&
-      p.variants.length > 0 &&
-      p.variants.every(
-        (v) =>
-          v &&
-          Number.isSafeInteger(v.id) &&
-          typeof v.a === 'boolean' &&
-          Array.isArray(v.o) &&
-          v.o.every((s) => typeof s === 'string')
-      )
-        ? p.variants
-        : sizes.map((sz, idx) => ({
-            id: 58000000000000 + Math.abs(hashCode(id)) * 100 + idx,
-            a: true,
-            o: [sz],
-          }));
+    const existingVariants = Array.isArray(p.variants)
+      ? p.variants.filter(
+          (v) =>
+            v &&
+            Number.isSafeInteger(v.id) &&
+            typeof v.a === 'boolean' &&
+            Array.isArray(v.o) &&
+            v.o.every((s) => typeof s === 'string')
+        )
+      : [];
+    const existingBySize = new Map<string, RunwayProduct['variants'][number]>();
+    for (const v of existingVariants) {
+      if (v.o[0]) existingBySize.set(v.o[0], v);
+    }
+    const baseVariantId = 58000000000000 + Math.abs(hashCode(id)) * 100;
+    const usedIds = new Set(existingVariants.map((v) => v.id));
+    let nextOffset = 0;
+    const allocVariantId = () => {
+      while (usedIds.has(baseVariantId + nextOffset)) nextOffset += 1;
+      const allocated = baseVariantId + nextOffset;
+      usedIds.add(allocated);
+      nextOffset += 1;
+      return allocated;
+    };
+    const variantsMatchSizes =
+      existingVariants.length === sizes.length &&
+      sizes.every((sz, idx) => existingVariants[idx]?.o[0] === sz);
+    const variants = variantsMatchSizes
+      ? existingVariants
+      : sizes.map((sz) => existingBySize.get(sz) ?? { id: allocVariantId(), a: true, o: [sz] });
 
     const discountPct = clampDiscountPct(p.discountPct);
     const availablePieces = normalizeAvailablePieces(p.availablePieces);
     const soldOut = p.soldOut === true || availablePieces === 0;
     const archived = p.archived === true;
+    const isNew = p.isNew === true;
+    const primaryImage = cleanAssetUrl(p.image, seed?.image ?? '/assets/source-tshirt.webp');
+    const gallery = normalizeImageGallery(p.images, primaryImage);
 
+    const showIn = normalizePlacements(p.showIn);
     const safeId = cleanText(p.id, id, 80);
     out[safeId] = {
       id: safeId,
@@ -164,7 +281,8 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
       type: cleanText(p.type, seed?.type ?? 'Curated Runway Piece', 120),
       price,
       priceStr: formatMoney(price),
-      image: cleanAssetUrl(p.image, seed?.image ?? '/assets/source-tshirt.webp'),
+      image: gallery[0] ?? primaryImage,
+      ...(gallery.length > 1 ? { images: gallery } : {}),
       w: Math.round(clampNumber(p.w, 60, 2000, seed?.w ?? 400)),
       h: Math.round(clampNumber(p.h, 60, 2000, seed?.h ?? 500)),
       sw: Math.round(clampNumber(p.sw, 40, 800, seed?.sw ?? 160)),
@@ -177,6 +295,9 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
       sizes,
       variants,
       url: cleanLinkUrl(p.url, seed?.url ?? '#store-clothing'),
+      ...(showIn ? { showIn } : {}),
+      ...(p.photoHasHanger === true ? { photoHasHanger: true } : {}),
+      ...(isNew ? { isNew: true } : {}),
       ...(soldOut ? { soldOut: true } : {}),
       ...(discountPct > 0 ? { discountPct } : {}),
       ...(availablePieces !== undefined ? { availablePieces } : {}),
@@ -290,12 +411,12 @@ function normalizeRailCategories(
       const mod = ((desired % 10) + 10) % 10;
       const preferred = [desired, mod, mod + 10, mod + 20];
       for (const candidate of preferred) {
-        if (candidate >= 0 && candidate <= 29 && !usedSpriteIndices.has(candidate)) {
+        if (candidate >= 0 && candidate < MAX_RAIL_ITEMS_PER_CATEGORY && !usedSpriteIndices.has(candidate)) {
           usedSpriteIndices.add(candidate);
           return candidate;
         }
       }
-      for (let candidate = 0; candidate <= 29; candidate++) {
+      for (let candidate = 0; candidate < MAX_RAIL_ITEMS_PER_CATEGORY; candidate++) {
         if (!usedSpriteIndices.has(candidate)) {
           usedSpriteIndices.add(candidate);
           return candidate;
@@ -305,16 +426,19 @@ function normalizeRailCategories(
     };
 
     const items = hasExplicitItems
-      ? rawItems.slice(0, 30).map((it, idx) => {
+      ? rawItems.slice(0, MAX_RAIL_ITEMS_PER_CATEGORY).map((it, idx) => {
           const fallbackItem = seedCat.items[idx] ?? seedCat.items[0];
-          const imageUrl =
+          const rawPrimaryUrl =
             typeof it?.imageUrl === 'string' && it.imageUrl.trim()
               ? cleanAssetUrl(it.imageUrl, '')
               : '';
-          const backImageUrl =
+          const rawBackUrl =
             typeof it?.backImageUrl === 'string' && it.backImageUrl.trim()
               ? cleanAssetUrl(it.backImageUrl, '')
               : '';
+          const gallery = normalizeImageGallery(it?.images, rawPrimaryUrl, rawBackUrl);
+          const imageUrl = gallery[0] ?? rawPrimaryUrl;
+          const backImageUrl = rawBackUrl || (gallery.length > 1 ? gallery[1] : '');
           const rawColorways = Array.isArray(it?.colorways) ? it.colorways : [];
           const seenCwKeys = new Set<string>();
           const colorways = rawColorways
@@ -348,7 +472,12 @@ function normalizeRailCategories(
             .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
 
           const desiredSprite = Math.round(
-            clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? idx)
+            clampNumber(
+              it?.spriteIndex,
+              0,
+              MAX_RAIL_ITEMS_PER_CATEGORY - 1,
+              fallbackItem?.spriteIndex ?? idx
+            )
           );
 
           const rawPrice = cleanText(it?.price, fallbackItem?.price ?? '₦0', 24);
@@ -357,9 +486,14 @@ function normalizeRailCategories(
             : fallbackItem?.price ?? '₦0';
           const discountPct = clampDiscountPct(it?.discountPct);
           const availablePieces = normalizeAvailablePieces(it?.availablePieces);
-          const availableSizes = normalizeAvailableSizes(it?.availableSizes, RAIL_DEFAULT_SIZES);
+          const customSizes = normalizeProductSizes(it?.sizes, RAIL_DEFAULT_SIZES);
+          const availableSizes = normalizeAvailableSizes(
+            it?.availableSizes,
+            customSizes ?? RAIL_DEFAULT_SIZES
+          );
           const soldOut = it?.soldOut === true || availablePieces === 0;
           const archived = it?.archived === true;
+          const isNew = it?.isNew === true;
 
           return {
             name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
@@ -367,7 +501,11 @@ function normalizeRailCategories(
             spriteIndex: pickUniqueSpriteIndex(desiredSprite),
             ...(imageUrl ? { imageUrl } : {}),
             ...(backImageUrl ? { backImageUrl } : {}),
+            ...(gallery.length > 1 ? { images: gallery } : {}),
             ...(colorways.length > 0 ? { colorways } : {}),
+            ...(customSizes ? { sizes: customSizes } : {}),
+            ...(it?.photoHasHanger === true ? { photoHasHanger: true } : {}),
+            ...(isNew ? { isNew: true } : {}),
             ...(soldOut ? { soldOut: true } : {}),
             ...(discountPct > 0 ? { discountPct } : {}),
             ...(availablePieces !== undefined ? { availablePieces } : {}),
@@ -375,10 +513,10 @@ function normalizeRailCategories(
             ...(archived ? { archived: true } : {}),
           };
         })
-      : seedCat.items.slice(0, 30).map((it) => ({
+      : seedCat.items.slice(0, MAX_RAIL_ITEMS_PER_CATEGORY).map((it) => ({
           ...it,
           spriteIndex: pickUniqueSpriteIndex(
-            Math.round(clampNumber(it.spriteIndex, 0, 29, 0))
+            Math.round(clampNumber(it.spriteIndex, 0, MAX_RAIL_ITEMS_PER_CATEGORY - 1, 0))
           ),
         }));
 
@@ -458,9 +596,19 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
       const discountPct = clampDiscountPct(item.discountPct);
       const availablePieces = normalizeAvailablePieces(item.availablePieces);
-      const availableSizes = normalizeAvailableSizes(item.availableSizes, SHELF_DEPT_SIZES[dept]);
+      const customSizes = normalizeProductSizes(item.sizes, SHELF_DEPT_SIZES[dept]);
+      const availableSizes = normalizeAvailableSizes(
+        item.availableSizes,
+        customSizes ?? SHELF_DEPT_SIZES[dept]
+      );
       const soldOut = item.soldOut === true || availablePieces === 0;
       const archived = item.archived === true;
+      const isNew = item.isNew === true;
+      const primaryImage = cleanAssetUrl(
+        item.imageUrl ?? legacyImage,
+        seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'
+      );
+      const gallery = normalizeImageGallery(item.images, primaryImage);
       normalized.push({
         id: cleanText(item.id, `${dept}-custom-${i + 1}`, 80),
         dept,
@@ -468,11 +616,11 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         name: cleanText(item.name, seed?.name ?? 'Studio Item', 100),
         priceStr,
         price: priceNum,
-        imageUrl: cleanAssetUrl(
-          item.imageUrl ?? legacyImage,
-          seed?.imageUrl ?? '/assets/store/cap-obsidian-6p.svg'
-        ),
+        imageUrl: gallery[0] ?? primaryImage,
+        ...(gallery.length > 1 ? { images: gallery } : {}),
         ...(colorways.length > 0 ? { colorways } : {}),
+        ...(customSizes ? { sizes: customSizes } : {}),
+        ...(isNew ? { isNew: true } : {}),
         ...(item.blendMultiply ? { blendMultiply: true } : {}),
         story: cleanText(item.story, seed?.story ?? '', 260),
         ...(soldOut ? { soldOut: true } : {}),
@@ -526,6 +674,7 @@ export function normalizeHomePageConfig(
   };
 
   const announcement = normalizeAnnouncement(input.announcement);
+  const policies = normalizePolicies(input.policies);
   const runwayProducts = normalizeRunwayProducts(input.runwayProducts);
   const looks = normalizeLooks(input.looks, runwayProducts);
   const railCategories = normalizeRailCategories(input.railCategories);
@@ -540,15 +689,21 @@ export function normalizeHomePageConfig(
     )
   ).slice(0, 200);
 
+  const stockSold = Object.fromEntries(
+    Object.entries(input.stockSold ?? {}).filter(([, sold]) => Number.isSafeInteger(sold) && sold > 0)
+  );
+
   const result: HomePageConfig = {
     hero,
     storefront,
+    policies,
     announcement,
     looks,
     runwayProducts,
     railCategories,
     shelfProducts,
     ...(deletedProductIds.length > 0 ? { deletedProductIds } : {}),
+    ...(Object.keys(stockSold).length > 0 ? { stockSold } : {}),
     updatedAt:
       typeof input.updatedAt === 'string' && input.updatedAt
         ? input.updatedAt

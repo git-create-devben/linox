@@ -543,7 +543,9 @@ export function AuthProvider({ children, handlers: customHandlers }: AuthProvide
         setUser(data.user);
         setIsAdmin(data.isAdmin === true);
         setAdminDenialReason(
-          data.isAdmin === true ? null : 'This account does not have administrator permissions.'
+          data.isAdmin === true
+            ? null
+            : data.user.adminHint || 'This account does not have administrator permissions.'
         );
       } else {
         setUser(null);
@@ -579,7 +581,9 @@ export function AuthProvider({ children, handlers: customHandlers }: AuthProvide
       setIsAdmin(nextIsAdmin);
       setAdminChecked(true);
       setAdminDenialReason(
-        nextIsAdmin ? null : 'This account does not have administrator permissions.'
+        nextIsAdmin
+          ? null
+          : nextUser.adminHint || 'This account does not have administrator permissions.'
       );
       setIsOpen(false);
       toast.success({

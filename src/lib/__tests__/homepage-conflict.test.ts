@@ -175,6 +175,17 @@ describe('stale saves', () => {
     expect(stored()).toEqual(JSON.parse(JSON.stringify(next)));
   });
 
+  it('updateHomePageConfig does not subtract old sales again if the callback drops stockSold', async () => {
+    seed();
+    await sell(2);
+    const next = await updateHomePageConfig((current) => {
+      delete current.stockSold;
+      return current;
+    }, 'ai');
+    expect(next.railCategories.shirts.items[0].availablePieces).toBe(3);
+    expect(next.stockSold).toEqual({ 'rail:shirts:3': 2 });
+  });
+
   it('updateHomePageConfig keeps linked product prices equal', async () => {
     seed();
     const next = await updateHomePageConfig((current) => {

@@ -69,7 +69,9 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
     async (init?: RequestInit): Promise<LookbookConfig> => {
       const res = await adminFetch(getIdToken, '/api/admin/lookbook', init);
       const data = (await res.json()) as { config?: LookbookConfig; message?: string };
-      if (res.status === 409) throw new SaveConflict(data.message ?? 'Someone else changed the Lookbook.');
+      if (res.status === 409) {
+        throw new SaveConflict(data.message ?? 'Someone else changed the Lookbook.');
+      }
       if (!res.ok || !data.config) throw new Error(data.message ?? 'The request failed.');
       return data.config;
     },

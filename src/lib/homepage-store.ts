@@ -101,7 +101,9 @@ export async function updateHomePageConfig(
     const { prev, storedUpdatedAt } = await readForEdit(tx);
     const current = prev ?? getDefaultHomePageConfig();
     const next = change(structuredClone(current));
-    return writeEdit(tx, next, current, storedUpdatedAt, updatedBy).config;
+    // The callback started from the stored counts, so it has no unseen sales to subtract.
+    const input = { ...next, stockSold: current.stockSold };
+    return writeEdit(tx, input, current, storedUpdatedAt, updatedBy).config;
   });
 }
 

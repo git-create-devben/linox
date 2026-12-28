@@ -64,50 +64,49 @@ The working tree has uncommitted work from other sessions, including a rewrite o
 
 ### Task 1: Saves that cannot undo newer work
 
+Sales during an edit are already handled: `saveHomePageConfig` runs in a transaction and `applySalesSince` in `src/lib/stock.ts` subtracts pieces sold since the admin opened the page, using `stockSold`. Keep that. This task adds refusal of saves that would undo another person's edit, and a targeted update for later tasks.
+
 **Files:**
-- Modify: `src/lib/homepage-store.ts`, `src/lib/homepage-normalize.ts`, `src/types/homepage.ts`, `src/lib/lookbook-store.ts`
+- Create: `src/lib/stale-save-error.ts`
+- Modify: `src/lib/homepage-store.ts`, `src/lib/stock.ts`, `src/lib/lookbook-store.ts`
 - Modify: `src/app/api/admin/homepage/route.ts`, `src/app/api/admin/lookbook/route.ts`
 - Modify: `src/components/admin/AdminPortal.tsx`, `src/components/admin/LookbookManager.tsx`
-- Test: `src/lib/__tests__/homepage-conflict.test.ts`
+- Modify: existing tests only where a changed return type requires it
+- Test: `src/lib/__tests__/homepage-conflict.test.ts`, `src/lib/__tests__/admin-save-routes.test.ts`
 
 **Interfaces:**
 - Produces:
-  - `class StaleSaveError extends Error { code: 'STALE_SAVE' }` in `src/lib/stale-save-error.ts`
+  - `class StaleSaveError extends Error { readonly code = 'STALE_SAVE' }`, whose message is: "Someone changed this while you were editing. Load the latest version, then make your changes again."
+  - `nextUpdatedAt(previous?: string): string` in the same file: the current time, or 1 ms after `previous` if that is not later
   - `updateHomePageConfig(change: (current: HomePageConfig) => HomePageConfig, updatedBy: string): Promise<HomePageConfig>`
   - `saveHomePageConfig(input, updatedBy?, options?: { baseUpdatedAt?: string }): Promise<{ config: HomePageConfig; stockKept: boolean }>`
-  - `saveLookbookConfig(input, updatedBy?, options?: { baseUpdatedAt?: string })`
-  - `HomePageConfig.stockUpdatedAt?: string`
+  - `saveLookbookConfig(input, updatedBy?, options?: { baseUpdatedAt?: string }): Promise<LookbookConfig>`
+  - `applySalesSince(...)` returns `boolean`: true when it subtracted pieces from a stock-limited product
+- Meaning of `updatedAt`: the time of the last admin edit. A sale must not change it.
 
-- [ ] **Step 1: Write failing tests**
+- [ ] **Step 1: Write failing tests.** In `homepage-conflict.test.ts`, with the in-memory Firestore pattern from `stock.test.ts`:
+  - `refuses a homepage save based on an older edit` → rejects with `{ code: 'STALE_SAVE' }` and the stored document is unchanged
+  - `accepts a save after a sale, keeps the edit and the sold count` → open, sell 2 of 5, change a price, save with the opened `updatedAt`: price is the new one, pieces are 3, `stockKept` is true
+  - `stockKept is false when nothing was sold`
+  - `a sale does not change updatedAt`
+  - `two edits in the same millisecond get different updatedAt values` (use fake timers)
+  - `accepts a first save when no document exists, and a save over a document that has no updatedAt`
+  - `updateHomePageConfig changes only what the callback changes, and keeps stock sold just before it`
+  - `updateHomePageConfig keeps linked product prices equal`
+  - `refuses a lookbook save based on an older edit`
 
-```ts
-it('changes only what the callback changes', async () => {
-  // seed a config, then a stock deduction, then updateHomePageConfig setting one price
-  expect(saved.runwayProducts[A].price).toBe(25000);
-  expect(saved.runwayProducts[B].availablePieces).toBe(stockAfterSale);
-});
-it('refuses a save based on an older edit', async () => {
-  await expect(saveHomePageConfig(draft, 'a@x.com', { baseUpdatedAt: old }))
-    .rejects.toMatchObject({ code: 'STALE_SAVE' });
-});
-it('keeps sold stock when a sale lands during an edit', async () => {
-  const { config, stockKept } = await saveHomePageConfig(draft, 'a@x.com', { baseUpdatedAt });
-  expect(stockKept).toBe(true);
-  expect(config.runwayProducts[A].price).toBe(draftPrice);
-  expect(config.runwayProducts[A].availablePieces).toBe(stockAfterSale);
-});
-it('runs price linking inside the transaction', async () => {
-  // change one of two linked products; expect both prices equal
-});
-it('refuses a stale lookbook save', async () => { /* same STALE_SAVE assertion */ });
-```
-
-- [ ] **Step 2:** Run `pnpm vitest run src/lib/__tests__/homepage-conflict.test.ts`. Expected: FAIL, missing exports.
-- [ ] **Step 3:** Implement in one Firestore transaction each. `deductPaidOrderStock` sets `stockUpdatedAt` and leaves `updatedAt` alone. On save, a different `updatedAt` throws `StaleSaveError`. If `stockUpdatedAt` is later than `baseUpdatedAt`, copy stored `availablePieces` and `soldOut` onto matching products and return `stockKept: true`. Normalization preserves `stockUpdatedAt`.
-- [ ] **Step 4:** Make both PUT routes read `baseUpdatedAt` from the body and answer 409 `STALE_SAVE` with: "Someone changed this while you were editing. Load the latest version, then make your changes again."
-- [ ] **Step 5:** Make the panel send the `updatedAt` it loaded. On 409, keep the draft visible and show the message with a "Load latest version" button. When `stockKept` is true, show: "Saved. Stock counts were kept from recent sales, so check any stock you edited."
-- [ ] **Step 6:** Run the test file, `pnpm lint` and `pnpm test`. Expected: PASS.
-- [ ] **Step 7:** Commit `fix(admin): stop stale saves from undoing newer edits and sales`.
+  In `admin-save-routes.test.ts`, for both PUT routes:
+  - `answers 409 STALE_SAVE with the message above`
+  - `uses baseUpdatedAt from the body, and falls back to the body's updatedAt`
+  - `answers 400 INVALID_PAYLOAD when neither is a non-empty string`
+  - `does not store baseUpdatedAt`
+  - `the homepage reply contains the saved config and stockKept`
+- [ ] **Step 2:** Run `pnpm vitest run src/lib/__tests__/homepage-conflict.test.ts src/lib/__tests__/admin-save-routes.test.ts`. Expected: FAIL.
+- [ ] **Step 3:** Implement the stores. Compare `baseUpdatedAt` with the raw stored `updatedAt` inside the transaction. Skip the check when there is no document, no stored `updatedAt`, or no `baseUpdatedAt` option. `saveLookbookConfig` becomes a transaction. `updateHomePageConfig` gives the callback a deep copy, then normalizes, links prices and writes the same way as `saveHomePageConfig`; share that code. In `settlePaidOrderStock`, stop changing the homepage `updatedAt`. Leave studio product `updatedAt` as it is.
+- [ ] **Step 4:** Implement the routes. The homepage PUT must return the config that `saveHomePageConfig` returned, not a second read, because a second read could contain someone else's newer edit and hide a conflict.
+- [ ] **Step 5:** Implement the panel. `AdminPortal` and `LookbookManager` send `baseUpdatedAt: published.updatedAt`, not the draft's value, so an admin who kept editing during a save does not conflict with their own save. On 409, keep the draft, show the server's message inside the existing save dock with `role="alert"`, and add a "Load latest version" button. That button asks "Load the latest version? Your unpublished changes will be lost.", then loads with GET and replaces both published and draft. A failed load keeps the draft and shows an error. Clear the conflict after a load, a successful save, an undo or a reset. When `stockKept` is true, the success message is: "Published. Stock counts were kept from recent sales, so check any stock you edited."
+- [ ] **Step 6:** Run the two test files, then `pnpm lint` and `pnpm test` in parallel. Expected: PASS.
+- [ ] **Step 7:** Commit `fix(admin): stop stale saves from undoing newer edits`.
 
 ### Task 2: Product actions
 

@@ -2,6 +2,7 @@ import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { syncHomePagePrices } from '@/lib/catalog-price-sync';
 import { getDefaultHomePageConfig, normalizeHomePageConfig } from '@/lib/homepage-normalize';
 import { applySalesSince, HOMEPAGE_DOC_PATH } from '@/lib/stock';
+import { assertNotStale, nextUpdatedAt } from '@/lib/stale-save-error';
 import { DEFAULT_HOME_HERO, DEFAULT_HOME_STOREFRONT, type HomePageConfig } from '@/types/homepage';
 import { buildCampaignCatalog } from '@/lib/campaign-looks';
 
@@ -39,27 +40,68 @@ export async function getHomePageConfig(): Promise<HomePageConfig> {
   return config;
 }
 
-/** Validate and persist updated Home Page CMS configuration. */
+/**
+ * Normalize, link prices and write one admin edit inside a transaction.
+ * `prev` is what the edit started from; `storedUpdatedAt` is the raw time of the last edit.
+ */
+function writeEdit(
+  tx: FirebaseFirestore.Transaction,
+  input: Partial<HomePageConfig>,
+  prev: HomePageConfig | null,
+  storedUpdatedAt: string | undefined,
+  updatedBy?: string
+): { config: HomePageConfig; stockKept: boolean } {
+  const normalized = normalizeHomePageConfig(
+    { ...input, updatedAt: nextUpdatedAt(storedUpdatedAt) },
+    updatedBy,
+    { skipSync: Boolean(prev) }
+  );
+  const config = syncHomePagePrices(normalized, prev);
+  const stockKept = applySalesSince(config, prev, normalized.stockSold);
+  tx.set(homepageDoc(), config);
+  return { config, stockKept };
+}
+
+/** Read the stored document inside a transaction, keeping its raw edit time. */
+async function readForEdit(tx: FirebaseFirestore.Transaction) {
+  const snap = await tx.get(homepageDoc());
+  const raw = snap.exists ? (snap.data() as Partial<HomePageConfig>) : null;
+  return {
+    prev: raw ? normalizeHomePageConfig(raw) : null,
+    storedUpdatedAt: raw?.updatedAt,
+  };
+}
+
+/**
+ * Validate and persist updated Home Page CMS configuration.
+ * With `baseUpdatedAt`, refuses (`StaleSaveError`) if someone else edited since then.
+ */
 export async function saveHomePageConfig(
   input: Partial<HomePageConfig>,
-  updatedBy?: string
-): Promise<HomePageConfig> {
-  const ref = homepageDoc();
+  updatedBy?: string,
+  options?: { baseUpdatedAt?: string }
+): Promise<{ config: HomePageConfig; stockKept: boolean }> {
   // One transaction, so a sale that lands while an admin is saving is never overwritten.
   return getFirebaseAdminDb().runTransaction(async (tx) => {
-    const prevSnap = await tx.get(ref);
-    const prev = prevSnap.exists
-      ? normalizeHomePageConfig(prevSnap.data() as Partial<HomePageConfig>)
-      : null;
-    const normalized = normalizeHomePageConfig(
-      { ...input, updatedAt: new Date().toISOString() },
-      updatedBy,
-      { skipSync: Boolean(prev) }
-    );
-    const next = syncHomePagePrices(normalized, prev);
-    applySalesSince(next, prev, normalized.stockSold);
-    tx.set(ref, next);
-    return next;
+    const { prev, storedUpdatedAt } = await readForEdit(tx);
+    assertNotStale(storedUpdatedAt, options?.baseUpdatedAt);
+    return writeEdit(tx, input, prev, storedUpdatedAt, updatedBy);
+  });
+}
+
+/**
+ * Change part of the live configuration. The callback gets a copy of what is stored right now,
+ * and may run again if something else is written at the same time.
+ */
+export async function updateHomePageConfig(
+  change: (current: HomePageConfig) => HomePageConfig,
+  updatedBy: string
+): Promise<HomePageConfig> {
+  return getFirebaseAdminDb().runTransaction(async (tx) => {
+    const { prev, storedUpdatedAt } = await readForEdit(tx);
+    const current = prev ?? getDefaultHomePageConfig();
+    const next = change(structuredClone(current));
+    return writeEdit(tx, next, current, storedUpdatedAt, updatedBy).config;
   });
 }
 

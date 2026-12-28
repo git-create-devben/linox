@@ -3,6 +3,7 @@ import {
   getDefaultLookbookConfig,
   normalizeLookbookConfig,
 } from '@/lib/lookbook-normalize';
+import { assertNotStale, nextUpdatedAt } from '@/lib/stale-save-error';
 import type { LookbookConfig } from '@/types/lookbook';
 
 export {
@@ -26,15 +27,27 @@ export async function getLookbookConfig(): Promise<LookbookConfig> {
   return normalizeLookbookConfig(snap.data() as Partial<LookbookConfig>);
 }
 
-/** Persist an updated Lookbook config to Firestore. */
+/**
+ * Persist an updated Lookbook config to Firestore.
+ * With `baseUpdatedAt`, refuses (`StaleSaveError`) if someone else edited since then.
+ */
 export async function saveLookbookConfig(
   input: Partial<LookbookConfig>,
-  updatedBy?: string
+  updatedBy?: string,
+  options?: { baseUpdatedAt?: string }
 ): Promise<LookbookConfig> {
-  const next = normalizeLookbookConfig(
-    { ...input, updatedAt: new Date().toISOString() },
-    updatedBy
-  );
-  await lookbookDoc().set(next);
-  return next;
+  return getFirebaseAdminDb().runTransaction(async (tx) => {
+    const ref = lookbookDoc();
+    const snap = await tx.get(ref);
+    const storedUpdatedAt = snap.exists
+      ? (snap.data() as Partial<LookbookConfig>).updatedAt
+      : undefined;
+    assertNotStale(storedUpdatedAt, options?.baseUpdatedAt);
+    const next = normalizeLookbookConfig(
+      { ...input, updatedAt: nextUpdatedAt(storedUpdatedAt) },
+      updatedBy
+    );
+    tx.set(ref, next);
+    return next;
+  });
 }

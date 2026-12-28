@@ -109,6 +109,8 @@ export function AdminPortal({
   const [draft, setDraft] = useState(initialHomepage);
   const [publishing, setPublishing] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [loadingLatest, setLoadingLatest] = useState(false);
   const dirty = draft !== published;
 
   // The Lookbook is saved and published on its own, so it has its own bar
@@ -171,16 +173,30 @@ export function AdminPortal({
       const res = await adminFetch(getIdToken, '/api/admin/homepage', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(config),
+        // The published version, not the draft's: edits made during a save must not conflict with it
+        body: JSON.stringify({ ...config, baseUpdatedAt: published.updatedAt }),
       });
-      const data = (await res.json()) as { config?: HomePageConfig; message?: string };
+      const data = (await res.json()) as {
+        config?: HomePageConfig;
+        stockKept?: boolean;
+        message?: string;
+      };
+      if (res.status === 409) {
+        setConflict(data.message ?? 'Someone else changed the store.');
+        return;
+      }
       const saved = data.config;
       if (!res.ok || !saved) throw new Error(data.message ?? 'Your changes were not published.');
       setPublished(saved);
       // Edits made while this was sending stay as unpublished changes
       setDraft((current) => (current === config ? saved : current));
+      setConflict(null);
       router.refresh();
-      notify('Published. Shoppers can see your changes now.');
+      notify(
+        data.stockKept
+          ? 'Published. Stock counts were kept from recent sales, so check any stock you edited.'
+          : 'Published. Shoppers can see your changes now.'
+      );
     } catch (err) {
       notify(
         `${err instanceof Error ? err.message : 'Your changes were not published.'} They are still here, so you can try again.`,
@@ -194,6 +210,27 @@ export function AdminPortal({
   const discard = () => {
     if (!window.confirm('Undo every change you have not published?')) return;
     setDraft(published);
+    setConflict(null);
+  };
+
+  const loadLatest = async () => {
+    if (!window.confirm('Load the latest version? Your unpublished changes will be lost.')) return;
+    setLoadingLatest(true);
+    try {
+      const res = await adminFetch(getIdToken, '/api/admin/homepage', { cache: 'no-store' });
+      const data = (await res.json()) as { config?: HomePageConfig; message?: string };
+      if (!res.ok || !data.config) throw new Error(data.message ?? 'The request failed.');
+      setPublished(data.config);
+      setDraft(data.config);
+      setConflict(null);
+    } catch (err) {
+      notify(
+        `The latest version couldn't be loaded. ${err instanceof Error ? err.message : ''} Your changes are still here.`,
+        'error'
+      );
+    } finally {
+      setLoadingLatest(false);
+    }
   };
 
   const resetStore = async () => {
@@ -204,6 +241,7 @@ export function AdminPortal({
       if (!res.ok || !data.config) throw new Error(data.message ?? 'The store was not reset.');
       setPublished(data.config);
       setDraft(data.config);
+      setConflict(null);
       router.refresh();
       notify('The store is back to how it started.');
     } catch (err) {
@@ -343,19 +381,39 @@ export function AdminPortal({
 
       {dirty && section !== 'lookbook' && (
         <div className="adm-save-dock" role="region" aria-label="Unpublished changes">
-          <div className="adm-save-dock-inner">
+          <div className={`adm-save-dock-inner${conflict ? ' has-alert' : ''}`}>
+            {conflict && (
+              <p className="adm-save-dock-alert" role="alert">
+                {conflict}
+              </p>
+            )}
             <div className="adm-save-dock-copy">
               <span className="adm-save-dot" aria-hidden="true" />
               <strong>Not published yet</strong>
             </div>
             <div className="adm-save-dock-actions">
-              <button type="button" className="adm-btn" disabled={publishing} onClick={discard}>
+              {conflict && (
+                <button
+                  type="button"
+                  className="adm-btn"
+                  disabled={publishing || loadingLatest}
+                  onClick={() => void loadLatest()}
+                >
+                  {loadingLatest ? 'Loading…' : 'Load latest version'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="adm-btn"
+                disabled={publishing || loadingLatest}
+                onClick={discard}
+              >
                 Undo all
               </button>
               <button
                 type="button"
                 className="adm-btn adm-btn--primary"
-                disabled={publishing || resetting}
+                disabled={publishing || resetting || loadingLatest}
                 onClick={() => void publish(draft)}
               >
                 {publishing ? 'Publishing…' : 'Publish'}

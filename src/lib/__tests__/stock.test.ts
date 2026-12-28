@@ -205,9 +205,10 @@ describe('admin saves', () => {
     stockShirt(5);
     const opened = await getHomePageConfig();
     await settlePaidOrderStock(paidOrder('a', 2));
-    const saved = await saveHomePageConfig(opened);
+    const { config: saved } = await saveHomePageConfig(opened);
     expect(saved.railCategories.shirts.items[0].availablePieces).toBe(3);
-    expect((await saveHomePageConfig(saved)).railCategories.shirts.items[0].availablePieces).toBe(3);
+    const { config: again } = await saveHomePageConfig(saved);
+    expect(again.railCategories.shirts.items[0].availablePieces).toBe(3);
   });
 
   it('survives a sale landing during the save itself', async () => {

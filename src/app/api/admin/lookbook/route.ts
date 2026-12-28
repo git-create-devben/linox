@@ -5,6 +5,7 @@ import {
   getLookbookConfig,
   saveLookbookConfig,
 } from '@/lib/lookbook-store';
+import { readBaseUpdatedAt, StaleSaveError } from '@/lib/stale-save-error';
 import type { LookbookConfig } from '@/types/lookbook';
 
 export const runtime = 'nodejs';
@@ -35,7 +36,7 @@ export async function PUT(req: Request) {
   if (!auth.ok) return auth.response;
 
   try {
-    const body = (await req.json()) as Partial<LookbookConfig>;
+    const body = (await req.json()) as Partial<LookbookConfig> & { baseUpdatedAt?: unknown };
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return NextResponse.json(
         { error: 'INVALID_PAYLOAD', message: 'Expected a JSON Lookbook configuration object.' },
@@ -43,10 +44,30 @@ export async function PUT(req: Request) {
       );
     }
 
-    const config = await saveLookbookConfig(body, auth.admin.email || auth.admin.uid);
+    const { baseUpdatedAt, ...input } = body;
+    const base = readBaseUpdatedAt(baseUpdatedAt, input.updatedAt);
+    if (!base) {
+      return NextResponse.json(
+        {
+          error: 'INVALID_PAYLOAD',
+          message: 'Reload the page before saving: the version being edited was not sent.',
+        },
+        { status: 400, headers: NO_STORE }
+      );
+    }
+
+    const config = await saveLookbookConfig(input, auth.admin.email || auth.admin.uid, {
+      baseUpdatedAt: base,
+    });
     revalidatePath('/lookbook');
     return NextResponse.json({ config }, { headers: NO_STORE });
   } catch (err) {
+    if (err instanceof StaleSaveError) {
+      return NextResponse.json(
+        { error: err.code, message: err.message },
+        { status: 409, headers: NO_STORE }
+      );
+    }
     return NextResponse.json(
       {
         error: 'LOOKBOOK_SAVE_FAILED',

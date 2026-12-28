@@ -48,7 +48,7 @@ describe('homepage store (Firestore)', () => {
   });
 
   it('persists a normalized config and reads it back', async () => {
-    const saved = await saveHomePageConfig(
+    const { config: saved } = await saveHomePageConfig(
       { hero: { title: '  New drop  ' } as never, storefront: undefined },
       'admin@linox.test'
     );
@@ -376,7 +376,7 @@ describe('homepage store (Firestore)', () => {
     expect(loaded.runwayProducts['linox-tracksuit-rust-black'].price).toBe(175000);
 
     // Updating a rail price propagates to Runway
-    const afterRailEdit = await saveHomePageConfig({
+    const { config: afterRailEdit } = await saveHomePageConfig({
       ...loaded,
       railCategories: {
         ...loaded.railCategories,
@@ -391,7 +391,7 @@ describe('homepage store (Firestore)', () => {
     expect(afterRailEdit.runwayProducts['campaign-white-graphic-tank'].priceStr).toBe('₦65,000');
 
     // Updating a Runway price propagates back to Rail
-    const afterRunwayEdit = await saveHomePageConfig({
+    const { config: afterRunwayEdit } = await saveHomePageConfig({
       ...afterRailEdit,
       runwayProducts: {
         ...afterRailEdit.runwayProducts,
@@ -406,7 +406,7 @@ describe('homepage store (Firestore)', () => {
     expect(afterRunwayEdit.runwayProducts['campaign-white-graphic-tank'].price).toBe(72000);
 
     // Updating a Jort price in railCategories.jorts syncs both Trousers and Runway
-    const afterJortsEdit = await saveHomePageConfig({
+    const { config: afterJortsEdit } = await saveHomePageConfig({
       ...afterRunwayEdit,
       railCategories: {
         ...afterRunwayEdit.railCategories,
@@ -506,7 +506,7 @@ describe('homepage store (Firestore)', () => {
     expect(loaded.shelfProducts.caps[0].availableSizes).toEqual(['OS']);
 
     // Clearing discount on rail clears linked runway discount
-    const cleared = await saveHomePageConfig({
+    const { config: cleared } = await saveHomePageConfig({
       ...loaded,
       railCategories: {
         ...loaded.railCategories,
@@ -678,7 +678,7 @@ describe('homepage store (Firestore)', () => {
     expect(loaded.shelfProducts.caps[0].sizes).toEqual(['S/M', 'M/L', 'XL', 'OS']);
 
     // Clearing isNew on rail propagates to linked runway piece
-    const cleared = await saveHomePageConfig({
+    const { config: cleared } = await saveHomePageConfig({
       ...loaded,
       railCategories: {
         ...loaded.railCategories,
@@ -728,7 +728,7 @@ describe('homepage store (Firestore)', () => {
     const emptyLoaded = await getHomePageConfig();
     expect(emptyLoaded.policies).toEqual(DEFAULT_HOME_POLICIES);
 
-    const saved = await saveHomePageConfig({
+    const { config: saved } = await saveHomePageConfig({
       ...emptyLoaded,
       policies: {
         shippingNote: '   ',

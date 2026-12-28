@@ -30,6 +30,9 @@ export interface UploadedLookPhoto {
   suggestedFit: LookbookImageFit;
 }
 
+/** The server refused a save because someone else saved first. */
+class SaveConflict extends Error {}
+
 const errorText = (err: unknown, fallback: string) =>
   err instanceof Error ? err.message : fallback;
 
@@ -40,6 +43,8 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
   const [draft, setDraft] = useState<LookbookConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
+  const [loadingLatest, setLoadingLatest] = useState(false);
   const [uploadsLeft, setUploadsLeft] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -64,6 +69,7 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
     async (init?: RequestInit): Promise<LookbookConfig> => {
       const res = await adminFetch(getIdToken, '/api/admin/lookbook', init);
       const data = (await res.json()) as { config?: LookbookConfig; message?: string };
+      if (res.status === 409) throw new SaveConflict(data.message ?? 'Someone else changed the Lookbook.');
       if (!res.ok || !data.config) throw new Error(data.message ?? 'The request failed.');
       return data.config;
     },
@@ -162,15 +168,40 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
       const config = await requestConfig({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({ ...draft, baseUpdatedAt: published?.updatedAt }),
       });
       setPublished(config);
       setDraft(config);
+      setConflict(null);
       onNotify('Lookbook published.');
     } catch (err) {
-      onNotify(errorText(err, 'Lookbook failed to publish. Try again.'), 'error');
+      if (err instanceof SaveConflict) setConflict(err.message);
+      else onNotify(errorText(err, 'Lookbook failed to publish. Try again.'), 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const discard = () => {
+    setDraft(published);
+    setConflict(null);
+  };
+
+  const loadLatest = async () => {
+    if (!window.confirm('Load the latest version? Your unpublished changes will be lost.')) return;
+    setLoadingLatest(true);
+    try {
+      const config = await requestConfig({ cache: 'no-store' });
+      setPublished(config);
+      setDraft(config);
+      setConflict(null);
+    } catch (err) {
+      onNotify(
+        `The latest version couldn't be loaded. ${errorText(err, '')} Your changes are still here.`,
+        'error'
+      );
+    } finally {
+      setLoadingLatest(false);
     }
   };
 
@@ -200,7 +231,7 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
   const collections = listLookbookCollections(entries);
 
   return (
-    <fieldset className="adm-lb" disabled={saving} aria-label="Lookbook">
+    <fieldset className="adm-lb" disabled={saving || loadingLatest} aria-label="Lookbook">
       <section className="adm-panel">
         <div
           className={`adm-multi-dropzone${dragging ? ' is-drag' : ''}`}
@@ -332,17 +363,32 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
 
       {dirty && (
         <div className="adm-save-dock" role="region" aria-label="Unsaved Lookbook changes">
-          <div className="adm-save-dock-inner">
+          <div className={`adm-save-dock-inner${conflict ? ' has-alert' : ''}`}>
+            {conflict && (
+              <p className="adm-save-dock-alert" role="alert">
+                {conflict}
+              </p>
+            )}
             <div className="adm-save-dock-copy">
               <span className="adm-save-dot" aria-hidden="true" />
               <strong>Unsaved Lookbook changes</strong>
             </div>
             <div className="adm-save-dock-actions">
+              {conflict && (
+                <button
+                  type="button"
+                  className="adm-btn adm-btn--sm"
+                  disabled={uploading}
+                  onClick={() => void loadLatest()}
+                >
+                  {loadingLatest ? 'Loading…' : 'Load latest version'}
+                </button>
+              )}
               <button
                 type="button"
                 className="adm-btn adm-btn--sm"
                 disabled={uploading}
-                onClick={() => setDraft(published)}
+                onClick={discard}
               >
                 Discard
               </button>

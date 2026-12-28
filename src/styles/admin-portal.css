@@ -1700,6 +1700,21 @@
   gap: 8px;
 }
 
+.adm-save-dock-inner.has-alert {
+  flex-wrap: wrap;
+  border-radius: 22px;
+}
+
+.adm-save-dock-inner.has-alert .adm-save-dock-actions {
+  flex-wrap: wrap;
+}
+
+.adm-save-dock-alert {
+  flex-basis: 100%;
+  margin: 0;
+  padding-top: 6px;
+}
+
 .adm-save-dock .adm-btn {
   min-height: 40px;
   border-color: transparent;

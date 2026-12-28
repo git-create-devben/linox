@@ -86,10 +86,13 @@ function stockKeyForItem(itemId: string, config: HomePageConfig): string | null 
   return null;
 }
 
-function takePieces(target: StockTarget, quantity: number): void {
-  if (typeof target.availablePieces !== 'number') return;
-  target.availablePieces = Math.max(0, target.availablePieces - quantity);
+/** Returns true when the count of a stock-limited product went down. */
+function takePieces(target: StockTarget, quantity: number): boolean {
+  const before = target.availablePieces;
+  if (typeof before !== 'number') return false;
+  target.availablePieces = Math.max(0, before - quantity);
   if (target.availablePieces === 0) target.soldOut = true;
+  return target.availablePieces < before;
 }
 
 /** Load the stock-limited products behind `items`, plus current holds. All reads, no writes. */
@@ -98,9 +101,8 @@ async function readStock(tx: FirebaseFirestore.Transaction, items: readonly Stoc
   const homepageRef = db.doc(HOMEPAGE_DOC_PATH);
   const holdsRef = db.doc(STOCK_HOLDS_DOC_PATH);
   const [homepageSnap, holdsSnap] = await Promise.all([tx.get(homepageRef), tx.get(holdsRef)]);
-  const config = homepageSnap.exists
-    ? normalizeHomePageConfig(homepageSnap.data() as Partial<HomePageConfig>)
-    : getDefaultHomePageConfig();
+  const raw = homepageSnap.exists ? (homepageSnap.data() as Partial<HomePageConfig>) : null;
+  const config = raw ? normalizeHomePageConfig(raw) : getDefaultHomePageConfig();
   const holds = holdsSnap.exists ? ((holdsSnap.data() as { holds?: StockHolds }).holds ?? {}) : {};
 
   const wanted = new Map<string, number>();
@@ -128,7 +130,16 @@ async function readStock(tx: FirebaseFirestore.Transaction, items: readonly Stoc
       ? [{ key, quantity, target, available: target.availablePieces }]
       : [];
   });
-  return { homepageRef, homepageExists: homepageSnap.exists, config, holdsRef, holds, studio, lines };
+  return {
+    homepageRef,
+    homepageExists: homepageSnap.exists,
+    storedUpdatedAt: raw?.updatedAt,
+    config,
+    holdsRef,
+    holds,
+    studio,
+    lines,
+  };
 }
 
 export type HoldStockResult = { ok: true } | { ok: false; message: string };
@@ -248,11 +259,10 @@ export async function settlePaidOrderStock(paid: LinoxOrder): Promise<void> {
     }
 
     if (homepageChanged && stock.homepageExists) {
-      tx.set(stock.homepageRef, {
-        ...stock.config,
-        stockSold: sold,
-        updatedAt: new Date().toISOString(),
-      });
+      // `updatedAt` is the time of the last admin edit, so a sale leaves it as stored.
+      const next: Partial<HomePageConfig> = { ...stock.config, stockSold: sold };
+      if (!stock.storedUpdatedAt) delete next.updatedAt;
+      tx.set(stock.homepageRef, next);
     }
     if (stock.holds[paid.id]) {
       const holds = { ...stock.holds };
@@ -279,19 +289,22 @@ export async function settlePaidOrderStock(paid: LinoxOrder): Promise<void> {
 /**
  * Subtract sales made since an admin opened the page they are now saving. Their copy still has
  * the old counts, and saving those as they are would put sold pieces back on sale.
+ * Returns true when pieces were subtracted from a stock-limited product.
  */
 export function applySalesSince(
   next: HomePageConfig,
   current: HomePageConfig | null,
   seenSold: HomePageConfig['stockSold']
-): void {
+): boolean {
   delete next.stockSold;
-  if (!current?.stockSold) return;
+  if (!current?.stockSold) return false;
   next.stockSold = current.stockSold;
   const targets = homepageStockTargets(next);
+  let subtracted = false;
   for (const [key, total] of Object.entries(current.stockSold)) {
     const target = targets.get(key);
     const missed = total - (seenSold?.[key] ?? 0);
-    if (target && missed > 0) takePieces(target, missed);
+    if (target && missed > 0 && takePieces(target, missed)) subtracted = true;
   }
+  return subtracted;
 }

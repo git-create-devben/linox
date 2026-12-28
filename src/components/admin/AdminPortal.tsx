@@ -3,7 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatMoney, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import { clampDiscountPct, formatMoney, getDiscountedPrice, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import {
+  AVAILABLE_PIECES_PRESETS,
+  DISCOUNT_PRESETS,
+  normalizeAvailablePieces,
+} from '@/lib/product-availability';
 import { parseNairaPrice } from '@/lib/catalog-price-sync';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -33,12 +38,12 @@ interface AdminPortalProps {
 }
 
 type AdminSection = 'pricing' | 'orders' | 'looks' | 'copy' | 'studio';
-type StatusFilter = 'all' | 'admin' | 'processing' | 'ready' | 'failed';
+type StatusFilter = 'all' | 'admin' | 'processing' | 'ready' | 'failed' | 'archived';
 
 const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = {
   pricing: {
     title: 'Pricing & Stock',
-    subtitle: 'Set Naira prices and stock across Clothing Rail, Caps & Shelves, and Runway pieces.',
+    subtitle: 'Set Naira prices, discounts, available pieces, and archive status across the store.',
   },
   orders: {
     title: 'Orders & Tracking',
@@ -143,6 +148,8 @@ export function AdminPortal({
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editPrice, setEditPrice] = useState('');
+  const [editDiscountPct, setEditDiscountPct] = useState('0');
+  const [editAvailablePieces, setEditAvailablePieces] = useState('');
   const [prebaking, setPrebaking] = useState(false);
   const [mobileUploadOpen, setMobileUploadOpen] = useState(false);
 
@@ -259,7 +266,14 @@ export function AdminPortal({
   const handlePatchProduct = useCallback(
     async (
       key: string,
-      patch: { name?: string; price?: number; published?: boolean },
+      patch: {
+        name?: string;
+        price?: number;
+        published?: boolean;
+        archived?: boolean;
+        discountPct?: number | null;
+        availablePieces?: number | null;
+      },
       successMsg: string
     ) => {
       try {
@@ -324,6 +338,12 @@ export function AdminPortal({
 
   const handleDelete = useCallback(
     async (product: StudioProduct) => {
+      if (
+        typeof window !== 'undefined' &&
+        !window.confirm(`Delete "${product.name}" from 360° Studio?`)
+      ) {
+        return;
+      }
       try {
         const res = await adminFetch(
           getIdToken,
@@ -375,27 +395,33 @@ export function AdminPortal({
     let processing = 0;
     let ready = 0;
     let failed = 0;
+    let archived = 0;
     for (const p of products) {
+      if (p.archived) archived += 1;
       if (p.source === 'admin') admin += 1;
       if (p.processing.status === 'queued' || p.processing.status === 'processing') processing += 1;
       else if (p.processing.status === 'failed') failed += 1;
       else ready += 1;
     }
-    return { total: products.length, admin, processing, ready, failed };
+    return { total: products.length, admin, processing, ready, failed, archived };
   }, [products]);
 
   const unpricedRailCount = useMemo(() => {
     let unpriced = 0;
     for (const cat of Object.values(draft.railCategories)) {
       for (const it of cat.items) {
-        if (parseNairaPrice(it.price) <= 0) unpriced += 1;
+        if (!it.archived && parseNairaPrice(it.price) <= 0) unpriced += 1;
       }
     }
     return unpriced;
   }, [draft.railCategories]);
 
   const totalRailCount = useMemo(
-    () => Object.values(draft.railCategories).reduce((sum, cat) => sum + cat.items.length, 0),
+    () =>
+      Object.values(draft.railCategories).reduce(
+        (sum, cat) => sum + cat.items.filter((it) => !it.archived).length,
+        0
+      ),
     [draft.railCategories]
   );
 
@@ -458,6 +484,7 @@ export function AdminPortal({
       }
       if (statusFilter === 'ready' && p.processing.status !== 'ready') return false;
       if (statusFilter === 'failed' && p.processing.status !== 'failed') return false;
+      if (statusFilter === 'archived' && !p.archived) return false;
       if (genderFilter !== 'all' && p.gender !== genderFilter) return false;
       if (q) {
         const hay = `${p.name} ${p.storeLabel} ${MAISON_CAT_NAMES[p.cat]} ${p.tags.join(' ')}`.toLowerCase();
@@ -719,6 +746,7 @@ export function AdminPortal({
                           { key: 'processing', label: `Processing (${counts.processing})` },
                           { key: 'ready', label: `Ready (${counts.ready})` },
                           { key: 'failed', label: `Failed (${counts.failed})` },
+                          { key: 'archived', label: `Archived (${counts.archived})` },
                         ] as const
                       ).map((tab) => (
                         <button
@@ -761,31 +789,92 @@ export function AdminPortal({
 
                           <div className="adm-item-main">
                             {isEditing ? (
-                              <div className="adm-field-row">
-                                <input
-                                  className="adm-input"
-                                  type="text"
-                                  aria-label="Edit piece name"
-                                  value={editName}
-                                  onChange={(e) => setEditName(e.target.value)}
-                                />
-                                <input
-                                  className="adm-input"
-                                  type="number"
-                                  min={0}
-                                  step="0.01"
-                                  aria-label="Edit piece price"
-                                  value={editPrice}
-                                  onChange={(e) => setEditPrice(e.target.value)}
-                                />
+                              <div className="adm-form">
+                                <div className="adm-field-row">
+                                  <input
+                                    className="adm-input"
+                                    type="text"
+                                    aria-label="Edit piece name"
+                                    value={editName}
+                                    onChange={(e) => setEditName(e.target.value)}
+                                  />
+                                  <input
+                                    className="adm-input"
+                                    type="number"
+                                    min={0}
+                                    step="0.01"
+                                    aria-label="Edit piece price"
+                                    value={editPrice}
+                                    onChange={(e) => setEditPrice(e.target.value)}
+                                  />
+                                </div>
+                                <div className="adm-field-row">
+                                  <select
+                                    className="adm-select"
+                                    aria-label="Edit piece discount"
+                                    value={editDiscountPct}
+                                    onChange={(e) => setEditDiscountPct(e.target.value)}
+                                  >
+                                    {DISCOUNT_PRESETS.map((pct) => (
+                                      <option key={pct} value={String(pct)}>
+                                        {pct === 0 ? 'No discount (0%)' : `${pct}% off`}
+                                      </option>
+                                    ))}
+                                    {!(DISCOUNT_PRESETS as readonly number[]).includes(
+                                      Number(editDiscountPct)
+                                    ) && (
+                                      <option value={editDiscountPct}>
+                                        {editDiscountPct}% off
+                                      </option>
+                                    )}
+                                  </select>
+                                  <select
+                                    className="adm-select"
+                                    aria-label="Edit available pieces"
+                                    value={editAvailablePieces}
+                                    onChange={(e) => setEditAvailablePieces(e.target.value)}
+                                  >
+                                    <option value="">Unlimited stock</option>
+                                    {AVAILABLE_PIECES_PRESETS.map((n) => (
+                                      <option key={n} value={String(n)}>
+                                        {n === 1 ? '1 piece' : `${n} pieces`}
+                                      </option>
+                                    ))}
+                                    <option value="0">0 pieces (Sold out)</option>
+                                    {editAvailablePieces !== '' &&
+                                      editAvailablePieces !== '0' &&
+                                      !(AVAILABLE_PIECES_PRESETS as readonly number[]).includes(
+                                        Number(editAvailablePieces)
+                                      ) && (
+                                        <option value={editAvailablePieces}>
+                                          {editAvailablePieces} pieces
+                                        </option>
+                                      )}
+                                  </select>
+                                </div>
                               </div>
                             ) : (
                               <div className="adm-item-top">
                                 <span className="adm-item-name">{p.name}</span>
-                                <span className="adm-item-price">{formatMaisonPrice(p.price)}</span>
+                                <span className="adm-item-price">
+                                  {formatMaisonPrice(
+                                    getDiscountedPrice(p.price, p.discountPct)
+                                  )}
+                                </span>
+                                {clampDiscountPct(p.discountPct) > 0 && (
+                                  <span className="adm-badge adm-badge--discount">
+                                    -{clampDiscountPct(p.discountPct)}%
+                                  </span>
+                                )}
+                                {typeof p.availablePieces === 'number' && (
+                                  <span className="adm-badge">
+                                    {p.availablePieces} {p.availablePieces === 1 ? 'pc' : 'pcs'}
+                                  </span>
+                                )}
                                 <span className="adm-badge">
                                   {p.gender} · {MAISON_CAT_NAMES[p.cat]}
                                 </span>
+                                {p.archived && <span className="adm-badge adm-badge--archived">Archived</span>}
                                 {!p.published && <span className="adm-badge">Hidden</span>}
                                 {p.budgetEligible && p.price <= STUDIO_BUDGET_CAP_NGN && (
                                   <span className="adm-badge">
@@ -847,7 +936,15 @@ export function AdminPortal({
                                     }
                                     const ok = await handlePatchProduct(
                                       p.key,
-                                      { name: editName.trim(), price: num },
+                                      {
+                                        name: editName.trim(),
+                                        price: num,
+                                        discountPct: clampDiscountPct(editDiscountPct),
+                                        availablePieces:
+                                          editAvailablePieces === ''
+                                            ? null
+                                            : normalizeAvailablePieces(editAvailablePieces) ?? null,
+                                      },
                                       `Updated "${editName.trim()}".`
                                     );
                                     if (ok) setEditingKey(null);
@@ -872,6 +969,10 @@ export function AdminPortal({
                                     setEditingKey(p.key);
                                     setEditName(p.name);
                                     setEditPrice(String(p.price));
+                                    setEditDiscountPct(String(clampDiscountPct(p.discountPct)));
+                                    setEditAvailablePieces(
+                                      p.availablePieces !== undefined ? String(p.availablePieces) : ''
+                                    );
                                   }}
                                 >
                                   Edit
@@ -894,6 +995,21 @@ export function AdminPortal({
                                 <button
                                   type="button"
                                   className="adm-btn adm-btn--sm"
+                                  onClick={() =>
+                                    void handlePatchProduct(
+                                      p.key,
+                                      { archived: !p.archived },
+                                      p.archived
+                                        ? `Restored "${p.name}" in Studio.`
+                                        : `Archived "${p.name}".`
+                                    )
+                                  }
+                                >
+                                  {p.archived ? 'Restore' : 'Archive'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm"
                                   onClick={() => void handleReprocess(p.key, { generateGlb: false })}
                                 >
                                   Re-run
@@ -905,15 +1021,13 @@ export function AdminPortal({
                                 >
                                   Override
                                 </button>
-                                {p.source === 'admin' && (
-                                  <button
-                                    type="button"
-                                    className="adm-btn adm-btn--sm adm-btn--danger"
-                                    onClick={() => void handleDelete(p)}
-                                  >
-                                    Delete
-                                  </button>
-                                )}
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn--sm adm-btn--danger"
+                                  onClick={() => void handleDelete(p)}
+                                >
+                                  Delete
+                                </button>
                               </>
                             )}
                           </div>

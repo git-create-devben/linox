@@ -1,6 +1,13 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import {
+  firstAvailableSize,
+  formatAvailablePiecesLabel,
+  isItemSoldOut,
+  isSizeAvailableForItem,
+} from '@/lib/product-availability';
 import type { ShelfProduct } from './rail-store-data';
 
 export interface RailShelfGridProps {
@@ -76,7 +83,18 @@ export function RailShelfGrid({
                   {rowItems.map(({ item, idx }) => {
                     const isHovered = hoveredId === item.id;
                     const isFocused = focusedIdx === idx;
-                    const activeSize = selectedSizes[item.id] ?? sizes[1] ?? sizes[0];
+                    const soldOut = isItemSoldOut(item);
+                    const activeSize = firstAvailableSize(
+                      sizes,
+                      item,
+                      selectedSizes[item.id] ?? sizes[1] ?? sizes[0]
+                    );
+                    const discountPct = clampDiscountPct(item.discountPct);
+                    const hasDiscount = discountPct > 0 && item.price > 0;
+                    const effectivePriceStr = hasDiscount
+                      ? formatMoney(getDiscountedPrice(item.price, discountPct))
+                      : item.priceStr;
+                    const piecesLabel = formatAvailablePiecesLabel(item.availablePieces, soldOut);
 
                     return (
                       <article
@@ -91,13 +109,13 @@ export function RailShelfGrid({
                         <button
                           type="button"
                           className="oc-shelf-trigger"
-                          aria-label={`Inspect ${item.name} (${item.soldOut ? "sold out" : item.priceStr})`}
+                          aria-label={`Inspect ${item.name} (${soldOut ? "sold out" : effectivePriceStr})`}
                           onClick={() => onOpenDetail(item, idx)}
                         >
                           <img
                             src={item.imageUrl}
                             alt={item.name}
-                            className={`oc-shelf-img${item.blendMultiply ? " is-multiply" : ""}${item.soldOut ? " is-soldout" : ""}`}
+                            className={`oc-shelf-img${item.blendMultiply ? " is-multiply" : ""}${soldOut ? " is-soldout" : ""}`}
                             loading="eager"
                           />
                         </button>
@@ -106,33 +124,45 @@ export function RailShelfGrid({
                           <div className="oc-shelf-card-head">
                             <span className="oc-shelf-card-name">{item.name}</span>
                             <span className="oc-shelf-card-price">
-                              {item.priceStr}
-                              {item.soldOut && ' · Sold out'}
+                              {hasDiscount && (
+                                <>
+                                  <s className="oc-price-orig">{item.priceStr}</s>{' '}
+                                </>
+                              )}
+                              {effectivePriceStr}
+                              {hasDiscount && <span className="oc-discount-tag"> -{discountPct}%</span>}
+                              {soldOut ? ' · Sold out' : piecesLabel ? ` · ${piecesLabel}` : ''}
                             </span>
                           </div>
                           <div className="oc-cap-controls">
                             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
-                              {sizes.map((sz) => (
-                                <button
-                                  key={sz}
-                                  type="button"
-                                  className={`oc-cap-sz${activeSize === sz ? ' is-on' : ''}`}
-                                  onClick={() => onSelectSize(item.id, sz)}
-                                >
-                                  {sz}
-                                </button>
-                              ))}
+                              {sizes.map((sz) => {
+                                const sizeAvail = isSizeAvailableForItem(sz, item);
+                                return (
+                                  <button
+                                    key={sz}
+                                    type="button"
+                                    disabled={!sizeAvail}
+                                    className={`oc-cap-sz${activeSize === sz && sizeAvail ? ' is-on' : ''}${!sizeAvail ? ' is-unavailable' : ''}`}
+                                    onClick={() => {
+                                      if (sizeAvail) onSelectSize(item.id, sz);
+                                    }}
+                                  >
+                                    {sz}
+                                  </button>
+                                );
+                              })}
                             </div>
                             <button
                               type="button"
                               className="oc-cap-add oc-glass-btn"
-                              disabled={item.soldOut}
+                              disabled={soldOut}
                               onClick={(e) => {
                                 const slot = e.currentTarget.closest('.oc-shelf-slot') as HTMLElement | null;
                                 onQuickAdd(item, activeSize, slot?.querySelector('.oc-shelf-img') ?? e.currentTarget);
                               }}
                             >
-                              {item.soldOut ? 'Sold out' : '+ Add to bag'}
+                              {soldOut ? 'Sold out' : '+ Add to bag'}
                             </button>
                           </div>
                         </div>
@@ -162,7 +192,18 @@ export function RailShelfGrid({
   const renderCellCard = (item: ShelfProduct, idx: number, kind: 'cubby' | 'peg') => {
     const isHov = hoveredId === item.id;
     const isFocused = focusedIdx === idx;
-    const activeSize = selectedSizes[item.id] ?? sizes[1] ?? sizes[0];
+    const soldOut = isItemSoldOut(item);
+    const activeSize = firstAvailableSize(
+      sizes,
+      item,
+      selectedSizes[item.id] ?? sizes[1] ?? sizes[0]
+    );
+    const discountPct = clampDiscountPct(item.discountPct);
+    const hasDiscount = discountPct > 0 && item.price > 0;
+    const effectivePriceStr = hasDiscount
+      ? formatMoney(getDiscountedPrice(item.price, discountPct))
+      : item.priceStr;
+    const piecesLabel = formatAvailablePiecesLabel(item.availablePieces, soldOut);
 
     return (
       <article
@@ -178,18 +219,24 @@ export function RailShelfGrid({
         <button
           type="button"
           className="oc-corner-trigger"
-          aria-label={`Inspect ${item.name} (${item.soldOut ? "sold out" : item.priceStr})`}
+          aria-label={`Inspect ${item.name} (${soldOut ? "sold out" : effectivePriceStr})`}
           onClick={() => onOpenDetail(item, idx)}
         >
-          <img src={item.imageUrl} alt={item.name} className={`oc-corner-img${item.soldOut ? " is-soldout" : ""}`} loading="eager" />
+          <img src={item.imageUrl} alt={item.name} className={`oc-corner-img${soldOut ? " is-soldout" : ""}`} loading="eager" />
         </button>
 
         <div className="oc-shelf-hover-card oc-corner-hover-card" onClick={(e) => e.stopPropagation()}>
           <div className="oc-shelf-card-head">
             <span className="oc-shelf-card-name">{item.name}</span>
             <span className="oc-shelf-card-price">
-              {item.priceStr}
-              {item.soldOut && ' · Sold out'}
+              {hasDiscount && (
+                <>
+                  <s className="oc-price-orig">{item.priceStr}</s>{' '}
+                </>
+              )}
+              {effectivePriceStr}
+              {hasDiscount && <span className="oc-discount-tag"> -{discountPct}%</span>}
+              {soldOut ? ' · Sold out' : piecesLabel ? ` · ${piecesLabel}` : ''}
             </span>
           </div>
           {item.colorways && item.colorways.length > 1 && (
@@ -207,27 +254,33 @@ export function RailShelfGrid({
           )}
           <div className="oc-cap-controls">
             <div className="oc-cap-sizes" role="group" aria-label={`Size for ${item.name}`}>
-              {sizes.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  className={`oc-cap-sz${activeSize === sz ? ' is-on' : ''}`}
-                  onClick={() => onSelectSize(item.id, sz)}
-                >
-                  {sz}
-                </button>
-              ))}
+              {sizes.map((sz) => {
+                const sizeAvail = isSizeAvailableForItem(sz, item);
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    disabled={!sizeAvail}
+                    className={`oc-cap-sz${activeSize === sz && sizeAvail ? ' is-on' : ''}${!sizeAvail ? ' is-unavailable' : ''}`}
+                    onClick={() => {
+                      if (sizeAvail) onSelectSize(item.id, sz);
+                    }}
+                  >
+                    {sz}
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
               className="oc-cap-add oc-glass-btn"
-              disabled={item.soldOut}
+              disabled={soldOut}
               onClick={(e) => {
                 const slot = e.currentTarget.closest('.oc-corner-item') as HTMLElement | null;
                 onQuickAdd(item, activeSize, slot?.querySelector('.oc-corner-img') ?? e.currentTarget);
               }}
             >
-              {item.soldOut ? 'Sold out' : '+ Add to bag'}
+              {soldOut ? 'Sold out' : '+ Add to bag'}
             </button>
           </div>
         </div>

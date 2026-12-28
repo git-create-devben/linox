@@ -44,6 +44,8 @@ export interface HomePageConfig {
   runwayProducts: Record<string, RunwayProduct>;
   railCategories: Record<RailCategoryKey, RailCategory>;
   shelfProducts: HomeShelfMap;
+  /** IDs explicitly deleted by admin so campaign/arrival builders do not re-add them. */
+  deletedProductIds?: string[];
   updatedAt: string;
   updatedBy?: string;
 }

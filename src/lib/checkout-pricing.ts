@@ -1,7 +1,8 @@
 import type { HomeShelfMap } from '@/types/homepage';
 import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
 import type { OrderItem } from '@/types/orders';
-import { nairaToKobo } from '@/lib/money';
+import { getDiscountedPrice, nairaToKobo } from '@/lib/money';
+import { isItemSoldOut, isSizeAvailableForItem } from '@/lib/product-availability';
 import { computeRunwayBundleDiscount } from '@/lib/runway-bundle';
 
 /**
@@ -25,6 +26,9 @@ export interface PricingStudioProduct {
   storeLabel: string;
   imageUrl?: string;
   published: boolean;
+  discountPct?: number;
+  availablePieces?: number;
+  archived?: boolean;
 }
 
 export interface PricingCatalog {
@@ -145,7 +149,18 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
 
   const items: OrderItem[] = [];
   const runwayProductCounts = new Map<string, number>();
+  const stockTracker = new Map<string, { requested: number; available: number; name: string }>();
   let amountKobo = 0;
+
+  const trackStock = (key: string, name: string, available: number | undefined, qty: number) => {
+    if (typeof available !== 'number') return;
+    const prev = stockTracker.get(key);
+    stockTracker.set(key, {
+      requested: (prev?.requested ?? 0) + qty,
+      available,
+      name,
+    });
+  };
 
   for (const line of lines) {
     let item: OrderItem;
@@ -153,8 +168,14 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
       case 'runway': {
         const found = variantIndex.get(line.variantId);
         if (!found) return unavailable();
-        if (found.product.soldOut) return unavailable(found.product.name);
+        if (found.product.archived || isItemSoldOut(found.product)) return unavailable(found.product.name);
         if (!found.available) return unavailable(`${found.product.name} (${found.label})`);
+        trackStock(
+          `runway:${found.product.id}`,
+          found.product.name,
+          found.product.availablePieces,
+          line.quantity
+        );
         runwayProductCounts.set(
           found.product.id,
           (runwayProductCounts.get(found.product.id) ?? 0) + line.quantity
@@ -165,20 +186,29 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           size: found.label,
           category: found.product.type,
           quantity: line.quantity,
-          price: found.product.price,
+          price: getDiscountedPrice(found.product.price, found.product.discountPct),
           imageUrl: found.product.image,
         };
         break;
       }
       case 'studio': {
         const product = catalog.studioProducts[line.key];
-        if (!product || !product.published) return unavailable();
+        if (!product || !product.published || product.archived) return unavailable(product?.name);
+        if (typeof product.availablePieces === 'number' && product.availablePieces <= 0) {
+          return unavailable(product.name);
+        }
+        trackStock(
+          `studio:${product.key}`,
+          product.name,
+          product.availablePieces,
+          line.quantity
+        );
         item = {
           id: `studio-${product.key}`,
           name: product.name,
           category: product.storeLabel,
           quantity: line.quantity,
-          price: product.price,
+          price: getDiscountedPrice(product.price, product.discountPct),
           imageUrl: product.imageUrl,
         };
         break;
@@ -193,7 +223,16 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           category?.items.find((it) => it.spriteIndex === line.spriteIndex) ??
           category?.items[line.spriteIndex];
         if (!category || !railItem) return unavailable();
-        if (railItem.soldOut) return unavailable(railItem.name);
+        if (railItem.archived || isItemSoldOut(railItem)) return unavailable(railItem.name);
+        if (!isSizeAvailableForItem(line.size, railItem)) {
+          return unavailable(`${railItem.name} (${line.size})`);
+        }
+        trackStock(
+          `rail:${catKey}:${railItem.spriteIndex}`,
+          railItem.name,
+          railItem.availablePieces,
+          line.quantity
+        );
         const matchedCw = railItem.colorways?.find(
           (cw) =>
             cw.label.toUpperCase() === line.colorway.toUpperCase() ||
@@ -205,7 +244,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           size: line.size,
           category: category.label,
           quantity: line.quantity,
-          price: parsePriceString(railItem.price),
+          price: getDiscountedPrice(parsePriceString(railItem.price), railItem.discountPct),
           imageUrl: matchedCw?.imageUrl ?? railItem.imageUrl,
         };
         break;
@@ -221,7 +260,16 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           ...catalog.shelfProducts.shoes,
         ].find((p) => p.id === productId);
         if (!product) return unavailable();
-        if (product.soldOut) return unavailable(product.name);
+        if (product.archived || isItemSoldOut(product)) return unavailable(product.name);
+        if (!isSizeAvailableForItem(line.size, product)) {
+          return unavailable(`${product.name} (${line.size})`);
+        }
+        trackStock(
+          `shelf:${product.id}`,
+          product.name,
+          product.availablePieces,
+          line.quantity
+        );
         const matchedShelfCw = product.colorways?.find(
           (cw) =>
             cw.label.toUpperCase() === line.colorway.toUpperCase() ||
@@ -233,7 +281,7 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           size: line.size,
           category: product.dept.charAt(0).toUpperCase() + product.dept.slice(1),
           quantity: line.quantity,
-          price: product.price,
+          price: getDiscountedPrice(product.price, product.discountPct),
           imageUrl: matchedShelfCw?.imageUrl ?? product.imageUrl,
         };
         break;
@@ -243,6 +291,15 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
     if (!Number.isFinite(item.price) || item.price <= 0) return unavailable(item.name);
     items.push(item);
     amountKobo += nairaToKobo(item.price) * item.quantity;
+  }
+
+  for (const entry of stockTracker.values()) {
+    if (entry.requested > entry.available) {
+      return {
+        ok: false,
+        message: `Only ${entry.available} ${entry.available === 1 ? 'piece' : 'pieces'} of ${entry.name} available. Reduce the quantity in your bag and try again.`,
+      };
+    }
   }
 
   if (items.length === 0 || amountKobo <= 0) return { ok: false, message: 'Your bag is empty.' };

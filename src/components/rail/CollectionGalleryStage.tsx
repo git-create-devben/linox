@@ -2,6 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RAIL_POLY } from '@/lib/catalog';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import {
+  formatAvailablePiecesLabel,
+  isItemSoldOut,
+  isSizeAvailableForItem,
+} from '@/lib/product-availability';
 import {
   computeSpecimenSlots,
   computeVitrineTransform,
@@ -10,7 +16,7 @@ import {
   resolveGarmentFaceUrl,
 } from '@/lib/collection-gallery';
 import type { RailCategoryKey, RailItem } from '@/types/catalog';
-import { RAIL_SIZES } from './rail-constants';
+import { parseRailPrice, RAIL_SIZES } from './rail-constants';
 
 export interface CollectionGalleryStageProps {
   categoryKey: RailCategoryKey;
@@ -264,7 +270,16 @@ export function CollectionGalleryStage({
 
   const showColorwayStudy = count === 1 && (activeItem?.colorways?.length ?? 0) > 1;
   const activeColorways = activeItem?.colorways ?? [];
-  const activeSoldOut = Boolean(activeItem?.soldOut);
+  const activeSoldOut = isItemSoldOut(activeItem);
+  const activeBasePrice = activeItem ? parseRailPrice(activeItem.price) : 0;
+  const activeDiscountPct = clampDiscountPct(activeItem?.discountPct);
+  const activeHasDiscount = activeDiscountPct > 0 && activeBasePrice > 0;
+  const activeEffectivePriceStr = activeItem
+    ? activeHasDiscount
+      ? formatMoney(getDiscountedPrice(activeBasePrice, activeDiscountPct))
+      : activeItem.price
+    : '';
+  const activePiecesLabel = formatAvailablePiecesLabel(activeItem?.availablePieces, activeSoldOut);
 
   return (
     <div
@@ -531,22 +546,35 @@ export function CollectionGalleryStage({
             <div className="cg-console-head">
               <h3 className="cg-console-name">{activeItem.name}</h3>
               <span className="cg-console-price">
-                {activeSoldOut ? `${activeItem.price} · Sold out` : activeItem.price}
+                {activeHasDiscount && (
+                  <>
+                    <s className="oc-price-orig">{activeItem.price}</s>{' '}
+                  </>
+                )}
+                {activeEffectivePriceStr}
+                {activeHasDiscount && <span className="oc-discount-tag"> -{activeDiscountPct}%</span>}
+                {activeSoldOut ? ' · Sold out' : activePiecesLabel ? ` · ${activePiecesLabel}` : ''}
               </span>
             </div>
 
             <div className="cg-sizes" role="group" aria-label="Quick size">
-              {RAIL_SIZES.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  className={`cg-size${selectedSize === sz ? ' is-on' : ''}`}
-                  aria-pressed={selectedSize === sz}
-                  onClick={() => onSelectSize(sz)}
-                >
-                  {sz}
-                </button>
-              ))}
+              {RAIL_SIZES.map((sz) => {
+                const sizeAvail = isSizeAvailableForItem(sz, activeItem);
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    disabled={!sizeAvail}
+                    className={`cg-size${selectedSize === sz && sizeAvail ? ' is-on' : ''}${!sizeAvail ? ' is-unavailable' : ''}`}
+                    aria-pressed={selectedSize === sz && sizeAvail}
+                    onClick={() => {
+                      if (sizeAvail) onSelectSize(sz);
+                    }}
+                  >
+                    {sz}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="cg-cta-group">

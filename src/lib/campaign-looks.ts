@@ -109,28 +109,32 @@ export function buildCampaignCatalog(
   storedLooks: readonly RunwayLook[],
   storedProducts: Record<string, RunwayProduct>,
   storedRails: Record<RailCategoryKey, RailCategory>,
+  deletedProductIds?: readonly string[],
 ) {
+  const deletedSet = new Set(deletedProductIds ?? []);
   const rails = Object.fromEntries(Object.entries(storedRails).map(([key, category]) => [key, {
     ...category,
     items: category.items.filter((item) => Boolean(item.imageUrl && /\/assets\/(drop|campaign)\//.test(item.imageUrl))),
   }])) as Record<RailCategoryKey, RailCategory>;
 
   const products: Record<string, RunwayProduct> = Object.fromEntries(
-    Object.entries(NEW_ARRIVAL_PRODUCTS).map(([id, product]) => {
-      const existing = storedProducts[id];
-      const base = existing ? { ...existing } : { ...product };
-      if (base.price <= 0) {
-        const railPrice =
-          findMatchingRailItems({ id, name: base.name, image: base.image }, rails)
-            .map((m) => parseNairaPrice(m.item.price))
-            .find((p) => p > 0) ?? 0;
-        if (railPrice > 0) {
-          base.price = railPrice;
-          base.priceStr = formatMoney(railPrice);
+    Object.entries(NEW_ARRIVAL_PRODUCTS)
+      .filter(([id]) => !deletedSet.has(id))
+      .map(([id, product]) => {
+        const existing = storedProducts[id];
+        const base = existing ? { ...existing } : { ...product };
+        if (base.price <= 0) {
+          const railPrice =
+            findMatchingRailItems({ id, name: base.name, image: base.image }, rails)
+              .map((m) => parseNairaPrice(m.item.price))
+              .find((p) => p > 0) ?? 0;
+          if (railPrice > 0) {
+            base.price = railPrice;
+            base.priceStr = formatMoney(railPrice);
+          }
         }
-      }
-      return [id, base];
-    }),
+        return [id, base];
+      }),
   );
 
   const pieces = [...new Map(CAMPAIGN_LOOKS.flatMap((look) => look.outfitPieces ?? []).map((piece) => [piece.image, piece])).values()];
@@ -138,6 +142,7 @@ export function buildCampaignCatalog(
   pieces.forEach((piece, index) => {
     const existing = Object.values(storedProducts).find((product) => product.image === piece.image);
     const id = existing?.id ?? `campaign-${piece.image.split('/').pop()!.replace(/\.[^.]+$/, '')}`;
+    if (deletedSet.has(id)) return;
     const matches = findMatchingRailItems({ id, name: piece.name, image: piece.image }, rails);
     const rail = matches[0]?.item;
     const sizes = /hat|crossbody/i.test(piece.name) ? ['OS'] : ['S', 'M', 'L', 'XL'];
@@ -164,20 +169,26 @@ export function buildCampaignCatalog(
           variants: sizes.map((size, sizeIndex) => ({ id: 79000000000000 + index * 100 + sizeIndex, a: true, o: [size] })),
           url: '#store-clothing',
           ...(rail?.soldOut ? { soldOut: true } : {}),
+          ...(rail?.discountPct ? { discountPct: rail.discountPct } : {}),
+          ...(rail?.availablePieces !== undefined ? { availablePieces: rail.availablePieces } : {}),
+          ...(rail?.archived ? { archived: true } : {}),
         };
     ids.set(piece.image, id);
   });
   const looks = buildCampaignLineup(storedLooks).map((look) => ({
     ...look,
-    pins: (look.outfitPieces ?? []).map((piece, index) => {
-      const productId = ids.get(piece.image)!;
-      const savedPin = storedLooks.find((stored) => stored.key === look.key)?.pins.find((pin) => pin.productId === productId);
-      // The replacement portrait's hat crown is above the old face-level hotspot.
-      if (look.key === 'beyond-limits-01' && piece.image.endsWith('linox-washed-charcoal-bucket-hat.webp')) {
-        return { ...savedPin, productId, x: 50, y: 4 };
-      }
-      return savedPin ?? { productId, x: index === 0 ? 46 : 52, y: index === 0 ? 35 : 65 };
-    }),
+    pins: (look.outfitPieces ?? [])
+      .map((piece, index) => {
+        const productId = ids.get(piece.image);
+        if (!productId) return null;
+        const savedPin = storedLooks.find((stored) => stored.key === look.key)?.pins.find((pin) => pin.productId === productId);
+        // The replacement portrait's hat crown is above the old face-level hotspot.
+        if (look.key === 'beyond-limits-01' && piece.image.endsWith('linox-washed-charcoal-bucket-hat.webp')) {
+          return { ...savedPin, productId, x: 50, y: 4 };
+        }
+        return savedPin ?? { productId, x: index === 0 ? 46 : 52, y: index === 0 ? 35 : 65 };
+      })
+      .filter((pin): pin is NonNullable<typeof pin> => pin !== null),
   }));
   return { looks, runwayProducts: products, railCategories: rails };
 }

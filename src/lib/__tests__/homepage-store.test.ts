@@ -3,22 +3,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({ docs: new Map<string, unknown>() }));
 
 vi.mock('@/lib/firebase-admin', () => ({
-  getFirebaseAdminDb: () => ({
-    doc: (path: string) => ({
+  getFirebaseAdminDb: () => {
+    const makeRef = (path: string) => ({
       get: async () => ({ exists: db.docs.has(path), data: () => db.docs.get(path) }),
       set: async (value: unknown) => {
         db.docs.set(path, JSON.parse(JSON.stringify(value)));
       },
-    }),
-  }),
+    });
+    return {
+      doc: makeRef,
+      runTransaction: async <T,>(
+        fn: (tx: {
+          get: (ref: ReturnType<typeof makeRef>) => Promise<{ exists: boolean; data: () => unknown }>;
+          set: (ref: ReturnType<typeof makeRef>, val: unknown) => Promise<void>;
+        }) => Promise<T>
+      ) =>
+        fn({
+          get: (ref) => ref.get(),
+          set: (ref, val) => ref.set(val),
+        }),
+    };
+  },
 }));
 
 import {
+  deductPaidOrderStock,
   getHomePageConfig,
   HOMEPAGE_DOC_PATH,
   resetHomePageConfig,
   saveHomePageConfig,
 } from '@/lib/homepage-store';
+import type { LinoxOrder } from '@/types/orders';
 import { DEFAULT_HOME_ANNOUNCEMENT } from '@/types/homepage';
 
 beforeEach(() => db.docs.clear());
@@ -402,5 +417,160 @@ describe('homepage store (Firestore)', () => {
     });
     expect(afterJortsEdit.railCategories.trousers.items[0].price).toBe('₦110,000');
     expect(afterJortsEdit.runwayProducts['campaign-carpenter-jorts-classic-black-neon-front'].price).toBe(110000);
+  });
+
+  it('preserves explicit empty arrays/objects when all items are deleted', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {},
+      looks: [
+        { key: 'look-1', name: 'Look 1', description: '', image640: '/a.webp', image1080: '/a.webp', pins: [{ productId: 'gone', x: 50, y: 50 }] },
+      ],
+      railCategories: {
+        shirts: { key: 'shirts', label: 'Shirts', title: 'Shirts.', items: [] },
+      },
+      shelfProducts: {
+        caps: [],
+        bags: [],
+        shoes: [],
+      },
+      deletedProductIds: ['gone'],
+    });
+    const loaded = await getHomePageConfig();
+    expect(loaded.runwayProducts).toEqual({});
+    expect(loaded.looks[0].pins).toEqual([]);
+    expect(loaded.railCategories.shirts.items).toEqual([]);
+    expect(loaded.shelfProducts.caps).toEqual([]);
+    expect(loaded.shelfProducts.bags).toEqual([]);
+    expect(loaded.shelfProducts.shoes).toEqual([]);
+    expect(loaded.deletedProductIds).toEqual(['gone']);
+  });
+
+  it('round-trips discountPct, availablePieces, availableSizes, archived and syncs discount edits', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {
+        'campaign-white-graphic-tank': {
+          id: 'campaign-white-graphic-tank',
+          name: 'LINØX Illustrated Rib Tank',
+          price: 50000,
+          priceStr: '₦50,000',
+          image: '/assets/campaign/pieces/white-graphic-tank.webp',
+          discountPct: 0,
+        },
+      },
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [
+            {
+              name: 'LINØX Illustrated Rib Tank',
+              price: '₦50,000',
+              spriteIndex: 0,
+              imageUrl: '/assets/drop/collection/campaign-illustrated-rib-tank.webp',
+              discountPct: 20,
+              availablePieces: 5,
+              availableSizes: ['M', 'L'],
+              archived: true,
+            },
+          ],
+        },
+      },
+      shelfProducts: {
+        caps: [
+          {
+            id: 'cap-1',
+            dept: 'caps',
+            subCat: 'cadet',
+            name: 'Cap One',
+            price: 40000,
+            priceStr: '₦40,000',
+            imageUrl: '/assets/store/cap-obsidian-6p.svg',
+            discountPct: 15,
+            availablePieces: 0,
+            availableSizes: ['OS'],
+          },
+        ],
+      },
+    });
+
+    const loaded = await getHomePageConfig();
+    expect(loaded.railCategories.shirts.items[0].discountPct).toBe(20);
+    expect(loaded.railCategories.shirts.items[0].availablePieces).toBe(5);
+    expect(loaded.railCategories.shirts.items[0].availableSizes).toEqual(['M', 'L']);
+    expect(loaded.railCategories.shirts.items[0].archived).toBe(true);
+    expect(loaded.runwayProducts['campaign-white-graphic-tank'].discountPct).toBe(20);
+    expect(loaded.shelfProducts.caps[0].soldOut).toBe(true);
+    expect(loaded.shelfProducts.caps[0].availablePieces).toBe(0);
+    expect(loaded.shelfProducts.caps[0].availableSizes).toEqual(['OS']);
+
+    // Clearing discount on rail clears linked runway discount
+    const cleared = await saveHomePageConfig({
+      ...loaded,
+      railCategories: {
+        ...loaded.railCategories,
+        shirts: {
+          ...loaded.railCategories.shirts,
+          items: [{ ...loaded.railCategories.shirts.items[0], discountPct: 0 }],
+        },
+      },
+    });
+    expect(cleared.railCategories.shirts.items[0].discountPct).toBeUndefined();
+    expect(cleared.runwayProducts['campaign-white-graphic-tank'].discountPct).toBeUndefined();
+  });
+
+  it('deducts availablePieces after a paid order and flips soldOut at zero', async () => {
+    db.docs.set(HOMEPAGE_DOC_PATH, {
+      runwayProducts: {
+        tee: {
+          id: 'tee',
+          name: 'Tee',
+          price: 50000,
+          priceStr: '₦50,000',
+          sizes: ['M'],
+          variants: [{ id: 1001, a: true, o: ['M'] }],
+          availablePieces: 2,
+        },
+      },
+      railCategories: {
+        shirts: {
+          key: 'shirts',
+          label: 'Shirts',
+          title: 'Shirts.',
+          items: [{ name: 'Rail Tee', price: '₦40,000', spriteIndex: 3, availablePieces: 5 }],
+        },
+      },
+      shelfProducts: {
+        caps: [
+          {
+            id: 'cap-x',
+            dept: 'caps',
+            subCat: 'cadet',
+            name: 'Cap X',
+            price: 30000,
+            priceStr: '₦30,000',
+            imageUrl: '/assets/store/cap-obsidian-6p.svg',
+            availablePieces: 1,
+          },
+        ],
+      },
+    });
+
+    await deductPaidOrderStock({
+      id: 'ord-abc12345',
+      items: [
+        { id: 'rw-1001', name: 'Tee', quantity: 2, price: 50000 },
+        { id: 'rail-shirts-3-M-BLACK', name: 'Rail Tee', quantity: 3, price: 40000 },
+        { id: 'shelf-cap-x-OS-BLACK', name: 'Cap X', quantity: 1, price: 30000 },
+      ],
+    } as LinoxOrder);
+
+    const after = await getHomePageConfig();
+    expect(after.runwayProducts.tee.availablePieces).toBe(0);
+    expect(after.runwayProducts.tee.soldOut).toBe(true);
+    expect(after.railCategories.shirts.items[0].availablePieces).toBe(2);
+    expect(after.railCategories.shirts.items[0].soldOut).toBeUndefined();
+    expect(after.shelfProducts.caps[0].availablePieces).toBe(0);
+    expect(after.shelfProducts.caps[0].soldOut).toBe(true);
   });
 });

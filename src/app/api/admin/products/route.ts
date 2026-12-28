@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import { clampDiscountPct, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import { normalizeAvailablePieces } from '@/lib/product-availability';
 import sharp from 'sharp';
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
@@ -143,6 +144,8 @@ export async function POST(req: Request) {
       );
     }
     const price = Number(rawPrice.toFixed(2));
+    const discountPct = clampDiscountPct(formData.get('discountPct'));
+    const availablePieces = normalizeAvailablePieces(formData.get('availablePieces'));
     const maxBudgetTier = Number(formData.get('maxBudgetTier')) || STUDIO_BUDGET_CAP_NGN;
     const budgetFlag = formData.get('budgetEligible');
     const budgetEligible =
@@ -251,6 +254,8 @@ export async function POST(req: Request) {
       published: true,
       budgetEligible,
       maxBudgetTier,
+      ...(discountPct > 0 ? { discountPct } : {}),
+      ...(availablePieces !== undefined ? { availablePieces } : {}),
       assets: {
         originalUrl,
         thumbUrl,

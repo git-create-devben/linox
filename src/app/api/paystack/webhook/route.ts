@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { resolveAppOrigin } from '@/lib/app-origin';
 import { notifyOrderConfirmed } from '@/lib/email/order-notifications';
+import { deductPaidOrderStock } from '@/lib/homepage-store';
 import { confirmOrderPayment, isValidOrderId } from '@/lib/orders-store';
 import { isPaystackConfigured, verifyTransaction, verifyWebhookSignature } from '@/lib/paystack';
 
@@ -47,7 +48,10 @@ export async function POST(req: Request) {
     const charge = await verifyTransaction(reference);
     const result = await confirmOrderPayment(charge, 'webhook');
     if (result.status === 'paid') {
-      // Only the request that flips the order to paid sends the receipt.
+      // Only the request that flips the order to paid sends the receipt and deducts stock.
+      await deductPaidOrderStock(result.order).catch((err) => {
+        console.error('[LINOX Stock] Deduction failed:', err);
+      });
       await notifyOrderConfirmed(result.order, resolveAppOrigin(req.url));
     } else if (result.status === 'rejected') {
       console.error(`[LINOX Paystack] Charge ${reference} rejected: ${result.reason}`);

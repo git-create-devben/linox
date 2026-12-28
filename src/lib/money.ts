@@ -19,6 +19,24 @@ export function nairaToKobo(amount: number): number {
   return Math.round(amount * 100);
 }
 
+/** Clamp a per-product discount percentage to an integer in 0..90. */
+export function clampDiscountPct(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.min(90, Math.round(num));
+}
+
+/** Compute the effective unit price after applying a percentage discount. */
+export function getDiscountedPrice(basePrice: number, discountPct?: number): number {
+  if (!Number.isFinite(basePrice) || basePrice <= 0) return 0;
+  const pct = clampDiscountPct(discountPct);
+  if (pct <= 0) return basePrice;
+  if (Number.isInteger(basePrice)) {
+    return Math.max(0, Math.round((basePrice * (100 - pct)) / 100));
+  }
+  return Math.max(0, Number(((basePrice * (100 - pct)) / 100).toFixed(2)));
+}
+
 /** Highest price accepted for any single product (naira). */
 export const MAX_PRODUCT_PRICE_NGN = 50_000_000;
 

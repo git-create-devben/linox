@@ -9,7 +9,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { formatMoney } from '@/lib/money';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import { isItemSoldOut } from '@/lib/product-availability';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -56,6 +57,9 @@ export interface RailBagEntry {
   name: string;
   category: string;
   priceStr: string;
+  originalPriceStr?: string;
+  discountPct?: number;
+  maxQuantity?: number;
   price: number;
   size: string;
   colorway: string;
@@ -71,6 +75,9 @@ export interface AddRailItemPayload {
   name: string;
   category: string;
   priceStr: string;
+  originalPriceStr?: string;
+  discountPct?: number;
+  maxQuantity?: number;
   price: number;
   size: string;
   colorway: string;
@@ -385,19 +392,33 @@ export function StylingBagProvider({
       if (!Array.isArray(items) || items.length === 0) return;
       for (const req of items) {
         const found = variantMap.get(req.id);
-        if (!found || !found.variant.a) {
+        if (!found || !found.variant.a || found.product.archived || isItemSoldOut(found.product)) {
           throw new Error('Please choose an available size.');
         }
       }
+      let cappedMessage: string | null = null;
       setBagState((prev) => {
         const next = prev.map((e) => ({ ...e }));
         for (const req of items) {
+          const found = variantMap.get(req.id)!;
+          const stockCap =
+            typeof found.product.availablePieces === 'number'
+              ? Math.min(20, Math.max(0, found.product.availablePieces))
+              : 20;
           const qty = req.quantity ?? 1;
           const existing = next.find((e) => e.id === req.id);
+          const currentQty = existing ? existing.quantity : 0;
+          const desired = currentQty + Math.max(1, qty);
+          const clamped = Math.min(stockCap, desired);
+          if (clamped < desired && typeof found.product.availablePieces === 'number') {
+            cappedMessage = `Only ${found.product.availablePieces} ${
+              found.product.availablePieces === 1 ? 'piece' : 'pieces'
+            } of ${found.product.name} available.`;
+          }
           if (existing) {
-            existing.quantity = Math.min(20, existing.quantity + qty);
-          } else if (next.length < 50) {
-            next.push({ id: req.id, quantity: Math.min(20, Math.max(1, qty)) });
+            existing.quantity = Math.max(existing.quantity, clamped);
+          } else if (next.length < 50 && clamped > 0) {
+            next.push({ id: req.id, quantity: clamped });
           }
         }
         persistBag(next);
@@ -405,9 +426,10 @@ export function StylingBagProvider({
       });
       pulseStickyBag();
       showToast(
-        items.length === 1
-          ? 'Piece saved to your styling bag'
-          : 'Look saved to your styling bag'
+        cappedMessage ??
+          (items.length === 1
+            ? 'Piece saved to your styling bag'
+            : 'Look saved to your styling bag')
       );
     },
     [persistBag, pulseStickyBag, showToast, variantMap]
@@ -419,10 +441,16 @@ export function StylingBagProvider({
       setMaisonBagState((prev) => {
         const next = prev.map((e) => ({ ...e }));
         for (const key of keys) {
-          if (!studioProductMap[key]) continue;
+          const prod = studioProductMap[key] as StudioProduct | undefined;
+          if (!prod || prod.archived) continue;
+          const stockCap =
+            typeof prod.availablePieces === 'number'
+              ? Math.min(20, Math.max(0, prod.availablePieces))
+              : 20;
+          if (stockCap <= 0) continue;
           const existing = next.find((e) => e.key === key);
           if (existing) {
-            existing.quantity = Math.min(20, existing.quantity + 1);
+            existing.quantity = Math.min(stockCap, existing.quantity + 1);
           } else if (next.length < 50) {
             next.push({ key, quantity: 1 });
           }
@@ -437,11 +465,29 @@ export function StylingBagProvider({
 
   const addRailItem = useCallback(
     (item: AddRailItemPayload) => {
+      const stockCap =
+        typeof item.maxQuantity === 'number'
+          ? Math.min(20, Math.max(0, item.maxQuantity))
+          : 20;
+      if (stockCap <= 0) {
+        showToast(`${item.name} is sold out.`);
+        return;
+      }
+      let capped = false;
       setRailBagState((prev) => {
         const next = prev.map((e) => ({ ...e }));
         const existing = next.find((e) => e.id === item.id);
         if (existing) {
-          existing.quantity = Math.min(20, existing.quantity + 1);
+          if (existing.quantity >= stockCap) {
+            capped = true;
+          } else {
+            existing.quantity = Math.min(stockCap, existing.quantity + 1);
+          }
+          existing.maxQuantity = item.maxQuantity;
+          existing.price = item.price;
+          existing.priceStr = item.priceStr;
+          existing.originalPriceStr = item.originalPriceStr;
+          existing.discountPct = item.discountPct;
         } else if (next.length < 50) {
           next.push({ ...item, quantity: 1 });
         }
@@ -449,7 +495,13 @@ export function StylingBagProvider({
         return next;
       });
       pulseStickyBag();
-      showToast(`${item.name} (${item.size}) added to bag`);
+      if (capped && typeof item.maxQuantity === 'number') {
+        showToast(
+          `Only ${item.maxQuantity} ${item.maxQuantity === 1 ? 'piece' : 'pieces'} of ${item.name} available.`
+        );
+      } else {
+        showToast(`${item.name} (${item.size}) added to bag`);
+      }
     },
     [persistRailBag, pulseStickyBag, showToast]
   );
@@ -548,7 +600,7 @@ export function StylingBagProvider({
           // Keep safe fallback link
         }
       }
-      subtotal += found.product.price * entry.quantity;
+      subtotal += getDiscountedPrice(found.product.price, found.product.discountPct) * entry.quantity;
       runwayCounts.set(found.product.id, (runwayCounts.get(found.product.id) ?? 0) + entry.quantity);
       rows.push({ entry, product: found.product, variant: found.variant, href });
     }
@@ -556,7 +608,8 @@ export function StylingBagProvider({
     for (const entry of maisonBagState) {
       const product = studioProductMap[entry.key];
       if (!product) continue;
-      subtotal += product.price * entry.quantity;
+      subtotal +=
+        getDiscountedPrice(product.price, (product as StudioProduct).discountPct) * entry.quantity;
       maisonRows.push({ entry, product });
     }
     for (const entry of railBagState) {
@@ -760,7 +813,11 @@ export function StylingBagProvider({
             </p>
           ) : (
             <>
-              {resolvedEntries.rows.map(({ entry, product, variant, href }) => (
+              {resolvedEntries.rows.map(({ entry, product, variant, href }) => {
+                const discountPct = clampDiscountPct(product.discountPct);
+                const hasDiscount = discountPct > 0 && product.price > 0;
+                const unitPrice = getDiscountedPrice(product.price, discountPct);
+                return (
                 <div className="bag-row" key={entry.id}>
                   <img
                     src={product.image}
@@ -773,7 +830,13 @@ export function StylingBagProvider({
                     <h3>{product.name}</h3>
                     <p>
                       Size {variant.o.join(' / ')} · Quantity {entry.quantity} ·{' '}
-                      {formatMoney(product.price)}
+                      {hasDiscount ? (
+                        <>
+                          <s>{formatMoney(product.price)}</s> {formatMoney(unitPrice)} (-{discountPct}%)
+                        </>
+                      ) : (
+                        formatMoney(product.price)
+                      )}
                     </p>
                     <a
                       href={href}
@@ -793,7 +856,8 @@ export function StylingBagProvider({
                     ×
                   </button>
                 </div>
-              ))}
+                );
+              })}
               {resolvedEntries.railRows.map((entry) => (
                 <div className="bag-row" key={`rail-${entry.id}`}>
                   {entry.imageUrl && !entry.thumbStyle ? (
@@ -815,7 +879,13 @@ export function StylingBagProvider({
                     <h3>{entry.name}</h3>
                     <p>
                       {entry.colorway} · Size {entry.size} · Quantity {entry.quantity} ·{' '}
-                      {entry.priceStr}
+                      {entry.originalPriceStr && entry.discountPct ? (
+                        <>
+                          <s>{entry.originalPriceStr}</s> {entry.priceStr} (-{entry.discountPct}%)
+                        </>
+                      ) : (
+                        entry.priceStr
+                      )}
                     </p>
                     <a href="#rail-shirts" onClick={closeBag}>
                       View in Virtual Store ↗
@@ -831,7 +901,11 @@ export function StylingBagProvider({
                   </button>
                 </div>
               ))}
-              {resolvedEntries.maisonRows.map(({ entry, product }) => (
+              {resolvedEntries.maisonRows.map(({ entry, product }) => {
+                const studioDiscount = clampDiscountPct((product as StudioProduct).discountPct);
+                const hasDiscount = studioDiscount > 0 && product.price > 0;
+                const unitPrice = getDiscountedPrice(product.price, studioDiscount);
+                return (
                 <div className="bag-row" key={`me-${entry.key}`}>
                   <div
                     className="me-bag-thumb"
@@ -843,7 +917,13 @@ export function StylingBagProvider({
                     <h3>{product.name}</h3>
                     <p>
                       {product.storeLabel} · Quantity {entry.quantity} ·{' '}
-                      {formatMoney(product.price)}
+                      {hasDiscount ? (
+                        <>
+                          <s>{formatMoney(product.price)}</s> {formatMoney(unitPrice)} (-{studioDiscount}%)
+                        </>
+                      ) : (
+                        formatMoney(product.price)
+                      )}
                     </p>
                     <a href="/builder" onClick={closeBag}>
                       View in Outfit Builder ↗
@@ -858,7 +938,8 @@ export function StylingBagProvider({
                     ×
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </>
           )}
         </div>
@@ -903,7 +984,7 @@ export function StylingBagProvider({
                 >
                   {placingOrder
                     ? 'Opening secure payment…'
-                    : `Yes, Pay with Paystack · ${formatMoney(resolvedEntries.subtotal)}`}
+                    : `Yes, Pay with Paystack · ${formatMoney(resolvedEntries.totalAfterDiscount)}`}
                 </button>
                 <button
                   type="button"
@@ -958,7 +1039,7 @@ export function StylingBagProvider({
                 >
                   {placingOrder
                     ? 'Opening secure payment…'
-                    : `Pay with Paystack · ${formatMoney(resolvedEntries.subtotal)}`}
+                    : `Pay with Paystack · ${formatMoney(resolvedEntries.totalAfterDiscount)}`}
                 </button>
                 <button
                   type="button"

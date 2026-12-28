@@ -651,6 +651,12 @@
   border-color: var(--linox-asphalt);
 }
 
+.cg-size.is-unavailable {
+  opacity: 0.38;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+
 .cg-size:active {
   transform: scale(0.95);
 }

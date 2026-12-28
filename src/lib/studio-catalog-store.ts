@@ -40,8 +40,12 @@ async function loadCatalog(): Promise<StoredStudioProduct[]> {
 export async function getStudioProducts(options?: {
   includeUnpublished?: boolean;
 }): Promise<StudioProduct[]> {
-  const products = (await loadCatalog()).map((d) => normalizeStudioProduct(d.product));
-  return options?.includeUnpublished ? products : products.filter((p) => p.published);
+  const products = (await loadCatalog())
+    .map((d) => normalizeStudioProduct(d.product))
+    .filter((p) => !p.deleted);
+  return options?.includeUnpublished
+    ? products
+    : products.filter((p) => p.published && !p.archived);
 }
 
 export async function getStudioProductMap(options?: {
@@ -83,22 +87,37 @@ export async function updateStudioProduct(
   await loadCatalog();
   const next = await updateDocInTransaction<StoredStudioProduct>(productRef(key), (doc) => ({
     ...doc,
-    product: { ...updater(doc.product), updatedAt: new Date().toISOString() },
+    product: { ...normalizeStudioProduct(updater(doc.product)), updatedAt: new Date().toISOString() },
   }));
   return next?.product ?? null;
 }
 
-/** Delete an admin-created product and its stored assets. Built-ins cannot be deleted. */
+/** Delete any product. Admin uploads are hard-deleted; built-ins are tombstoned so they do not re-seed. */
 export async function deleteStudioProduct(key: string): Promise<boolean> {
+  await loadCatalog();
   const ref = productRef(key);
-  const deleted = await getFirebaseAdminDb().runTransaction(async (tx) => {
+  const outcome = await getFirebaseAdminDb().runTransaction<'hard' | 'tombstone' | null>(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists || (snap.data() as StoredStudioProduct).product.source !== 'admin') {
-      return false;
+    if (!snap.exists) return null;
+    const doc = snap.data() as StoredStudioProduct;
+    if (doc.product.source === 'admin') {
+      tx.delete(ref);
+      return 'hard';
     }
-    tx.delete(ref);
-    return true;
+    tx.set(ref, {
+      ...doc,
+      product: {
+        ...doc.product,
+        deleted: true,
+        published: false,
+        updatedAt: new Date().toISOString(),
+      },
+    } satisfies StoredStudioProduct);
+    return 'tombstone';
   });
-  if (deleted) await deleteProductAssets(key);
-  return deleted;
+  if (outcome) {
+    await deleteProductAssets(key);
+    return true;
+  }
+  return false;
 }

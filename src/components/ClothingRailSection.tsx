@@ -15,6 +15,13 @@ import {
   getSimilarShelfItems,
   type SimilarClothRecommendation,
 } from '@/lib/similar-clothes';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import {
+  firstAvailableSize,
+  formatAvailablePiecesLabel,
+  isItemSoldOut,
+  isSizeAvailableForItem,
+} from '@/lib/product-availability';
 import { useStylingBag } from '@/context/StylingBagContext';
 import type { RailCategory, RailCategoryKey } from '@/types/catalog';
 import {
@@ -75,13 +82,22 @@ export function ClothingRailSection({
   shelfProducts,
 }: Props) {
   const storefront = storefrontConfig ?? DEFAULT_HOME_STOREFRONT;
-  const activeShelfCatalog = useMemo<Record<'caps' | 'bags' | 'shoes', readonly ShelfProduct[]>>(
+  const activeCategories = useMemo<Record<RailCategoryKey, RailCategory>>(
     () =>
-      shelfProducts ?? {
-        caps: SHELF_PRODUCTS.caps,
-        bags: SHELF_PRODUCTS.bags,
-        shoes: SHELF_PRODUCTS.shoes,
-      },
+      Object.fromEntries(
+        Object.entries(categories).map(([k, cat]) => [
+          k,
+          { ...cat, items: cat.items.filter((it) => !it.archived) },
+        ])
+      ) as Record<RailCategoryKey, RailCategory>,
+    [categories]
+  );
+  const activeShelfCatalog = useMemo<Record<'caps' | 'bags' | 'shoes', readonly ShelfProduct[]>>(
+    () => ({
+      caps: (shelfProducts?.caps ?? SHELF_PRODUCTS.caps).filter((it) => !it.archived),
+      bags: (shelfProducts?.bags ?? SHELF_PRODUCTS.bags).filter((it) => !it.archived),
+      shoes: (shelfProducts?.shoes ?? SHELF_PRODUCTS.shoes).filter((it) => !it.archived),
+    }),
     [shelfProducts]
   );
   const secRef = useRef<HTMLElement | null>(null);
@@ -149,7 +165,7 @@ export function ClothingRailSection({
     return filtered.length > 0 ? filtered : all;
   }, [activeDept, activeShelfCatalog, activeSubKey, isShelfMode]);
 
-  const activeClothingCatObj = categories[activeClothingCat];
+  const activeClothingCatObj = activeCategories[activeClothingCat];
   const clothingItems = useMemo(
     () => activeClothingCatObj?.items ?? [],
     [activeClothingCatObj]
@@ -160,8 +176,8 @@ export function ClothingRailSection({
   const activeClothingItem = clothingCount > 0 ? clothingItems[safeClothingIdx] : undefined;
 
   const pendingColorwayRef = useRef<string | null>(null);
-  const categoriesRef = useRef(categories);
-  categoriesRef.current = categories;
+  const categoriesRef = useRef(activeCategories);
+  categoriesRef.current = activeCategories;
   const activeShelfCatalogRef = useRef(activeShelfCatalog);
   activeShelfCatalogRef.current = activeShelfCatalog;
 
@@ -344,17 +360,26 @@ export function ClothingRailSection({
   const addClothingItemToBag = useCallback(
     (idx: number, sourceEl: HTMLElement | null) => {
       const item = clothingItems[idx];
-      if (!item || item.soldOut) return;
+      if (!item || isItemSoldOut(item)) return;
+      const chosenSize = firstAvailableSize(RAIL_SIZES, item, selectedSize);
+      if (!isSizeAvailableForItem(chosenSize, item)) return;
       const matchedCw = resolveGarmentColorway(item, colorway);
       const cwLabel = (matchedCw?.label ?? colorway).toUpperCase();
       const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
+      const basePrice = parseRailPrice(item.price);
+      const discountPct = clampDiscountPct(item.discountPct);
+      const effectivePrice = getDiscountedPrice(basePrice, discountPct);
+      const hasDiscount = discountPct > 0 && basePrice > 0;
       addRailItem({
-        id: `${activeClothingCat}-${item.spriteIndex}-${selectedSize}-${cwLabel}`,
+        id: `${activeClothingCat}-${item.spriteIndex}-${chosenSize}-${cwLabel}`,
         name: item.name,
-        category: categories[activeClothingCat]?.label ?? 'Clothing',
-        priceStr: item.price,
-        price: parseRailPrice(item.price),
-        size: selectedSize,
+        category: activeCategories[activeClothingCat]?.label ?? 'Clothing',
+        priceStr: hasDiscount ? formatMoney(effectivePrice) : item.price,
+        originalPriceStr: hasDiscount ? item.price : undefined,
+        discountPct: hasDiscount ? discountPct : undefined,
+        maxQuantity: item.availablePieces,
+        price: effectivePrice,
+        size: chosenSize,
         colorway: cwLabel,
         spriteIndex: item.spriteIndex,
         imageUrl: activeImg,
@@ -362,7 +387,7 @@ export function ClothingRailSection({
       });
       flyRailToBag(sourceEl, getBagTargetEl(), sheetUrl, item.spriteIndex, activeImg);
     },
-    [clothingItems, colorway, activeClothingCat, selectedSize, categories, addRailItem, getBagTargetEl, sheetUrl]
+    [clothingItems, colorway, activeClothingCat, selectedSize, activeCategories, addRailItem, getBagTargetEl, sheetUrl]
   );
 
   const inspectClothingAt = useCallback(
@@ -500,19 +525,28 @@ export function ClothingRailSection({
 
   const addProductToBag = useCallback(
     (item: ShelfProduct, size: string, sourceEl: HTMLElement | null) => {
-      if (item.soldOut) return;
+      if (isItemSoldOut(item)) return;
+      const deptSizes = STORE_DEPARTMENTS.find((d) => d.key === item.dept)?.sizes ?? [size];
+      const chosenSize = firstAvailableSize(deptSizes, item, size);
+      if (!isSizeAvailableForItem(chosenSize, item)) return;
       const matchedCw = item.colorways?.length
         ? item.colorways.find((c) => c.key === colorway) ?? item.colorways[0]
         : undefined;
       const cwLabel = (matchedCw?.label ?? 'BLACK').toUpperCase();
       const activeImg = matchedCw?.imageUrl ?? item.imageUrl;
+      const discountPct = clampDiscountPct(item.discountPct);
+      const effectivePrice = getDiscountedPrice(item.price, discountPct);
+      const hasDiscount = discountPct > 0 && item.price > 0;
       addRailItem({
-        id: `${item.id}-${size}-${cwLabel}`,
+        id: `${item.id}-${chosenSize}-${cwLabel}`,
         name: item.name,
         category: item.dept.charAt(0).toUpperCase() + item.dept.slice(1),
-        priceStr: item.priceStr,
-        price: item.price,
-        size,
+        priceStr: hasDiscount ? formatMoney(effectivePrice) : item.priceStr,
+        originalPriceStr: hasDiscount ? item.priceStr : undefined,
+        discountPct: hasDiscount ? discountPct : undefined,
+        maxQuantity: item.availablePieces,
+        price: effectivePrice,
+        size: chosenSize,
         colorway: cwLabel,
         spriteIndex: 0,
         imageUrl: activeImg,
@@ -663,10 +697,19 @@ export function ClothingRailSection({
   const clothingStandaloneDetail = useMemo(() => {
     if (isShelfMode || !clothingDetOpen || !activeClothingItem) return undefined;
     const safeSprite = ((activeClothingItem.spriteIndex % 10) + 10) % 10;
+    const basePrice = parseRailPrice(activeClothingItem.price);
+    const discountPct = clampDiscountPct(activeClothingItem.discountPct);
+    const hasDiscount = discountPct > 0 && basePrice > 0;
+    const effectivePrice = getDiscountedPrice(basePrice, discountPct);
+    const soldOut = isItemSoldOut(activeClothingItem);
+    const piecesLabel = formatAvailablePiecesLabel(activeClothingItem.availablePieces, soldOut);
     return {
       name: activeClothingItem.name,
       imageUrl: clothingDetailFaceUrl,
-      priceStr: activeClothingItem.price,
+      priceStr: hasDiscount ? formatMoney(effectivePrice) : activeClothingItem.price,
+      originalPriceStr: hasDiscount ? activeClothingItem.price : undefined,
+      discountPct: hasDiscount ? discountPct : undefined,
+      availablePiecesLabel: piecesLabel ?? undefined,
       blendMultiply: false,
       ...(!clothingDetailFaceUrl
         ? {
@@ -680,15 +723,36 @@ export function ClothingRailSection({
     };
   }, [isShelfMode, clothingDetOpen, activeClothingItem, clothingDetailFaceUrl, sheetUrl]);
 
-  const detailSoldOut = activeShelfDetailItem
-    ? Boolean(activeShelfDetailItem.soldOut)
-    : Boolean(activeClothingItem?.soldOut);
+  const activeDetailItem = activeShelfDetailItem ?? activeClothingItem;
+  const detailSoldOut = isItemSoldOut(activeDetailItem);
+  const detailDisabledSizes = useMemo(
+    () => activeSizes.filter((sz) => !isSizeAvailableForItem(sz, activeDetailItem)),
+    [activeSizes, activeDetailItem]
+  );
+  const effectiveDetailSize = firstAvailableSize(activeSizes, activeDetailItem, selectedSize);
+
+  const effectiveRailSize = useMemo(
+    () => firstAvailableSize(RAIL_SIZES, activeClothingItem, selectedSize),
+    [activeClothingItem, selectedSize]
+  );
+
+  const mobileTargetItem =
+    mobileDrawerTarget?.kind === 'shelf'
+      ? mobileDrawerTarget.item
+      : mobileDrawerTarget?.kind === 'rail'
+        ? clothingItems[mobileDrawerTarget.idx]
+        : undefined;
+  const mobileDisabledSizes = useMemo(
+    () => activeSizes.filter((sz) => !isSizeAvailableForItem(sz, mobileTargetItem)),
+    [activeSizes, mobileTargetItem]
+  );
+  const effectiveMobileSize = firstAvailableSize(activeSizes, mobileTargetItem, selectedSize);
 
   const similarDetailItems = useMemo<SimilarClothRecommendation[]>(() => {
     if (!detOpen) return [];
     if (!isShelfMode && activeClothingItem) {
       return getSimilarClothingItems({
-        categories,
+        categories: activeCategories,
         activeCat: activeClothingCat,
         activeIndex: safeClothingIdx,
         activeColorwayKey: colorway,
@@ -838,7 +902,7 @@ export function ClothingRailSection({
       </div>
 
       <RailHeader
-        subTabs={deptMeta.subTabs.filter((tab) => !tab.railCat || categories[tab.railCat]?.items.length > 0)}
+        subTabs={deptMeta.subTabs.filter((tab) => !tab.railCat || activeCategories[tab.railCat]?.items.length > 0)}
         activeSubKey={activeSubKey}
         onSelectSubTab={handleSelectSubTab}
         departmentLabel={activeSubMeta.label}
@@ -867,7 +931,7 @@ export function ClothingRailSection({
                 items={clothingItems}
                 sheetUrl={sheetUrl}
                 activeIndex={safeClothingIdx}
-                selectedSize={selectedSize}
+                selectedSize={effectiveRailSize}
                 colorway={colorway}
                 viewFace={viewFace}
                 detOpen={detOpen}
@@ -884,7 +948,7 @@ export function ClothingRailSection({
                 items={clothingItems}
                 sheetUrl={sheetUrl}
                 activeIndex={safeClothingIdx}
-                selectedSize={selectedSize}
+                selectedSize={effectiveRailSize}
                 colorway={colorway}
                 detOpen={detOpen}
                 onChangeIndex={setClothingIdx}
@@ -1017,7 +1081,8 @@ export function ClothingRailSection({
       <RailDetailModal
         standaloneDetail={clothingStandaloneDetail}
         sizes={activeSizes}
-        selectedSize={selectedSize}
+        disabledSizes={detailDisabledSizes}
+        selectedSize={effectiveDetailSize}
         colorway={colorway}
         colorways={isShelfMode ? activeShelfColorways : activeClothingColorways}
         hasDedicatedBackImage={hasDedicatedBackImage}
@@ -1043,7 +1108,7 @@ export function ClothingRailSection({
         }}
         onAddDetailToBag={(detailMediaEl) => {
           if (activeShelfDetailItem) {
-            addProductToBag(activeShelfDetailItem, selectedSize, detailMediaEl);
+            addProductToBag(activeShelfDetailItem, effectiveDetailSize, detailMediaEl);
           } else {
             addClothingItemToBag(safeClothingIdx, detailMediaEl);
           }
@@ -1052,13 +1117,10 @@ export function ClothingRailSection({
 
       <RailMobileDrawer
         target={mobileDrawerTarget}
-        soldOut={
-          mobileDrawerTarget?.kind === 'shelf'
-            ? Boolean(mobileDrawerTarget.item.soldOut)
-            : Boolean(clothingItems[mobileDrawerTarget?.idx ?? -1]?.soldOut)
-        }
+        soldOut={isItemSoldOut(mobileTargetItem)}
         sizes={activeSizes}
-        selectedSize={selectedSize}
+        disabledSizes={mobileDisabledSizes}
+        selectedSize={effectiveMobileSize}
         onSelectSize={(sz) => {
           setSelectedSize(sz);
           if (mobileDrawerTarget?.kind === 'shelf') {
@@ -1071,7 +1133,7 @@ export function ClothingRailSection({
         onAdd={() => {
           if (!mobileDrawerTarget) return;
           if (mobileDrawerTarget.kind === 'shelf') {
-            addProductToBag(mobileDrawerTarget.item, selectedSize, null);
+            addProductToBag(mobileDrawerTarget.item, effectiveMobileSize, null);
           } else {
             addClothingItemToBag(mobileDrawerTarget.idx, null);
           }

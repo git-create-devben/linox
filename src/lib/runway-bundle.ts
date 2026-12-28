@@ -1,4 +1,5 @@
-import { nairaToKobo } from '@/lib/money';
+import { getDiscountedPrice, nairaToKobo } from '@/lib/money';
+import { isItemSoldOut } from '@/lib/product-availability';
 import type { RunwayLook, RunwayProduct } from '@/types/catalog';
 
 export interface RunwayBundleDiscountInput {
@@ -44,11 +45,15 @@ export function computeRunwayBundleDiscount(
 
     for (const pin of look.pins ?? []) {
       const prod = input.runwayProducts[pin.productId];
-      if (!prod || prod.soldOut || !Number.isFinite(prod.price) || prod.price <= 0) {
+      if (!prod || prod.archived || isItemSoldOut(prod)) {
+        continue;
+      }
+      const unitPrice = getDiscountedPrice(prod.price, prod.discountPct);
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         continue;
       }
       buyablePins += 1;
-      setKobo += nairaToKobo(prod.price);
+      setKobo += nairaToKobo(unitPrice);
       required.set(prod.id, (required.get(prod.id) ?? 0) + 1);
     }
 

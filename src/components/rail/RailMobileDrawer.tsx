@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
 import type { ShelfProduct } from './rail-store-data';
 
 export interface MobileRailTarget {
@@ -25,6 +26,7 @@ export interface RailMobileDrawerProps {
   target: MobileDrawerTarget | null;
   soldOut?: boolean;
   sizes: readonly string[];
+  disabledSizes?: readonly string[];
   selectedSize: string;
   onSelectSize: (size: string) => void;
   onAdd: () => void;
@@ -36,6 +38,7 @@ export function RailMobileDrawer({
   target,
   soldOut = false,
   sizes,
+  disabledSizes = [],
   selectedSize,
   onSelectSize,
   onAdd,
@@ -55,7 +58,14 @@ export function RailMobileDrawer({
 
   const isShoe = target.kind === 'shelf' && target.item.dept === 'shoes';
   const title = target.kind === 'shelf' ? target.item.name : target.name;
-  const priceStr = target.kind === 'shelf' ? target.item.priceStr : target.priceStr;
+  const shelfDiscount = target.kind === 'shelf' ? clampDiscountPct(target.item.discountPct) : 0;
+  const priceStr =
+    target.kind === 'shelf'
+      ? shelfDiscount > 0 && target.item.price > 0
+        ? formatMoney(getDiscountedPrice(target.item.price, shelfDiscount))
+        : target.item.priceStr
+      : target.priceStr;
+  const disabledSet = new Set(disabledSizes);
   const sizeLabel = isShoe ? 'Shoe size' : 'Select size';
 
   const spriteBgStyle: React.CSSProperties | undefined =
@@ -122,15 +132,19 @@ export function RailMobileDrawer({
           </div>
           <div className="oc-mob-drawer-size-grid" role="radiogroup" aria-label={sizeLabel}>
             {sizes.map((sz) => {
-              const active = selectedSize === sz;
+              const disabled = disabledSet.has(sz);
+              const active = selectedSize === sz && !disabled;
               return (
                 <button
                   key={sz}
                   type="button"
                   role="radio"
+                  disabled={disabled}
                   aria-checked={active}
-                  className={`oc-mob-size-pill${active ? ' is-on' : ''}`}
-                  onClick={() => onSelectSize(sz)}
+                  className={`oc-mob-size-pill${active ? ' is-on' : ''}${disabled ? ' is-unavailable' : ''}`}
+                  onClick={() => {
+                    if (!disabled) onSelectSize(sz);
+                  }}
                 >
                   {sz}
                 </button>

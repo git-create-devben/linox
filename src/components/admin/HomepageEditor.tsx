@@ -1,9 +1,21 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { formatMoney } from '@/lib/money';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
 import { parseNairaPrice } from '@/lib/catalog-price-sync';
-import { STORE_DEPARTMENTS, type ShelfProduct } from '@/components/rail/rail-store-data';
+import {
+  AVAILABLE_PIECES_PRESETS,
+  DISCOUNT_PRESETS,
+  isItemSoldOut,
+  MAX_AVAILABLE_PIECES,
+  normalizeAvailablePieces,
+  normalizeAvailableSizes,
+} from '@/lib/product-availability';
+import {
+  SHELF_DEPT_SIZES,
+  STORE_DEPARTMENTS,
+  type ShelfProduct,
+} from '@/components/rail/rail-store-data';
 import { useAuth } from '@/context/AuthContext';
 import { adminFetch } from '@/lib/admin-client';
 import type { RailCategoryKey, RailItem, RunwayLook, RunwayProduct } from '@/types/catalog';
@@ -11,9 +23,11 @@ import type { HomePageConfig } from '@/types/homepage';
 
 export type HomepageEditorSection = 'pricing' | 'looks' | 'copy';
 type CatalogSource = 'rail' | 'shelf' | 'runway';
-type PriceFilter = 'all' | 'priced' | 'unpriced' | 'soldout';
+type PriceFilter = 'all' | 'priced' | 'discounted' | 'unpriced' | 'soldout' | 'archived';
 type ShelfDept = 'caps' | 'bags' | 'shoes';
 type RailFilterKey = 'all' | RailCategoryKey;
+
+const RAIL_SIZES = ['S', 'M', 'L', 'XL'] as const;
 
 interface HomepageEditorProps {
   section: HomepageEditorSection;
@@ -76,10 +90,22 @@ function makeVariantsForSizes(sizes: string[]) {
   }));
 }
 
-function matchesPriceFilter(price: number, soldOut: boolean, filter: PriceFilter): boolean {
-  if (filter === 'priced') return price > 0 && !soldOut;
-  if (filter === 'unpriced') return price <= 0;
-  if (filter === 'soldout') return soldOut;
+function matchesPriceFilter(
+  entry: {
+    price: number;
+    soldOut: boolean;
+    discountPct: number;
+    archived: boolean;
+  },
+  filter: PriceFilter
+): boolean {
+  if (filter === 'archived') return entry.archived;
+  if (filter === 'all') return true;
+  if (entry.archived) return false;
+  if (filter === 'priced') return entry.price > 0 && !entry.soldOut;
+  if (filter === 'discounted') return entry.discountPct > 0;
+  if (filter === 'unpriced') return entry.price <= 0;
+  if (filter === 'soldout') return entry.soldOut;
   return true;
 }
 
@@ -91,6 +117,211 @@ function formatLiveRailPrice(raw: string): string {
   const cleaned = raw.replace(/[^0-9.]/g, '');
   if (!cleaned) return '₦0';
   return formatMoney(parseNairaPrice(cleaned));
+}
+
+function setOptionalDiscountField<T extends { discountPct?: number }>(item: T, pct: number): T {
+  const clean = clampDiscountPct(pct);
+  if (clean > 0) return { ...item, discountPct: clean };
+  const next = { ...item };
+  delete next.discountPct;
+  return next;
+}
+
+function applyAvailabilityPatch<T extends { soldOut?: boolean; availablePieces?: number }>(
+  item: T,
+  soldOut: boolean,
+  availablePieces: number | undefined
+): T {
+  const next: T = { ...item };
+  if (soldOut) {
+    next.soldOut = true;
+  } else {
+    delete next.soldOut;
+  }
+  if (availablePieces !== undefined) {
+    next.availablePieces = availablePieces;
+  } else {
+    delete next.availablePieces;
+  }
+  return next;
+}
+
+function DiscountSelect({
+  value,
+  label,
+  onChange,
+}: {
+  value: number;
+  label: string;
+  onChange: (pct: number) => void;
+}) {
+  const clean = clampDiscountPct(value);
+  const isPreset = (DISCOUNT_PRESETS as readonly number[]).includes(clean);
+  const [customMode, setCustomMode] = useState(false);
+  const showCustomInput = customMode || !isPreset;
+  const selectVal = showCustomInput ? 'custom' : String(clean);
+
+  return (
+    <div className="adm-control-group">
+      <select
+        className="adm-select adm-compact-select"
+        aria-label={`Discount for ${label}`}
+        value={selectVal}
+        onChange={(e) => {
+          const next = e.target.value;
+          if (next === 'custom') {
+            setCustomMode(true);
+            return;
+          }
+          setCustomMode(false);
+          onChange(clampDiscountPct(Number(next)));
+        }}
+      >
+        {DISCOUNT_PRESETS.map((pct) => (
+          <option key={pct} value={String(pct)}>
+            {pct === 0 ? 'No discount (0%)' : `${pct}% off`}
+          </option>
+        ))}
+        <option value="custom">Custom %…</option>
+      </select>
+      {showCustomInput && (
+        <span className="adm-discount-custom-wrap">
+          <input
+            className="adm-input adm-compact-num"
+            type="number"
+            min={0}
+            max={90}
+            aria-label={`Custom discount percent for ${label}`}
+            value={clean}
+            onChange={(e) => onChange(clampDiscountPct(e.target.value))}
+          />
+          <span className="adm-unit-suffix" aria-hidden="true">%</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function AvailabilitySelect({
+  soldOut,
+  availablePieces,
+  label,
+  onChange,
+}: {
+  soldOut: boolean;
+  availablePieces: number | undefined;
+  label: string;
+  onChange: (next: { soldOut: boolean; availablePieces: number | undefined }) => void;
+}) {
+  const isPreset =
+    typeof availablePieces === 'number' &&
+    (AVAILABLE_PIECES_PRESETS as readonly number[]).includes(availablePieces);
+  const [customMode, setCustomMode] = useState(false);
+
+  const selectVal = soldOut
+    ? 'soldout'
+    : availablePieces === undefined
+      ? customMode
+        ? 'custom'
+        : 'unlimited'
+      : isPreset && !customMode
+        ? String(availablePieces)
+        : 'custom';
+
+  const showExactInput = !soldOut && (selectVal === 'custom' || typeof availablePieces === 'number');
+
+  return (
+    <div className="adm-control-group">
+      <select
+        className={`adm-select adm-compact-select adm-avail-select${soldOut ? ' is-soldout' : ' is-in'}`}
+        aria-label={`Availability and available pieces for ${label}`}
+        value={selectVal}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (val === 'unlimited') {
+            setCustomMode(false);
+            onChange({ soldOut: false, availablePieces: undefined });
+          } else if (val === 'soldout') {
+            setCustomMode(false);
+            onChange({ soldOut: true, availablePieces: 0 });
+          } else if (val === 'custom') {
+            setCustomMode(true);
+            if (availablePieces === undefined || availablePieces <= 0) {
+              onChange({ soldOut: false, availablePieces: 10 });
+            }
+          } else {
+            setCustomMode(false);
+            const num = normalizeAvailablePieces(val) ?? 1;
+            onChange({ soldOut: num === 0, availablePieces: num });
+          }
+        }}
+      >
+        <option value="unlimited">In stock (Unlimited)</option>
+        {AVAILABLE_PIECES_PRESETS.map((n) => (
+          <option key={n} value={String(n)}>
+            {n === 1 ? '1 piece available' : `${n} pieces available`}
+          </option>
+        ))}
+        <option value="custom">Custom pieces…</option>
+        <option value="soldout">Sold out (0 pcs)</option>
+      </select>
+      {showExactInput && (
+        <span className="adm-pieces-input-wrap">
+          <input
+            className="adm-input adm-compact-num"
+            type="number"
+            min={0}
+            max={MAX_AVAILABLE_PIECES}
+            aria-label={`Exact available pieces for ${label}`}
+            value={availablePieces ?? 10}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                onChange({ soldOut: false, availablePieces: undefined });
+                return;
+              }
+              const pieces = normalizeAvailablePieces(raw) ?? 0;
+              onChange({ soldOut: pieces === 0, availablePieces: pieces });
+            }}
+          />
+          <span className="adm-unit-suffix" aria-hidden="true">pcs</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function SizeAvailabilityPills({
+  sizes,
+  isAvailable,
+  label,
+  onToggle,
+}: {
+  sizes: readonly string[];
+  isAvailable: (size: string) => boolean;
+  label: string;
+  onToggle: (size: string) => void;
+}) {
+  return (
+    <div className="adm-size-avail-row" role="group" aria-label={`Available sizes for ${label}`}>
+      <span className="adm-size-avail-label">Sizes</span>
+      {sizes.map((sz) => {
+        const active = isAvailable(sz);
+        return (
+          <button
+            key={sz}
+            type="button"
+            className={`adm-size-chip${active ? ' is-on' : ' is-off'}`}
+            aria-pressed={active}
+            title={active ? `Mark size ${sz} unavailable` : `Mark size ${sz} available`}
+            onClick={() => onToggle(sz)}
+          >
+            {sz}
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -127,6 +358,9 @@ export function HomepageEditor({
   const [newProdName, setNewProdName] = useState('');
   const [newProdVendor, setNewProdVendor] = useState('LINØX | DROP 02');
   const [newProdPrice, setNewProdPrice] = useState('165000');
+  const [newProdDiscountPct, setNewProdDiscountPct] = useState(0);
+  const [newProdAvailablePieces, setNewProdAvailablePieces] = useState<number | undefined>(undefined);
+  const [newProdSoldOut, setNewProdSoldOut] = useState(false);
   const [newProdPreset, setNewProdPreset] = useState<'apparel' | 'shoes'>('apparel');
   const [newProdImageUrl, setNewProdImageUrl] = useState('');
   const [newProdUrl, setNewProdUrl] = useState('#store-clothing');
@@ -134,6 +368,9 @@ export function HomepageEditor({
   // Add Shelf item form state
   const [newShelfName, setNewShelfName] = useState('');
   const [newShelfPrice, setNewShelfPrice] = useState('75000');
+  const [newShelfDiscountPct, setNewShelfDiscountPct] = useState(0);
+  const [newShelfAvailablePieces, setNewShelfAvailablePieces] = useState<number | undefined>(undefined);
+  const [newShelfSoldOut, setNewShelfSoldOut] = useState(false);
   const [newShelfSubCat, setNewShelfSubCat] = useState('archive');
   const [newShelfStory, setNewShelfStory] = useState('');
   const [newShelfImageUrl, setNewShelfImageUrl] = useState('');
@@ -219,37 +456,70 @@ export function HomepageEditor({
   }, [draft.railCategories]);
 
   const catalogKpis = useMemo(() => {
-    const sourceItems: Array<{ price: number; soldOut: boolean }> =
+    const sourceItems: Array<{
+      price: number;
+      soldOut: boolean;
+      discountPct: number;
+      archived: boolean;
+    }> =
       catalogSource === 'rail'
-        ? allRailRows.map((r) => ({ price: r.priceNum, soldOut: Boolean(r.item.soldOut) }))
+        ? allRailRows.map((r) => ({
+            price: r.priceNum,
+            soldOut: isItemSoldOut(r.item),
+            discountPct: clampDiscountPct(r.item.discountPct),
+            archived: Boolean(r.item.archived),
+          }))
         : catalogSource === 'shelf'
           ? (['caps', 'bags', 'shoes'] as const).flatMap((d) =>
               draft.shelfProducts[d].map((it) => ({
                 price: parseNairaPrice(it.price),
-                soldOut: Boolean(it.soldOut),
+                soldOut: isItemSoldOut(it),
+                discountPct: clampDiscountPct(it.discountPct),
+                archived: Boolean(it.archived),
               }))
             )
           : runwayProductList.map((p) => ({
               price: parseNairaPrice(p.price),
-              soldOut: Boolean(p.soldOut),
+              soldOut: isItemSoldOut(p),
+              discountPct: clampDiscountPct(p.discountPct),
+              archived: Boolean(p.archived),
             }));
 
     let priced = 0;
+    let discounted = 0;
     let unpriced = 0;
     let soldOut = 0;
+    let archived = 0;
     for (const entry of sourceItems) {
+      if (entry.archived) {
+        archived += 1;
+        continue;
+      }
+      if (entry.discountPct > 0) discounted += 1;
       if (entry.soldOut) soldOut += 1;
       if (entry.price <= 0) unpriced += 1;
       else if (!entry.soldOut) priced += 1;
     }
-    return { total: sourceItems.length, priced, unpriced, soldOut };
+    return { total: sourceItems.length, priced, discounted, unpriced, soldOut, archived };
   }, [catalogSource, allRailRows, draft.shelfProducts, runwayProductList]);
 
   const filteredRailRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allRailRows.filter((row) => {
       if (railFilter !== 'all' && row.catKey !== railFilter) return false;
-      if (!matchesPriceFilter(row.priceNum, Boolean(row.item.soldOut), priceFilter)) return false;
+      if (
+        !matchesPriceFilter(
+          {
+            price: row.priceNum,
+            soldOut: isItemSoldOut(row.item),
+            discountPct: clampDiscountPct(row.item.discountPct),
+            archived: Boolean(row.item.archived),
+          },
+          priceFilter
+        )
+      ) {
+        return false;
+      }
       if (q) {
         const hay = `${row.item.name} ${row.catLabel} ${(row.item.colorways ?? []).map((c) => c.label).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -263,7 +533,17 @@ export function HomepageEditor({
     return draft.shelfProducts[shelfDept]
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => {
-        if (!matchesPriceFilter(parseNairaPrice(item.price), Boolean(item.soldOut), priceFilter)) {
+        if (
+          !matchesPriceFilter(
+            {
+              price: parseNairaPrice(item.price),
+              soldOut: isItemSoldOut(item),
+              discountPct: clampDiscountPct(item.discountPct),
+              archived: Boolean(item.archived),
+            },
+            priceFilter
+          )
+        ) {
           return false;
         }
         if (q) {
@@ -277,7 +557,17 @@ export function HomepageEditor({
   const filteredRunwayProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return runwayProductList.filter((prod) => {
-      if (!matchesPriceFilter(parseNairaPrice(prod.price), Boolean(prod.soldOut), priceFilter)) {
+      if (
+        !matchesPriceFilter(
+          {
+            price: parseNairaPrice(prod.price),
+            soldOut: isItemSoldOut(prod),
+            discountPct: clampDiscountPct(prod.discountPct),
+            archived: Boolean(prod.archived),
+          },
+          priceFilter
+        )
+      ) {
         return false;
       }
       if (q) {
@@ -362,6 +652,9 @@ export function HomepageEditor({
       sizes,
       variants: makeVariantsForSizes(sizes),
       url: newProdUrl.trim() || '#store-clothing',
+      ...(newProdDiscountPct > 0 ? { discountPct: clampDiscountPct(newProdDiscountPct) } : {}),
+      ...(newProdAvailablePieces !== undefined ? { availablePieces: newProdAvailablePieces } : {}),
+      ...(newProdSoldOut || newProdAvailablePieces === 0 ? { soldOut: true } : {}),
     };
 
     updateDraft((prev) => ({
@@ -372,6 +665,9 @@ export function HomepageEditor({
       },
     }));
     setNewProdName('');
+    setNewProdDiscountPct(0);
+    setNewProdAvailablePieces(undefined);
+    setNewProdSoldOut(false);
     setNewProdImageUrl('');
     setAddRunwayOpen(false);
     onNotify(`Added "${created.name}". Click Publish Changes to make it live.`);
@@ -399,6 +695,9 @@ export function HomepageEditor({
       priceStr: formatMoney(Math.round(numPrice)),
       imageUrl: newShelfImageUrl,
       story: newShelfStory.trim() || 'Uploaded via LINØX Admin.',
+      ...(newShelfDiscountPct > 0 ? { discountPct: clampDiscountPct(newShelfDiscountPct) } : {}),
+      ...(newShelfAvailablePieces !== undefined ? { availablePieces: newShelfAvailablePieces } : {}),
+      ...(newShelfSoldOut || newShelfAvailablePieces === 0 ? { soldOut: true } : {}),
     };
 
     updateDraft((prev) => ({
@@ -409,6 +708,9 @@ export function HomepageEditor({
       },
     }));
     setNewShelfName('');
+    setNewShelfDiscountPct(0);
+    setNewShelfAvailablePieces(undefined);
+    setNewShelfSoldOut(false);
     setNewShelfStory('');
     setNewShelfImageUrl('');
     setAddShelfOpen(false);
@@ -439,6 +741,7 @@ export function HomepageEditor({
             [
               { key: 'all', label: 'All Pieces', val: catalogKpis.total, sub: 'In selected section', tone: '' },
               { key: 'priced', label: 'Priced & Live', val: catalogKpis.priced, sub: 'Ready for checkout', tone: 'ok' },
+              { key: 'discounted', label: 'Discounted', val: catalogKpis.discounted, sub: 'Active sale %', tone: 'ok' },
               {
                 key: 'unpriced',
                 label: 'Needs Price (₦0)',
@@ -446,7 +749,8 @@ export function HomepageEditor({
                 sub: 'Blocked until priced',
                 tone: catalogKpis.unpriced > 0 ? 'warn' : '',
               },
-              { key: 'soldout', label: 'Sold Out', val: catalogKpis.soldOut, sub: 'Hidden from bag', tone: 'err' },
+              { key: 'soldout', label: 'Sold Out', val: catalogKpis.soldOut, sub: 'Blocked from bag', tone: 'err' },
+              { key: 'archived', label: 'Archived', val: catalogKpis.archived, sub: 'Hidden from store', tone: 'muted' },
             ] as const
           ).map((kpi) => (
             <button
@@ -550,7 +854,7 @@ export function HomepageEditor({
               </div>
 
               <p className="adm-helper-line">
-                Editing any price here automatically syncs matching items across Runway, New Arrivals, Jorts &amp; Trousers when you click <strong>Publish Changes</strong>.
+                Editing any price or discount here automatically syncs matching items across Runway, New Arrivals, Jorts &amp; Trousers when you click <strong>Publish Changes</strong>.
               </p>
 
               {filteredRailRows.length === 0 ? (
@@ -572,10 +876,14 @@ export function HomepageEditor({
                 <div className="adm-catalog-list">
                   {filteredRailRows.map(({ catKey, catLabel, idx, item, priceNum }) => {
                     const needsPrice = priceNum <= 0;
-                    const soldOut = Boolean(item.soldOut);
+                    const soldOut = isItemSoldOut(item);
+                    const discountPct = clampDiscountPct(item.discountPct);
+                    const discountedPrice = getDiscountedPrice(priceNum, discountPct);
+                    const archived = Boolean(item.archived);
+                    const availableSizesSet = new Set(item.availableSizes ?? RAIL_SIZES);
                     return (
                       <div
-                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}`}
+                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}${archived ? ' is-archived' : ''}`}
                         key={`${catKey}-${idx}`}
                       >
                         <div className="adm-row-thumb">
@@ -614,10 +922,56 @@ export function HomepageEditor({
                                 {item.colorways.length} colorway{item.colorways.length === 1 ? '' : 's'}
                               </span>
                             )}
-                            {needsPrice && (
+                            {discountPct > 0 && priceNum > 0 && (
+                              <span className="adm-badge adm-badge--discount">
+                                -{discountPct}% → {formatMoney(discountedPrice)}
+                              </span>
+                            )}
+                            {!soldOut && typeof item.availablePieces === 'number' && (
+                              <span className="adm-badge">
+                                {item.availablePieces} {item.availablePieces === 1 ? 'pc' : 'pcs'} left
+                              </span>
+                            )}
+                            {archived && <span className="adm-badge adm-badge--archived">Archived</span>}
+                            {needsPrice && !archived && (
                               <span className="adm-badge adm-badge--processing">Needs price</span>
                             )}
                           </div>
+                          <SizeAvailabilityPills
+                            sizes={RAIL_SIZES}
+                            label={item.name}
+                            isAvailable={(sz) => availableSizesSet.has(sz)}
+                            onToggle={(sz) => {
+                              updateDraft((p) => ({
+                                ...p,
+                                railCategories: {
+                                  ...p.railCategories,
+                                  [catKey]: {
+                                    ...p.railCategories[catKey],
+                                    items: p.railCategories[catKey].items.map((it, i) => {
+                                      if (i !== idx) return it;
+                                      const current = new Set(it.availableSizes ?? RAIL_SIZES);
+                                      if (current.has(sz)) current.delete(sz);
+                                      else current.add(sz);
+                                      const normalizedSizes = normalizeAvailableSizes(
+                                        Array.from(current),
+                                        RAIL_SIZES
+                                      );
+                                      const next: RailItem = { ...it };
+                                      if (normalizedSizes !== undefined) next.availableSizes = normalizedSizes;
+                                      else delete next.availableSizes;
+                                      if (Array.isArray(normalizedSizes) && normalizedSizes.length === 0) {
+                                        next.soldOut = true;
+                                      } else if (next.availablePieces !== 0) {
+                                        delete next.soldOut;
+                                      }
+                                      return next;
+                                    }),
+                                  },
+                                },
+                              }));
+                            }}
+                          />
                         </div>
 
                         <div className="adm-row-controls">
@@ -647,11 +1001,10 @@ export function HomepageEditor({
                             />
                           </label>
 
-                          <button
-                            type="button"
-                            className={`adm-stock-toggle${soldOut ? ' is-soldout' : ' is-in'}`}
-                            aria-pressed={soldOut}
-                            onClick={() =>
+                          <DiscountSelect
+                            value={discountPct}
+                            label={item.name}
+                            onChange={(nextPct) =>
                               updateDraft((p) => ({
                                 ...p,
                                 railCategories: {
@@ -659,14 +1012,89 @@ export function HomepageEditor({
                                   [catKey]: {
                                     ...p.railCategories[catKey],
                                     items: p.railCategories[catKey].items.map((it, i) =>
-                                      i === idx ? { ...it, soldOut: !soldOut } : it
+                                      i === idx ? setOptionalDiscountField(it, nextPct) : it
                                     ),
                                   },
                                 },
                               }))
                             }
+                          />
+
+                          <AvailabilitySelect
+                            soldOut={soldOut}
+                            availablePieces={item.availablePieces}
+                            label={item.name}
+                            onChange={({ soldOut: nextSold, availablePieces: nextPieces }) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                railCategories: {
+                                  ...p.railCategories,
+                                  [catKey]: {
+                                    ...p.railCategories[catKey],
+                                    items: p.railCategories[catKey].items.map((it, i) =>
+                                      i === idx ? applyAvailabilityPatch(it, nextSold, nextPieces) : it
+                                    ),
+                                  },
+                                },
+                              }))
+                            }
+                          />
+
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn--sm"
+                            onClick={() => {
+                              const nextArchived = !archived;
+                              updateDraft((p) => ({
+                                ...p,
+                                railCategories: {
+                                  ...p.railCategories,
+                                  [catKey]: {
+                                    ...p.railCategories[catKey],
+                                    items: p.railCategories[catKey].items.map((it, i) => {
+                                      if (i !== idx) return it;
+                                      const next: RailItem = { ...it };
+                                      if (nextArchived) next.archived = true;
+                                      else delete next.archived;
+                                      return next;
+                                    }),
+                                  },
+                                },
+                              }));
+                              onNotify(
+                                nextArchived
+                                  ? `Archived "${item.name}". Click Publish Changes to update the live store.`
+                                  : `Restored "${item.name}". Click Publish Changes to make it live.`
+                              );
+                            }}
                           >
-                            {soldOut ? 'Sold out' : 'In stock'}
+                            {archived ? 'Restore' : 'Archive'}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn--sm adm-btn--danger"
+                            onClick={() => {
+                              if (
+                                typeof window !== 'undefined' &&
+                                !window.confirm(`Delete "${item.name}" from ${catLabel}?`)
+                              ) {
+                                return;
+                              }
+                              updateDraft((p) => ({
+                                ...p,
+                                railCategories: {
+                                  ...p.railCategories,
+                                  [catKey]: {
+                                    ...p.railCategories[catKey],
+                                    items: p.railCategories[catKey].items.filter((_, i) => i !== idx),
+                                  },
+                                },
+                              }));
+                              onNotify(`Deleted "${item.name}". Click Publish Changes to update the live store.`);
+                            }}
+                          >
+                            Delete
                           </button>
                         </div>
                       </div>
@@ -776,6 +1204,28 @@ export function HomepageEditor({
                     value={newShelfStory}
                     onChange={(e) => setNewShelfStory(e.target.value)}
                   />
+                  <div className="adm-field-row">
+                    <div className="adm-field">
+                      <span className="adm-field-label">Discount</span>
+                      <DiscountSelect
+                        value={newShelfDiscountPct}
+                        label="new shelf item"
+                        onChange={setNewShelfDiscountPct}
+                      />
+                    </div>
+                    <div className="adm-field">
+                      <span className="adm-field-label">Available Pieces</span>
+                      <AvailabilitySelect
+                        soldOut={newShelfSoldOut}
+                        availablePieces={newShelfAvailablePieces}
+                        label="new shelf item"
+                        onChange={({ soldOut: s, availablePieces: pcs }) => {
+                          setNewShelfSoldOut(s);
+                          setNewShelfAvailablePieces(pcs);
+                        }}
+                      />
+                    </div>
+                  </div>
                   <div>
                     <button
                       type="submit"
@@ -807,10 +1257,15 @@ export function HomepageEditor({
                   {filteredShelfItems.map(({ item, idx }) => {
                     const priceNum = parseNairaPrice(item.price);
                     const needsPrice = priceNum <= 0;
-                    const soldOut = Boolean(item.soldOut);
+                    const soldOut = isItemSoldOut(item);
+                    const discountPct = clampDiscountPct(item.discountPct);
+                    const discountedPrice = getDiscountedPrice(priceNum, discountPct);
+                    const archived = Boolean(item.archived);
+                    const deptSizes = SHELF_DEPT_SIZES[shelfDept];
+                    const availSet = new Set(item.availableSizes ?? deptSizes);
                     return (
                       <div
-                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}`}
+                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}${archived ? ' is-archived' : ''}`}
                         key={item.id}
                       >
                         <div className="adm-row-thumb">
@@ -853,11 +1308,54 @@ export function HomepageEditor({
                               }))
                             }
                           />
-                          {needsPrice && (
-                            <div className="adm-badge-row">
+                          <div className="adm-badge-row">
+                            {discountPct > 0 && priceNum > 0 && (
+                              <span className="adm-badge adm-badge--discount">
+                                -{discountPct}% → {formatMoney(discountedPrice)}
+                              </span>
+                            )}
+                            {!soldOut && typeof item.availablePieces === 'number' && (
+                              <span className="adm-badge">
+                                {item.availablePieces} {item.availablePieces === 1 ? 'pc' : 'pcs'} left
+                              </span>
+                            )}
+                            {archived && <span className="adm-badge adm-badge--archived">Archived</span>}
+                            {needsPrice && !archived && (
                               <span className="adm-badge adm-badge--processing">Needs price</span>
-                            </div>
-                          )}
+                            )}
+                          </div>
+                          <SizeAvailabilityPills
+                            sizes={deptSizes}
+                            label={item.name}
+                            isAvailable={(sz) => availSet.has(sz)}
+                            onToggle={(sz) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                shelfProducts: {
+                                  ...p.shelfProducts,
+                                  [shelfDept]: p.shelfProducts[shelfDept].map((it, i) => {
+                                    if (i !== idx) return it;
+                                    const current = new Set(it.availableSizes ?? deptSizes);
+                                    if (current.has(sz)) current.delete(sz);
+                                    else current.add(sz);
+                                    const normalizedSizes = normalizeAvailableSizes(
+                                      Array.from(current),
+                                      deptSizes
+                                    );
+                                    const next: ShelfProduct = { ...it };
+                                    if (normalizedSizes !== undefined) next.availableSizes = normalizedSizes;
+                                    else delete next.availableSizes;
+                                    if (Array.isArray(normalizedSizes) && normalizedSizes.length === 0) {
+                                      next.soldOut = true;
+                                    } else if (next.availablePieces !== 0) {
+                                      delete next.soldOut;
+                                    }
+                                    return next;
+                                  }),
+                                },
+                              }))
+                            }
+                          />
                         </div>
 
                         <div className="adm-row-controls">
@@ -890,40 +1388,88 @@ export function HomepageEditor({
                             />
                           </label>
 
-                          <button
-                            type="button"
-                            className={`adm-stock-toggle${soldOut ? ' is-soldout' : ' is-in'}`}
-                            aria-pressed={soldOut}
-                            onClick={() =>
+                          <DiscountSelect
+                            value={discountPct}
+                            label={item.name}
+                            onChange={(nextPct) =>
                               updateDraft((p) => ({
                                 ...p,
                                 shelfProducts: {
                                   ...p.shelfProducts,
                                   [shelfDept]: p.shelfProducts[shelfDept].map((it, i) =>
-                                    i === idx ? { ...it, soldOut: !soldOut } : it
+                                    i === idx ? setOptionalDiscountField(it, nextPct) : it
                                   ),
                                 },
                               }))
                             }
+                          />
+
+                          <AvailabilitySelect
+                            soldOut={soldOut}
+                            availablePieces={item.availablePieces}
+                            label={item.name}
+                            onChange={({ soldOut: nextSold, availablePieces: nextPieces }) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                shelfProducts: {
+                                  ...p.shelfProducts,
+                                  [shelfDept]: p.shelfProducts[shelfDept].map((it, i) =>
+                                    i === idx ? applyAvailabilityPatch(it, nextSold, nextPieces) : it
+                                  ),
+                                },
+                              }))
+                            }
+                          />
+
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn--sm"
+                            onClick={() => {
+                              const nextArchived = !archived;
+                              updateDraft((p) => ({
+                                ...p,
+                                shelfProducts: {
+                                  ...p.shelfProducts,
+                                  [shelfDept]: p.shelfProducts[shelfDept].map((it, i) => {
+                                    if (i !== idx) return it;
+                                    const next: ShelfProduct = { ...it };
+                                    if (nextArchived) next.archived = true;
+                                    else delete next.archived;
+                                    return next;
+                                  }),
+                                },
+                              }));
+                              onNotify(
+                                nextArchived
+                                  ? `Archived "${item.name}". Click Publish Changes to update the live store.`
+                                  : `Restored "${item.name}". Click Publish Changes to make it live.`
+                              );
+                            }}
                           >
-                            {soldOut ? 'Sold out' : 'In stock'}
+                            {archived ? 'Restore' : 'Archive'}
                           </button>
 
                           <button
                             type="button"
                             className="adm-btn adm-btn--sm adm-btn--danger"
-                            disabled={draft.shelfProducts[shelfDept].length <= 1}
-                            onClick={() =>
+                            onClick={() => {
+                              if (
+                                typeof window !== 'undefined' &&
+                                !window.confirm(`Delete "${item.name}" from ${shelfDept}?`)
+                              ) {
+                                return;
+                              }
                               updateDraft((p) => ({
                                 ...p,
                                 shelfProducts: {
                                   ...p.shelfProducts,
                                   [shelfDept]: p.shelfProducts[shelfDept].filter((_, i) => i !== idx),
                                 },
-                              }))
-                            }
+                              }));
+                              onNotify(`Deleted "${item.name}". Click Publish Changes to update the live store.`);
+                            }}
                           >
-                            Remove
+                            Delete
                           </button>
                         </div>
                       </div>
@@ -1039,6 +1585,28 @@ export function HomepageEditor({
                       className="adm-mini-preview"
                     />
                   )}
+                  <div className="adm-field-row">
+                    <div className="adm-field">
+                      <span className="adm-field-label">Discount</span>
+                      <DiscountSelect
+                        value={newProdDiscountPct}
+                        label="new runway product"
+                        onChange={setNewProdDiscountPct}
+                      />
+                    </div>
+                    <div className="adm-field">
+                      <span className="adm-field-label">Available Pieces</span>
+                      <AvailabilitySelect
+                        soldOut={newProdSoldOut}
+                        availablePieces={newProdAvailablePieces}
+                        label="new runway product"
+                        onChange={({ soldOut: s, availablePieces: pcs }) => {
+                          setNewProdSoldOut(s);
+                          setNewProdAvailablePieces(pcs);
+                        }}
+                      />
+                    </div>
+                  </div>
                   <div>
                     <button
                       type="submit"
@@ -1071,10 +1639,13 @@ export function HomepageEditor({
                     const isPinned = pinnedProductIds.has(prod.id);
                     const priceNum = parseNairaPrice(prod.price);
                     const needsPrice = priceNum <= 0;
-                    const soldOut = Boolean(prod.soldOut);
+                    const soldOut = isItemSoldOut(prod);
+                    const discountPct = clampDiscountPct(prod.discountPct);
+                    const discountedPrice = getDiscountedPrice(priceNum, discountPct);
+                    const archived = Boolean(prod.archived);
                     return (
                       <div
-                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}`}
+                        className={`adm-price-row${needsPrice ? ' is-unpriced' : ''}${soldOut ? ' is-soldout' : ''}${archived ? ' is-archived' : ''}`}
                         key={prod.id}
                       >
                         <div className="adm-row-thumb">
@@ -1100,10 +1671,53 @@ export function HomepageEditor({
                           <div className="adm-badge-row">
                             <span className="adm-badge">{prod.vendor}</span>
                             {isPinned && <span className="adm-badge adm-badge--ready">Pinned on Runway</span>}
-                            {needsPrice && (
+                            {discountPct > 0 && priceNum > 0 && (
+                              <span className="adm-badge adm-badge--discount">
+                                -{discountPct}% → {formatMoney(discountedPrice)}
+                              </span>
+                            )}
+                            {!soldOut && typeof prod.availablePieces === 'number' && (
+                              <span className="adm-badge">
+                                {prod.availablePieces} {prod.availablePieces === 1 ? 'pc' : 'pcs'} left
+                              </span>
+                            )}
+                            {archived && <span className="adm-badge adm-badge--archived">Archived</span>}
+                            {needsPrice && !archived && (
                               <span className="adm-badge adm-badge--processing">Needs price</span>
                             )}
                           </div>
+                          {prod.sizes.length > 0 && (
+                            <SizeAvailabilityPills
+                              sizes={prod.sizes}
+                              label={prod.name}
+                              isAvailable={(sz) =>
+                                prod.variants.some((v) => v.a && v.o[0] === sz)
+                              }
+                              onToggle={(sz) =>
+                                updateDraft((p) => {
+                                  const currentProd = p.runwayProducts[prod.id];
+                                  if (!currentProd) return p;
+                                  const nextVariants = currentProd.variants.map((v) =>
+                                    v.o[0] === sz ? { ...v, a: !v.a } : v
+                                  );
+                                  const allOff = nextVariants.length > 0 && nextVariants.every((v) => !v.a);
+                                  const nextProd: RunwayProduct = {
+                                    ...currentProd,
+                                    variants: nextVariants,
+                                  };
+                                  if (allOff) nextProd.soldOut = true;
+                                  else if (nextProd.availablePieces !== 0) delete nextProd.soldOut;
+                                  return {
+                                    ...p,
+                                    runwayProducts: {
+                                      ...p.runwayProducts,
+                                      [prod.id]: nextProd,
+                                    },
+                                  };
+                                })
+                              }
+                            />
+                          )}
                         </div>
 
                         <div className="adm-row-controls">
@@ -1132,22 +1746,34 @@ export function HomepageEditor({
                             />
                           </label>
 
-                          <button
-                            type="button"
-                            className={`adm-stock-toggle${soldOut ? ' is-soldout' : ' is-in'}`}
-                            aria-pressed={soldOut}
-                            onClick={() =>
+                          <DiscountSelect
+                            value={discountPct}
+                            label={prod.name}
+                            onChange={(nextPct) =>
                               updateDraft((p) => ({
                                 ...p,
                                 runwayProducts: {
                                   ...p.runwayProducts,
-                                  [prod.id]: { ...prod, soldOut: !soldOut },
+                                  [prod.id]: setOptionalDiscountField(prod, nextPct),
                                 },
                               }))
                             }
-                          >
-                            {soldOut ? 'Sold out' : 'In stock'}
-                          </button>
+                          />
+
+                          <AvailabilitySelect
+                            soldOut={soldOut}
+                            availablePieces={prod.availablePieces}
+                            label={prod.name}
+                            onChange={({ soldOut: nextSold, availablePieces: nextPieces }) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                runwayProducts: {
+                                  ...p.runwayProducts,
+                                  [prod.id]: applyAvailabilityPatch(prod, nextSold, nextPieces),
+                                },
+                              }))
+                            }
+                          />
 
                           <label className="adm-btn adm-btn--sm" style={{ cursor: 'pointer' }}>
                             {uploadingKey === `rp-${prod.id}` ? 'Uploading…' : 'Photo'}
@@ -1174,20 +1800,62 @@ export function HomepageEditor({
 
                           <button
                             type="button"
-                            className="adm-btn adm-btn--sm adm-btn--danger"
-                            disabled={isPinned || runwayProductList.length <= 1}
-                            title={
-                              isPinned
-                                ? 'Unpin this piece from Runway Looks before deleting'
-                                : 'Delete product'
-                            }
-                            onClick={() =>
+                            className="adm-btn adm-btn--sm"
+                            onClick={() => {
+                              const nextArchived = !archived;
                               updateDraft((p) => {
-                                const next = { ...p.runwayProducts };
-                                delete next[prod.id];
-                                return { ...p, runwayProducts: next };
-                              })
-                            }
+                                const currentProd = p.runwayProducts[prod.id];
+                                if (!currentProd) return p;
+                                const nextProd: RunwayProduct = { ...currentProd };
+                                if (nextArchived) nextProd.archived = true;
+                                else delete nextProd.archived;
+                                return {
+                                  ...p,
+                                  runwayProducts: {
+                                    ...p.runwayProducts,
+                                    [prod.id]: nextProd,
+                                  },
+                                };
+                              });
+                              onNotify(
+                                nextArchived
+                                  ? `Archived "${prod.name}". Click Publish Changes to update the live store.`
+                                  : `Restored "${prod.name}". Click Publish Changes to make it live.`
+                              );
+                            }}
+                          >
+                            {archived ? 'Restore' : 'Archive'}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="adm-btn adm-btn--sm adm-btn--danger"
+                            onClick={() => {
+                              const confirmMsg = isPinned
+                                ? `Delete "${prod.name}"? It will also be unpinned from Runway Looks.`
+                                : `Delete "${prod.name}"?`;
+                              if (typeof window !== 'undefined' && !window.confirm(confirmMsg)) {
+                                return;
+                              }
+                              updateDraft((p) => {
+                                const nextRunway = { ...p.runwayProducts };
+                                delete nextRunway[prod.id];
+                                const nextLooks = p.looks.map((lk) => ({
+                                  ...lk,
+                                  pins: lk.pins.filter((pin) => pin.productId !== prod.id),
+                                }));
+                                const nextDeleted = Array.from(
+                                  new Set([...(p.deletedProductIds ?? []), prod.id])
+                                );
+                                return {
+                                  ...p,
+                                  runwayProducts: nextRunway,
+                                  looks: nextLooks,
+                                  deletedProductIds: nextDeleted,
+                                };
+                              });
+                              onNotify(`Deleted "${prod.name}". Click Publish Changes to update the live store.`);
+                            }}
                           >
                             Delete
                           </button>
@@ -1505,7 +2173,6 @@ export function HomepageEditor({
                       <button
                         type="button"
                         className="adm-btn adm-btn--sm adm-btn--danger"
-                        disabled={activeLook.pins.length <= 1}
                         aria-label={`Remove pin ${pIdx + 1}`}
                         onClick={() =>
                           updateDraft((p) => ({

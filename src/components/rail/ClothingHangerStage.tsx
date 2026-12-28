@@ -2,9 +2,16 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RAIL_POLY } from '@/lib/catalog';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import {
+  formatAvailablePiecesLabel,
+  isItemSoldOut,
+  isSizeAvailableForItem,
+} from '@/lib/product-availability';
 import { resolveGarmentFaceUrl } from '@/lib/collection-gallery';
 import type { RailCategoryKey, RailItem } from '@/types/catalog';
 import {
+  parseRailPrice,
   RAIL_BW,
   RAIL_CH,
   RAIL_CW,
@@ -321,7 +328,16 @@ export function ClothingHangerStage({
           ? clampVal(RAIL_CX + relativeSlot(activeHov) * RAIL_SLOT, 380, 1120)
           : clampVal(RAIL_CX + relativeSlot(activeHov) * RAIL_SLOT, 220, 1280)
       : RAIL_CX;
-  const capSoldOut = Boolean(capItem?.soldOut);
+  const capSoldOut = isItemSoldOut(capItem);
+  const capBasePrice = capItem ? parseRailPrice(capItem.price) : 0;
+  const capDiscountPct = clampDiscountPct(capItem?.discountPct);
+  const capHasDiscount = capDiscountPct > 0 && capBasePrice > 0;
+  const capEffectivePriceStr = capItem
+    ? capHasDiscount
+      ? formatMoney(getDiscountedPrice(capBasePrice, capDiscountPct))
+      : capItem.price
+    : '';
+  const capPiecesLabel = formatAvailablePiecesLabel(capItem?.availablePieces, capSoldOut);
 
   return (
     <div
@@ -419,24 +435,41 @@ export function ClothingHangerStage({
           <div className="oc-cap-head">
             <b data-oc-cap-name>{capItem?.name ?? ''}</b>
             <span data-oc-cap-price>
-              {capItem ? (capItem.soldOut ? `${capItem.price} · Sold out` : capItem.price) : ''}
+              {capItem ? (
+                <>
+                  {capHasDiscount && (
+                    <>
+                      <s className="oc-price-orig">{capItem.price}</s>{' '}
+                    </>
+                  )}
+                  {capEffectivePriceStr}
+                  {capHasDiscount && <span className="oc-discount-tag"> -{capDiscountPct}%</span>}
+                  {capSoldOut ? ' · Sold out' : capPiecesLabel ? ` · ${capPiecesLabel}` : ''}
+                </>
+              ) : (
+                ''
+              )}
             </span>
           </div>
           <div className="oc-cap-sizes" role="group" aria-label="Quick size">
-            {RAIL_SIZES.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                className={`oc-cap-size${selectedSize === sz ? ' is-on' : ''}`}
-                aria-pressed={selectedSize === sz}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectSize(sz);
-                }}
-              >
-                {sz}
-              </button>
-            ))}
+            {RAIL_SIZES.map((sz) => {
+              const sizeAvail = capItem ? isSizeAvailableForItem(sz, capItem) : true;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  disabled={!sizeAvail}
+                  className={`oc-cap-size${selectedSize === sz && sizeAvail ? ' is-on' : ''}${!sizeAvail ? ' is-unavailable' : ''}`}
+                  aria-pressed={selectedSize === sz && sizeAvail}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (sizeAvail) onSelectSize(sz);
+                  }}
+                >
+                  {sz}
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"

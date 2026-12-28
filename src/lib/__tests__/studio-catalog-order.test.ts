@@ -35,4 +35,17 @@ describe('catalog ordering', () => {
     const sorted = sortByOrder([stored(3, 'c'), stored(-1, 'a'), stored(0, 'b')]);
     expect(sorted.map((d) => d.product.key)).toEqual(['a', 'b', 'c']);
   });
+
+  it('does not re-seed tombstoned built-in products', () => {
+    const tombstoned: StoredStudioProduct = {
+      order: 0,
+      product: {
+        ...normalizeLegacyProduct(MAISON_PRODUCTS[0], NOW),
+        deleted: true,
+        published: false,
+      },
+    };
+    const docs = missingBuiltinDocs([tombstoned], MAISON_PRODUCTS.slice(0, 2), NOW);
+    expect(docs.map((d) => d.product.key)).toEqual([MAISON_PRODUCTS[1].key]);
+  });
 });

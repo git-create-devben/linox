@@ -24,6 +24,12 @@ export interface RunwayProduct {
   url: string;
   /** Admin switch: the whole piece is sold out, whatever the per-size flags say. */
   soldOut?: boolean;
+  /** Optional per-product discount percentage (0..90). */
+  discountPct?: number;
+  /** Optional exact remaining piece count; undefined means unlimited stock. */
+  availablePieces?: number;
+  /** When true, hidden from the live storefront and blocked from checkout. */
+  archived?: boolean;
 }
 
 export interface RunwayPin {
@@ -67,6 +73,10 @@ export interface RailItem {
   backImageUrl?: string;
   colorways?: RailColorVariant[];
   soldOut?: boolean;
+  discountPct?: number;
+  availablePieces?: number;
+  availableSizes?: string[];
+  archived?: boolean;
 }
 
 export interface RailCategory {

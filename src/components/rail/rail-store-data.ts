@@ -19,6 +19,12 @@ export interface StoreDepartmentMeta {
   subTabs: readonly SubTabOption[];
 }
 
+export const SHELF_DEPT_SIZES: Record<'caps' | 'bags' | 'shoes', readonly string[]> = {
+  caps: ['S/M', 'M/L', 'OS'],
+  bags: ['24L', '32L', 'OS'],
+  shoes: ['40', '41', '42', '43', '44'],
+};
+
 export interface ShelfProduct {
   id: string;
   dept: 'caps' | 'bags' | 'shoes';
@@ -31,6 +37,10 @@ export interface ShelfProduct {
   blendMultiply?: boolean;
   story: string;
   soldOut?: boolean;
+  discountPct?: number;
+  availablePieces?: number;
+  availableSizes?: string[];
+  archived?: boolean;
 }
 
 export const STORE_DEPARTMENTS: readonly StoreDepartmentMeta[] = [

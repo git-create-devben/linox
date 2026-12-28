@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/SiteHeader';
 import { StylingBagProvider } from '@/context/StylingBagContext';
 import { getStoreCatalog } from '@/lib/catalog';
 import { getHomePageConfig } from '@/lib/homepage-store';
+import { filterPublicHomePageConfig } from '@/lib/product-availability';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,27 +15,31 @@ export default async function HomePage() {
     getStoreCatalog(),
     getHomePageConfig(),
   ]);
+  const publicConfig = filterPublicHomePageConfig(homeConfig);
 
   return (
     <StylingBagProvider
-      products={homeConfig.runwayProducts}
-      runwayLooks={homeConfig.looks}
-      bundleDiscountPct={homeConfig.hero.bundleDiscountPct}
+      products={publicConfig.runwayProducts}
+      runwayLooks={publicConfig.looks}
+      bundleDiscountPct={publicConfig.hero.bundleDiscountPct}
     >
       <SiteHeader />
-      <AnnouncementTag announcement={homeConfig.announcement} />
+      <AnnouncementTag announcement={publicConfig.announcement} />
       <main>
         <RunwaySection
-          looks={homeConfig.looks}
-          products={homeConfig.runwayProducts}
-          heroConfig={homeConfig.hero}
+          looks={publicConfig.looks}
+          products={publicConfig.runwayProducts}
+          heroConfig={publicConfig.hero}
         />
-        <NewArrivalsSection products={homeConfig.runwayProducts} />
+        <NewArrivalsSection
+          products={publicConfig.runwayProducts}
+          deletedProductIds={homeConfig.deletedProductIds}
+        />
         <ClothingRailSection
           sheetUrl={catalog.railSheetUrl}
-          categories={homeConfig.railCategories}
-          storefrontConfig={homeConfig.storefront}
-          shelfProducts={homeConfig.shelfProducts}
+          categories={publicConfig.railCategories}
+          storefrontConfig={publicConfig.storefront}
+          shelfProducts={publicConfig.shelfProducts}
         />
       </main>
     </StylingBagProvider>

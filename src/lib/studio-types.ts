@@ -56,6 +56,10 @@ export interface StudioProduct extends MaisonProduct {
   published: boolean;
   budgetEligible: boolean;
   maxBudgetTier: number;
+  discountPct?: number;
+  availablePieces?: number;
+  archived?: boolean;
+  deleted?: boolean;
   assets: StudioProductAssets;
   processing: StudioProductProcessing;
   createdAt: string;
@@ -169,7 +173,14 @@ export function normalizeStudioProduct(product: StudioProduct): StudioProduct {
     swatches: Array.isArray(model?.swatches) ? model.swatches : [legacy.col ?? '#30343A'],
   };
   const base = normalizeLegacyProduct({ ...product, tags, model3d });
-  return {
+  const rawPct = Number(product.discountPct);
+  const discountPct = Number.isFinite(rawPct) && rawPct > 0 ? Math.min(90, Math.round(rawPct)) : undefined;
+  const rawPieces = product.availablePieces;
+  const numPieces = rawPieces === null || rawPieces === undefined ? NaN : Number(rawPieces);
+  const availablePieces = Number.isFinite(numPieces)
+    ? Math.max(0, Math.min(9999, Math.floor(numPieces)))
+    : undefined;
+  const normalized: StudioProduct = {
     ...base, ...product, tags, model3d,
     store: product.store ?? 'linox', storeLabel: product.storeLabel ?? 'LINØX',
     c: product.c ?? 0, r: product.r ?? 0,
@@ -177,4 +188,13 @@ export function normalizeStudioProduct(product: StudioProduct): StudioProduct {
     assets: { ...base.assets, ...product.assets, spinFrames: Array.isArray(product.assets?.spinFrames) ? product.assets.spinFrames : [], overrides: product.assets?.overrides ?? {} },
     processing: { ...base.processing, ...product.processing },
   };
+  if (discountPct !== undefined) normalized.discountPct = discountPct;
+  else delete normalized.discountPct;
+  if (availablePieces !== undefined) normalized.availablePieces = availablePieces;
+  else delete normalized.availablePieces;
+  if (product.archived === true) normalized.archived = true;
+  else delete normalized.archived;
+  if (product.deleted === true) normalized.deleted = true;
+  else delete normalized.deleted;
+  return normalized;
 }

@@ -2,6 +2,8 @@ import sharp from 'sharp';
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
 import { cleanAndCropGarment } from '@/lib/asset-processor';
+import { clampDiscountPct } from '@/lib/money';
+import { normalizeAvailablePieces } from '@/lib/product-availability';
 import {
   MAISON_CAT_ORDER,
   type MaisonCategoryKey,
@@ -196,29 +198,49 @@ export async function PATCH(
       budgetEligible?: boolean;
       maxBudgetTier?: number;
       published?: boolean;
+      archived?: boolean;
+      discountPct?: number | null;
+      availablePieces?: number | null;
       clearOverrides?: boolean;
     };
 
-    const updated = await updateStudioProduct(key, (p) => ({
-      ...p,
-      name: body.name?.trim() || p.name,
-      price:
-        typeof body.price === 'number' && Number.isFinite(body.price) && body.price >= 0
-          ? Number(body.price.toFixed(2))
-          : p.price,
-      cat: body.cat && MAISON_CAT_ORDER.includes(body.cat) ? body.cat : p.cat,
-      gender: body.gender === 'male' || body.gender === 'female' ? body.gender : p.gender,
-      storeLabel: body.storeLabel?.trim() || p.storeLabel,
-      tags: Array.isArray(body.tags) ? body.tags : p.tags,
-      budgetEligible:
-        typeof body.budgetEligible === 'boolean' ? body.budgetEligible : p.budgetEligible,
-      maxBudgetTier:
-        typeof body.maxBudgetTier === 'number' && body.maxBudgetTier > 0
-          ? body.maxBudgetTier
-          : p.maxBudgetTier,
-      published: typeof body.published === 'boolean' ? body.published : p.published,
-      assets: body.clearOverrides ? { ...p.assets, overrides: {} } : p.assets,
-    }));
+    const updated = await updateStudioProduct(key, (p) => {
+      const next: typeof p = {
+        ...p,
+        name: body.name?.trim() || p.name,
+        price:
+          typeof body.price === 'number' && Number.isFinite(body.price) && body.price >= 0
+            ? Number(body.price.toFixed(2))
+            : p.price,
+        cat: body.cat && MAISON_CAT_ORDER.includes(body.cat) ? body.cat : p.cat,
+        gender: body.gender === 'male' || body.gender === 'female' ? body.gender : p.gender,
+        storeLabel: body.storeLabel?.trim() || p.storeLabel,
+        tags: Array.isArray(body.tags) ? body.tags : p.tags,
+        budgetEligible:
+          typeof body.budgetEligible === 'boolean' ? body.budgetEligible : p.budgetEligible,
+        maxBudgetTier:
+          typeof body.maxBudgetTier === 'number' && body.maxBudgetTier > 0
+            ? body.maxBudgetTier
+            : p.maxBudgetTier,
+        published: typeof body.published === 'boolean' ? body.published : p.published,
+        assets: body.clearOverrides ? { ...p.assets, overrides: {} } : p.assets,
+      };
+      if (typeof body.archived === 'boolean') {
+        if (body.archived) next.archived = true;
+        else delete next.archived;
+      }
+      if (body.discountPct !== undefined) {
+        const pct = clampDiscountPct(body.discountPct);
+        if (pct > 0) next.discountPct = pct;
+        else delete next.discountPct;
+      }
+      if (body.availablePieces !== undefined) {
+        const pieces = normalizeAvailablePieces(body.availablePieces);
+        if (pieces !== undefined) next.availablePieces = pieces;
+        else delete next.availablePieces;
+      }
+      return next;
+    });
 
     return NextResponse.json({ product: updated });
   } catch (err) {
@@ -243,12 +265,6 @@ export async function DELETE(
   const existing = await getStudioProductByKey(key);
   if (!existing) {
     return NextResponse.json({ error: 'NOT_FOUND', message: 'Product not found' }, { status: 404 });
-  }
-  if (existing.source !== 'admin') {
-    return NextResponse.json(
-      { error: 'FORBIDDEN', message: 'Builtin catalog items cannot be deleted' },
-      { status: 400 }
-    );
   }
 
   const deleted = await deleteStudioProduct(key);

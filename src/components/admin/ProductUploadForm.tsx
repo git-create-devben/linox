@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from 'react';
 import { formatMoney, STUDIO_BUDGET_CAP_NGN } from '@/lib/money';
+import { AVAILABLE_PIECES_PRESETS, DISCOUNT_PRESETS } from '@/lib/product-availability';
 import { useAuth } from '@/context/AuthContext';
 import { adminFetch } from '@/lib/admin-client';
 import {
@@ -37,6 +38,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
   const [gender, setGender] = useState<StudioGender>('female');
   const [cat, setCat] = useState<MaisonCategoryKey>('t');
   const [price, setPrice] = useState('145');
+  const [discountPct, setDiscountPct] = useState('0');
+  const [availablePieces, setAvailablePieces] = useState('');
   const [budgetOverride, setBudgetOverride] = useState<boolean | null>(null);
   const [tags, setTags] = useState('minimal, sharp');
   const [generateSpinFrames, setGenerateSpinFrames] = useState(true);
@@ -87,6 +90,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
       fd.append('gender', gender);
       fd.append('cat', cat);
       fd.append('price', price);
+      if (Number(discountPct) > 0) fd.append('discountPct', discountPct);
+      if (availablePieces !== '') fd.append('availablePieces', availablePieces);
       fd.append('budgetEligible', String(budgetEligible));
       fd.append('maxBudgetTier', String(STUDIO_BUDGET_CAP_NGN));
       fd.append('tags', tags);
@@ -123,6 +128,8 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
       selectPrimaryFile(null);
       setName('');
       setPrice('145');
+      setDiscountPct('0');
+      setAvailablePieces('');
       setBudgetOverride(null);
       setAngleFiles([]);
       setGlbFile(null);
@@ -275,6 +282,40 @@ export function ProductUploadForm({ onCreated, onNotify }: ProductUploadFormProp
               value={storeLabel}
               onChange={(e) => setStoreLabel(e.target.value)}
             />
+          </label>
+        </div>
+
+        <div className="adm-field-row">
+          <label className="adm-field">
+            <span className="adm-field-label">Discount</span>
+            <select
+              className="adm-select"
+              value={discountPct}
+              onChange={(e) => setDiscountPct(e.target.value)}
+            >
+              {DISCOUNT_PRESETS.map((pct) => (
+                <option key={pct} value={String(pct)}>
+                  {pct === 0 ? 'No discount (0%)' : `${pct}% off`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="adm-field">
+            <span className="adm-field-label">Available Pieces</span>
+            <select
+              className="adm-select"
+              value={availablePieces}
+              onChange={(e) => setAvailablePieces(e.target.value)}
+            >
+              <option value="">Unlimited stock</option>
+              {AVAILABLE_PIECES_PRESETS.map((n) => (
+                <option key={n} value={String(n)}>
+                  {n === 1 ? '1 piece available' : `${n} pieces available`}
+                </option>
+              ))}
+              <option value="0">0 pieces (Sold out)</option>
+            </select>
           </label>
         </div>
 

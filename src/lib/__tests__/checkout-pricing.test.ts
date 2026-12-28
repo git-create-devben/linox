@@ -263,4 +263,92 @@ describe('priceCheckout', () => {
     expect(disabled.value.bundleDiscountNaira).toBe(0);
     expect(disabled.value.subtotal).toBe(423500);
   });
+
+  it('applies per-product discounts across all 4 product types and composes with look bundles', () => {
+    const cat = catalog();
+    cat.runwayProducts.jordan = runwayProduct({ price: 200000, discountPct: 25 }); // 150,000
+    cat.runwayProducts.jacket = runwayProduct({
+      id: 'jacket',
+      name: 'Studio Jacket',
+      price: 100000,
+      discountPct: 10, // 90,000
+      variants: [{ id: 2001, a: true, o: ['L'] }],
+    });
+    cat.runwayLooks = [
+      {
+        key: 'look-d',
+        name: 'Look D',
+        description: '',
+        image640: '/a.webp',
+        image1080: '/a.webp',
+        pins: [
+          { productId: 'jordan', x: 20, y: 20 },
+          { productId: 'jacket', x: 60, y: 60 },
+        ],
+      },
+    ];
+    cat.bundleDiscountPct = 10; // 10% off (150,000 + 90,000 = 240,000) -> 24,000
+    cat.railCategories.shirts.items[0].discountPct = 20; // 81,500 -> 65,200
+    cat.shelfProducts.caps[0].discountPct = 50; // 93,000 -> 46,500
+    cat.studioProducts.t1.discountPct = 10; // 45,000.5 -> 40,500.45
+
+    const r = priceCheckout(
+      parse([
+        { type: 'runway', variantId: 1001, quantity: 1 },
+        { type: 'runway', variantId: 2001, quantity: 1 },
+        { type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+        { type: 'shelf', id: 'cap-blue-S/M-BLACK', size: 'S/M', colorway: 'BLACK', quantity: 1 },
+        { type: 'studio', key: 't1', quantity: 1 },
+      ]),
+      cat
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.items.map((i) => i.price)).toEqual([150000, 90000, 65200, 46500, 40500.45]);
+    expect(r.value.bundleDiscountNaira).toBe(24000);
+    // 150000 + 90000 + 65200 + 46500 + 40500.45 - 24000 = 368200.45
+    expect(r.value.amountKobo).toBe(36_820_045);
+  });
+
+  it('rejects archived products across all 4 product types', () => {
+    const cat = catalog();
+    cat.runwayProducts.jordan.archived = true;
+    cat.railCategories.shirts.items[0].archived = true;
+    cat.shelfProducts.caps[0].archived = true;
+    cat.studioProducts.t1.archived = true;
+
+    expect(priceCheckout(parse([{ type: 'runway', variantId: 1001, quantity: 1 }]), cat).ok).toBe(false);
+    expect(
+      priceCheckout(parse([{ type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 }]), cat).ok
+    ).toBe(false);
+    expect(
+      priceCheckout(parse([{ type: 'shelf', id: 'cap-blue-S/M-BLACK', size: 'S/M', colorway: 'BLACK', quantity: 1 }]), cat).ok
+    ).toBe(false);
+    expect(priceCheckout(parse([{ type: 'studio', key: 't1', quantity: 1 }]), cat).ok).toBe(false);
+  });
+
+  it('rejects unavailable sizes and quantities exceeding availablePieces across cart lines', () => {
+    const cat = catalog();
+    cat.railCategories.shirts.items[0].availableSizes = ['L'];
+    cat.shelfProducts.caps[0].availableSizes = ['OS'];
+    expect(
+      priceCheckout(parse([{ type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 }]), cat).ok
+    ).toBe(false);
+    expect(
+      priceCheckout(parse([{ type: 'shelf', id: 'cap-blue-S/M-BLACK', size: 'S/M', colorway: 'BLACK', quantity: 1 }]), cat).ok
+    ).toBe(false);
+
+    // Split across two colorways of the same limited-stock rail item
+    cat.railCategories.shirts.items[0].availableSizes = undefined;
+    cat.railCategories.shirts.items[0].availablePieces = 2;
+    const over = priceCheckout(
+      parse([
+        { type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
+        { type: 'rail', id: 'shirts-0-L-BLACK', size: 'L', colorway: 'BLACK', spriteIndex: 0, quantity: 2 },
+      ]),
+      cat
+    );
+    expect(over.ok).toBe(false);
+    if (!over.ok) expect(over.message).toContain('Only 2 pieces of Skull Tee');
+  });
 });

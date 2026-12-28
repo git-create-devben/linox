@@ -2,7 +2,12 @@
 
 import React from 'react';
 import type { StoreNavigateDetail } from '@/lib/collection-gallery';
-import { formatMoney } from '@/lib/money';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import {
+  firstAvailableSize,
+  formatAvailablePiecesLabel,
+  isItemSoldOut,
+} from '@/lib/product-availability';
 import type { RunwayLook, RunwayProduct } from '@/types/catalog';
 import { RUNWAY_ID_BASE } from './runway-constants';
 
@@ -24,7 +29,10 @@ export function RunwayLookPanel({
 }: RunwayLookPanelProps) {
   const safeDiscount = Math.max(0, Math.min(80, bundleDiscountPct));
   const firstValidCount = looks[0]
-    ? looks[0].pins.filter((pin) => Boolean(products[pin.productId])).length
+    ? looks[0].pins.filter((pin) => {
+        const prod = products[pin.productId];
+        return Boolean(prod && !prod.archived);
+      }).length
     : 0;
 
   const navigateToStorePiece = (
@@ -65,7 +73,10 @@ export function RunwayLookPanel({
         </div>
 
         {looks.map((look, i) => {
-          const validPins = look.pins.filter((pin) => Boolean(products[pin.productId]));
+          const validPins = look.pins.filter((pin) => {
+            const prod = products[pin.productId];
+            return Boolean(prod && !prod.archived);
+          });
           if (validPins.length === 0) {
             return (
               <div
@@ -86,12 +97,12 @@ export function RunwayLookPanel({
           }
           const pieceText = `${validPins.length} ${validPins.length === 1 ? 'piece' : 'pieces'}`;
           // Sold-out pieces can't be bought, so they don't count toward the bundle price.
-          const rawTotal = validPins.reduce(
-            (sum, pin) =>
-              products[pin.productId]?.soldOut ? sum : sum + (products[pin.productId]?.price ?? 0),
-            0
-          );
-          const soldOutCount = validPins.filter((pin) => products[pin.productId]?.soldOut).length;
+          const rawTotal = validPins.reduce((sum, pin) => {
+            const p = products[pin.productId];
+            if (!p || isItemSoldOut(p)) return sum;
+            return sum + getDiscountedPrice(p.price, p.discountPct);
+          }, 0);
+          const soldOutCount = validPins.filter((pin) => isItemSoldOut(products[pin.productId])).length;
           const buyableCount = validPins.length - soldOutCount;
           const activeDiscount = buyableCount >= 2 ? safeDiscount : 0;
           const discountedTotal = rawTotal * (1 - activeDiscount / 100);
@@ -112,7 +123,12 @@ export function RunwayLookPanel({
                 {validPins.map((pin, pIdx) => {
                   const n = pIdx + 1;
                   const prod = products[pin.productId];
-                  const soldOut = Boolean(prod.soldOut);
+                  const soldOut = isItemSoldOut(prod);
+                  const discountPct = clampDiscountPct(prod.discountPct);
+                  const hasDiscount = discountPct > 0 && prod.price > 0;
+                  const effectivePrice = getDiscountedPrice(prod.price, discountPct);
+                  const piecesLabel = formatAvailablePiecesLabel(prod.availablePieces, soldOut);
+                  const defaultSize = firstAvailableSize(prod.sizes, prod);
                   const isExternal = prod.url.startsWith('http');
                   const pickerId = `Picker-${RUNWAY_ID_BASE}-look_${look.key}-${n}`;
                   const radioName = `Opt-${RUNWAY_ID_BASE}-look_${look.key}-${n}-1`;
@@ -161,8 +177,19 @@ export function RunwayLookPanel({
                           {prod.name}
                         </a>
                         <span className="rw__price">
-                          <span>{prod.priceStr}</span>
+                          {hasDiscount ? (
+                            <>
+                              <s className="rw__price-orig">{prod.priceStr}</s>
+                              <span>{formatMoney(effectivePrice)}</span>
+                              <span className="rw__discount-tag">-{discountPct}%</span>
+                            </>
+                          ) : (
+                            <span>{prod.priceStr}</span>
+                          )}
                           {soldOut && <span className="rw__soldout">Sold out</span>}
+                          {!soldOut && piecesLabel && (
+                            <span className="rw__pieces-tag">{piecesLabel}</span>
+                          )}
                         </span>
                       </div>
                       <button
@@ -239,7 +266,16 @@ export function RunwayLookPanel({
                           </div>
                           <div className="rw__picker-meta">
                             <span className="rw__picker-title">{prod.name}</span>
-                            <span className="rw__picker-price">{prod.priceStr}</span>
+                            <span className="rw__picker-price">
+                              {hasDiscount ? (
+                                <>
+                                  <s className="rw__price-orig">{prod.priceStr}</s>{' '}
+                                  {formatMoney(effectivePrice)} (-{discountPct}%)
+                                </>
+                              ) : (
+                                prod.priceStr
+                              )}
+                            </span>
                           </div>
                           <button
                             className="rw__picker-close"
@@ -264,14 +300,14 @@ export function RunwayLookPanel({
                         <fieldset className="rw__opt">
                           <legend className="rw__opt-name">{prod.legend}</legend>
                           <div className="rw__pills">
-                            {prod.sizes.map((sz, idxS) => (
+                            {prod.sizes.map((sz) => (
                               <label className="rw__pill" key={sz}>
                                 <input
                                   type="radio"
                                   name={radioName}
                                   value={sz}
                                   data-rw-option="0"
-                                  defaultChecked={idxS === 0}
+                                  defaultChecked={sz === defaultSize}
                                 />
                                 <span className="rw__pill-label">{sz}</span>
                               </label>

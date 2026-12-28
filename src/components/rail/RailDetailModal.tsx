@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { clampDiscountPct, formatMoney, getDiscountedPrice } from '@/lib/money';
+import { formatAvailablePiecesLabel, isItemSoldOut } from '@/lib/product-availability';
 import type { SimilarClothRecommendation } from '@/lib/similar-clothes';
 import { RAIL_COLORWAYS, type RailColorway } from './rail-constants';
 import type { ShelfProduct } from './rail-store-data';
@@ -11,6 +13,9 @@ interface RailDetailModalProps {
     name: string;
     imageUrl?: string;
     priceStr: string;
+    originalPriceStr?: string;
+    discountPct?: number;
+    availablePiecesLabel?: string;
     blendMultiply?: boolean;
     spriteFallback?: { sheetUrl: string; spriteIndex: number; clipPath: string };
   };
@@ -18,6 +23,7 @@ interface RailDetailModalProps {
   status?: string;
   adding?: boolean;
   sizes: readonly string[];
+  disabledSizes?: readonly string[];
   selectedSize: string;
   colorway: RailColorway['key'];
   colorways?: readonly RailColorway[];
@@ -53,6 +59,7 @@ export function RailDetailModal({
   status,
   adding = false,
   sizes,
+  disabledSizes = [],
   selectedSize,
   colorway,
   colorways,
@@ -75,6 +82,32 @@ export function RailDetailModal({
   const spriteRef = useRef<HTMLDivElement | null>(null);
   const detailItem = standaloneDetail ?? shelfDetailItem;
   const isShelf = detailItem !== null;
+  const shelfDiscountPct = shelfDetailItem ? clampDiscountPct(shelfDetailItem.discountPct) : 0;
+  const shelfHasDiscount =
+    Boolean(shelfDetailItem) && shelfDiscountPct > 0 && (shelfDetailItem?.price ?? 0) > 0;
+  const effectivePriceStr = standaloneDetail
+    ? standaloneDetail.priceStr
+    : shelfDetailItem
+      ? shelfHasDiscount
+        ? formatMoney(getDiscountedPrice(shelfDetailItem.price, shelfDiscountPct))
+        : shelfDetailItem.priceStr
+      : '';
+  const originalPriceStr = standaloneDetail
+    ? standaloneDetail.originalPriceStr
+    : shelfHasDiscount
+      ? shelfDetailItem?.priceStr
+      : undefined;
+  const discountPct = standaloneDetail
+    ? clampDiscountPct(standaloneDetail.discountPct)
+    : shelfHasDiscount
+      ? shelfDiscountPct
+      : 0;
+  const availablePiecesLabel = standaloneDetail
+    ? standaloneDetail.availablePiecesLabel
+    : shelfDetailItem
+      ? formatAvailablePiecesLabel(shelfDetailItem.availablePieces, isItemSoldOut(shelfDetailItem)) ?? undefined
+      : undefined;
+  const disabledSet = new Set(disabledSizes);
   const elementId = (id: string) => instanceId ? `${instanceId}-${id}` : id;
   const activeColorways = colorways && colorways.length > 0 ? colorways : RAIL_COLORWAYS;
   const activeCwObj = activeColorways.find((c) => c.key === colorway) ?? activeColorways[0];
@@ -306,7 +339,22 @@ export function RailDetailModal({
             <span>
               LINØX / {(activeCwObj?.label ?? colorway).toUpperCase()} ·{' '}
               {detailItem ? (
-                `${detailItem.priceStr}${soldOut ? ' · Sold out' : ''}`
+                <>
+                  {originalPriceStr && (
+                    <>
+                      <s className="oc-price-orig">{originalPriceStr}</s>{' '}
+                    </>
+                  )}
+                  {effectivePriceStr}
+                  {discountPct > 0 && (
+                    <span className="oc-discount-tag"> -{discountPct}%</span>
+                  )}
+                  {soldOut
+                    ? ' · Sold out'
+                    : availablePiecesLabel
+                      ? ` · ${availablePiecesLabel}`
+                      : ''}
+                </>
               ) : (
                 <span id={elementId("price")} data-oc-price />
               )}
@@ -316,17 +364,23 @@ export function RailDetailModal({
           <div className="oc-det-controls">
             {/* Dynamic Size picker pills (EU 40-44 for shoes, S-XL/OS for apparel/caps/bags) */}
             <div className="oc-det-sizes" role="group" aria-label="Select size">
-              {sizes.map((sz) => (
-                <button
-                  key={sz}
-                  type="button"
-                  className={`oc-det-size${selectedSize === sz ? ' is-on' : ''}`}
-                  aria-pressed={selectedSize === sz}
-                  onClick={() => onSelectSize(sz)}
-                >
-                  {sz}
-                </button>
-              ))}
+              {sizes.map((sz) => {
+                const disabled = disabledSet.has(sz);
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    disabled={disabled}
+                    className={`oc-det-size${selectedSize === sz && !disabled ? ' is-on' : ''}${disabled ? ' is-unavailable' : ''}`}
+                    aria-pressed={selectedSize === sz && !disabled}
+                    onClick={() => {
+                      if (!disabled) onSelectSize(sz);
+                    }}
+                  >
+                    {sz}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Front / Back segmented control */}

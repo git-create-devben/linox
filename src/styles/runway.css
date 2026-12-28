@@ -979,7 +979,41 @@ runway-section.rw {
 .rw__price {
   font-size: var(--rw-price);
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rw__price-orig {
+  color: var(--rw-muted);
+  text-decoration: line-through;
+  font-size: 0.9em;
+}
+
+.rw__discount-tag {
+  align-self: center;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e3f4ea;
+  color: #165e3b;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+}
+
+.rw__pieces-tag {
+  align-self: center;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(22, 26, 28, 0.07);
+  color: var(--rw-text);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
 }
 
 /* Sold-out piece: badge beside the price, faded photo, no add button */
@@ -997,7 +1031,7 @@ runway-section.rw {
   line-height: 1.5;
 }
 
-.rw__item.is-soldout .rw__price > span:first-child {
+.rw__item.is-soldout .rw__price > span:first-child:not(.rw__soldout) {
   text-decoration: line-through;
   color: var(--rw-muted);
 }

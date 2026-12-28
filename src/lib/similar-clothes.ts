@@ -439,7 +439,7 @@ export function getSimilarClothingItems(params: {
     const items = categories[catKey]?.items ?? [];
     for (let idx = 0; idx < items.length; idx++) {
       const candidate = items[idx];
-      if (!candidate) continue;
+      if (!candidate || candidate.archived) continue;
       const candKey = canonicalItemKey(candidate.name);
       const candPrimaryUrl = candidate.imageUrl ?? candidate.colorways?.[0]?.imageUrl;
 
@@ -574,7 +574,7 @@ export function getSimilarShelfItems(params: {
   for (let idx = 0; idx < items.length; idx++) {
     if (idx === activeIndex) continue;
     const cand = items[idx];
-    if (!cand || cand.id === activeItem.id) continue;
+    if (!cand || cand.archived || cand.id === activeItem.id) continue;
 
     const sameSubCat = cand.subCat === activeItem.subCat;
     const subCatScore = sameSubCat ? 26 : 0;
@@ -652,6 +652,7 @@ export function getSimilarArrivalItems(params: {
     if (idx === activeIndex) continue;
     const cand = arrivals[idx];
     if (!cand) continue;
+    if (products[arrivalProductId(cand.key)]?.archived) continue;
 
     const sameFamily = cand.family === active.family;
     const closeFamily =

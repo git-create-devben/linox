@@ -1702,31 +1702,36 @@ export function RunwaySection({ looks, products, heroConfig }: Props) {
                             tabIndex={i === 0 ? 0 : -1}
                           />
                           <div className="rw__pins">
-                            {look.pins.map((pin, pIdx) => {
-                              const n = pIdx + 1;
-                              const prod = products[pin.productId];
-                              if (!prod) return null;
-                              return (
-                                <button
-                                  key={`${look.key}-pin-${n}`}
-                                  className="rw__pin"
-                                  type="button"
-                                  data-rw-pin={n}
-                                  data-tip={prod.name}
-                                  style={
-                                    {
-                                      left: `${pin.x}%`,
-                                      top: `${pin.y}%`,
-                                      '--pi': n,
-                                    } as React.CSSProperties
-                                  }
-                                  aria-label={`${n}: ${prod.name}`}
-                                  tabIndex={i === 0 ? 0 : -1}
-                                >
-                                  <span className="rw__pin-dot">{n}</span>
-                                </button>
-                              );
-                            })}
+                            {look.pins
+                              .filter((pin) => {
+                                const prod = products[pin.productId];
+                                return Boolean(prod && !prod.archived);
+                              })
+                              .map((pin, pIdx) => {
+                                const n = pIdx + 1;
+                                const prod = products[pin.productId];
+                                if (!prod) return null;
+                                return (
+                                  <button
+                                    key={`${look.key}-pin-${n}`}
+                                    className="rw__pin"
+                                    type="button"
+                                    data-rw-pin={n}
+                                    data-tip={prod.name}
+                                    style={
+                                      {
+                                        left: `${pin.x}%`,
+                                        top: `${pin.y}%`,
+                                        '--pi': n,
+                                      } as React.CSSProperties
+                                    }
+                                    aria-label={`${n}: ${prod.name}`}
+                                    tabIndex={i === 0 ? 0 : -1}
+                                  >
+                                    <span className="rw__pin-dot">{n}</span>
+                                  </button>
+                                );
+                              })}
                           </div>
                         </div>
                       </div>

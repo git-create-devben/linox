@@ -1,6 +1,7 @@
-import { formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
+import { clampDiscountPct, formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import { parseNairaPrice, syncHomePagePrices } from '@/lib/catalog-price-sync';
-import { SHELF_PRODUCTS, type ShelfProduct } from '@/components/rail/rail-store-data';
+import { normalizeAvailablePieces, normalizeAvailableSizes } from '@/lib/product-availability';
+import { SHELF_DEPT_SIZES, SHELF_PRODUCTS, type ShelfProduct } from '@/components/rail/rail-store-data';
 import { RAIL_CATEGORIES, RUNWAY_LOOKS, RUNWAY_PRODUCTS } from '@/lib/catalog';
 import type {
   RailCategory,
@@ -110,12 +111,14 @@ function normalizeAnnouncement(raw: unknown): HomeAnnouncementConfig {
   };
 }
 
+const RAIL_DEFAULT_SIZES = ['S', 'M', 'L', 'XL'] as const;
+
 function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
   const fallback = cloneJson(RUNWAY_PRODUCTS);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
 
   const entries = Object.entries(raw as Record<string, unknown>);
-  if (entries.length === 0) return fallback;
+  if (entries.length === 0) return {};
 
   const out: Record<string, RunwayProduct> = {};
   for (const [id, item] of entries) {
@@ -148,6 +151,11 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
             o: [sz],
           }));
 
+    const discountPct = clampDiscountPct(p.discountPct);
+    const availablePieces = normalizeAvailablePieces(p.availablePieces);
+    const soldOut = p.soldOut === true || availablePieces === 0;
+    const archived = p.archived === true;
+
     const safeId = cleanText(p.id, id, 80);
     out[safeId] = {
       id: safeId,
@@ -169,7 +177,10 @@ function normalizeRunwayProducts(raw: unknown): Record<string, RunwayProduct> {
       sizes,
       variants,
       url: cleanLinkUrl(p.url, seed?.url ?? '#store-clothing'),
-      ...(p.soldOut === true ? { soldOut: true } : {}),
+      ...(soldOut ? { soldOut: true } : {}),
+      ...(discountPct > 0 ? { discountPct } : {}),
+      ...(availablePieces !== undefined ? { availablePieces } : {}),
+      ...(archived ? { archived: true } : {}),
     };
   }
 
@@ -192,7 +203,7 @@ function normalizeLooks(
   if (!Array.isArray(raw) || raw.length === 0) return fallback;
 
   const productIds = Object.keys(products);
-  const firstProductId = productIds[0] ?? 'tshirt';
+  const firstProductId = productIds[0] ?? '';
   const out: RunwayLook[] = [];
 
   for (let i = 0; i < raw.length; i++) {
@@ -215,6 +226,7 @@ function normalizeLooks(
         typeof pin.productId === 'string' && products[pin.productId]
           ? pin.productId
           : firstProductId;
+      if (!productId || !products[productId]) continue;
       pins.push({
         productId,
         x: Math.round(clampNumber(pin.x, 5, 95, 50)),
@@ -247,9 +259,12 @@ function normalizeLooks(
           })),
       } : {}),
       // An explicitly untagged campaign photo must never acquire an unrelated shop item.
-      pins: Array.isArray(look.pins) && look.pins.length === 0
-        ? []
-        : pins.length > 0 ? pins : [{ productId: firstProductId, x: 50, y: 45 }],
+      pins:
+        (Array.isArray(look.pins) && look.pins.length === 0) || !firstProductId
+          ? []
+          : pins.length > 0
+            ? pins
+            : [{ productId: firstProductId, x: 50, y: 45 }],
     });
   }
 
@@ -267,7 +282,8 @@ function normalizeRailCategories(
   for (const key of RAIL_KEYS) {
     const seedCat = fallback[key];
     const rawCat = record[key];
-    const rawItems = Array.isArray(rawCat?.items) ? rawCat.items : [];
+    const hasExplicitItems = Array.isArray(rawCat?.items);
+    const rawItems = hasExplicitItems ? rawCat!.items! : [];
     const usedSpriteIndices = new Set<number>();
 
     const pickUniqueSpriteIndex = (desired: number): number => {
@@ -288,75 +304,83 @@ function normalizeRailCategories(
       return desired;
     };
 
-    const items =
-      rawItems.length > 0
-        ? rawItems.slice(0, 30).map((it, idx) => {
-            const fallbackItem = seedCat.items[idx] ?? seedCat.items[0];
-            const imageUrl =
-              typeof it?.imageUrl === 'string' && it.imageUrl.trim()
-                ? cleanAssetUrl(it.imageUrl, '')
-                : '';
-            const backImageUrl =
-              typeof it?.backImageUrl === 'string' && it.backImageUrl.trim()
-                ? cleanAssetUrl(it.backImageUrl, '')
-                : '';
-            const rawColorways = Array.isArray(it?.colorways) ? it.colorways : [];
-            const seenCwKeys = new Set<string>();
-            const colorways = rawColorways
-              .slice(0, 8)
-              .map((cw, cIdx) => {
-                if (!cw || typeof cw !== 'object') return null;
-                const cwImg = cleanAssetUrl(cw.imageUrl, '');
-                if (!cwImg) return null;
-                const cwBack =
-                  typeof cw.backImageUrl === 'string' && cw.backImageUrl.trim()
-                    ? cleanAssetUrl(cw.backImageUrl, '')
-                    : '';
-                const baseKey = cleanText(cw.key, `color-${cIdx + 1}`, 96);
-                let uniqueKey = baseKey;
-                let suffix = 2;
-                while (seenCwKeys.has(uniqueKey)) {
-                  uniqueKey = `${baseKey}-${suffix++}`;
-                }
-                seenCwKeys.add(uniqueKey);
-                return {
-                  key: uniqueKey,
-                  label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 48),
-                  swatch:
-                    typeof cw.swatch === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(cw.swatch.trim())
-                      ? cw.swatch.trim()
-                      : '#161A1C',
-                  imageUrl: cwImg,
-                  ...(cwBack ? { backImageUrl: cwBack } : {}),
-                };
-              })
-              .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
+    const items = hasExplicitItems
+      ? rawItems.slice(0, 30).map((it, idx) => {
+          const fallbackItem = seedCat.items[idx] ?? seedCat.items[0];
+          const imageUrl =
+            typeof it?.imageUrl === 'string' && it.imageUrl.trim()
+              ? cleanAssetUrl(it.imageUrl, '')
+              : '';
+          const backImageUrl =
+            typeof it?.backImageUrl === 'string' && it.backImageUrl.trim()
+              ? cleanAssetUrl(it.backImageUrl, '')
+              : '';
+          const rawColorways = Array.isArray(it?.colorways) ? it.colorways : [];
+          const seenCwKeys = new Set<string>();
+          const colorways = rawColorways
+            .slice(0, 8)
+            .map((cw, cIdx) => {
+              if (!cw || typeof cw !== 'object') return null;
+              const cwImg = cleanAssetUrl(cw.imageUrl, '');
+              if (!cwImg) return null;
+              const cwBack =
+                typeof cw.backImageUrl === 'string' && cw.backImageUrl.trim()
+                  ? cleanAssetUrl(cw.backImageUrl, '')
+                  : '';
+              const baseKey = cleanText(cw.key, `color-${cIdx + 1}`, 96);
+              let uniqueKey = baseKey;
+              let suffix = 2;
+              while (seenCwKeys.has(uniqueKey)) {
+                uniqueKey = `${baseKey}-${suffix++}`;
+              }
+              seenCwKeys.add(uniqueKey);
+              return {
+                key: uniqueKey,
+                label: cleanText(cw.label, `COLOR ${cIdx + 1}`, 48),
+                swatch:
+                  typeof cw.swatch === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(cw.swatch.trim())
+                    ? cw.swatch.trim()
+                    : '#161A1C',
+                imageUrl: cwImg,
+                ...(cwBack ? { backImageUrl: cwBack } : {}),
+              };
+            })
+            .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
 
-            const desiredSprite = Math.round(
-              clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? idx)
-            );
+          const desiredSprite = Math.round(
+            clampNumber(it?.spriteIndex, 0, 29, fallbackItem?.spriteIndex ?? idx)
+          );
 
-            const rawPrice = cleanText(it?.price, fallbackItem?.price ?? '₦0', 24);
-            const normalizedPrice = /[0-9]/.test(rawPrice)
-              ? formatMoney(parseNairaPrice(rawPrice))
-              : fallbackItem?.price ?? '₦0';
+          const rawPrice = cleanText(it?.price, fallbackItem?.price ?? '₦0', 24);
+          const normalizedPrice = /[0-9]/.test(rawPrice)
+            ? formatMoney(parseNairaPrice(rawPrice))
+            : fallbackItem?.price ?? '₦0';
+          const discountPct = clampDiscountPct(it?.discountPct);
+          const availablePieces = normalizeAvailablePieces(it?.availablePieces);
+          const availableSizes = normalizeAvailableSizes(it?.availableSizes, RAIL_DEFAULT_SIZES);
+          const soldOut = it?.soldOut === true || availablePieces === 0;
+          const archived = it?.archived === true;
 
-            return {
-              name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
-              price: normalizedPrice,
-              spriteIndex: pickUniqueSpriteIndex(desiredSprite),
-              ...(imageUrl ? { imageUrl } : {}),
-              ...(backImageUrl ? { backImageUrl } : {}),
-              ...(colorways.length > 0 ? { colorways } : {}),
-              ...(it?.soldOut === true ? { soldOut: true } : {}),
-            };
-          })
-        : seedCat.items.slice(0, 30).map((it) => ({
-            ...it,
-            spriteIndex: pickUniqueSpriteIndex(
-              Math.round(clampNumber(it.spriteIndex, 0, 29, 0))
-            ),
-          }));
+          return {
+            name: cleanText(it?.name, fallbackItem?.name ?? 'LINØX Garment', 120),
+            price: normalizedPrice,
+            spriteIndex: pickUniqueSpriteIndex(desiredSprite),
+            ...(imageUrl ? { imageUrl } : {}),
+            ...(backImageUrl ? { backImageUrl } : {}),
+            ...(colorways.length > 0 ? { colorways } : {}),
+            ...(soldOut ? { soldOut: true } : {}),
+            ...(discountPct > 0 ? { discountPct } : {}),
+            ...(availablePieces !== undefined ? { availablePieces } : {}),
+            ...(availableSizes !== undefined ? { availableSizes } : {}),
+            ...(archived ? { archived: true } : {}),
+          };
+        })
+      : seedCat.items.slice(0, 30).map((it) => ({
+          ...it,
+          spriteIndex: pickUniqueSpriteIndex(
+            Math.round(clampNumber(it.spriteIndex, 0, 29, 0))
+          ),
+        }));
 
     out[key] = {
       key,
@@ -432,6 +456,11 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
           };
         })
         .filter((cw): cw is NonNullable<typeof cw> => cw !== null);
+      const discountPct = clampDiscountPct(item.discountPct);
+      const availablePieces = normalizeAvailablePieces(item.availablePieces);
+      const availableSizes = normalizeAvailableSizes(item.availableSizes, SHELF_DEPT_SIZES[dept]);
+      const soldOut = item.soldOut === true || availablePieces === 0;
+      const archived = item.archived === true;
       normalized.push({
         id: cleanText(item.id, `${dept}-custom-${i + 1}`, 80),
         dept,
@@ -446,17 +475,22 @@ function normalizeShelfProducts(raw: unknown): HomeShelfMap {
         ...(colorways.length > 0 ? { colorways } : {}),
         ...(item.blendMultiply ? { blendMultiply: true } : {}),
         story: cleanText(item.story, seed?.story ?? '', 260),
-        ...(item.soldOut === true ? { soldOut: true } : {}),
+        ...(soldOut ? { soldOut: true } : {}),
+        ...(discountPct > 0 ? { discountPct } : {}),
+        ...(availablePieces !== undefined ? { availablePieces } : {}),
+        ...(availableSizes !== undefined ? { availableSizes } : {}),
+        ...(archived ? { archived: true } : {}),
       });
     }
-    out[dept] = normalized.length > 0 ? normalized : fallback[dept];
+    out[dept] = list.length === 0 ? [] : normalized.length > 0 ? normalized : fallback[dept];
   }
   return out;
 }
 
 export function normalizeHomePageConfig(
   input: Partial<HomePageConfig> | null | undefined,
-  updatedBy?: string
+  updatedBy?: string,
+  options?: { skipSync?: boolean }
 ): HomePageConfig {
   const defaults = getDefaultHomePageConfig();
   if (!input || typeof input !== 'object') {
@@ -496,8 +530,17 @@ export function normalizeHomePageConfig(
   const looks = normalizeLooks(input.looks, runwayProducts);
   const railCategories = normalizeRailCategories(input.railCategories);
   const shelfProducts = normalizeShelfProducts(input.shelfProducts);
+  const rawDeleted = Array.isArray(input.deletedProductIds) ? input.deletedProductIds : [];
+  const deletedProductIds = Array.from(
+    new Set(
+      rawDeleted
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim().slice(0, 120))
+        .filter((id) => Boolean(id) && !Object.prototype.hasOwnProperty.call(runwayProducts, id))
+    )
+  ).slice(0, 200);
 
-  return syncHomePagePrices({
+  const result: HomePageConfig = {
     hero,
     storefront,
     announcement,
@@ -505,10 +548,13 @@ export function normalizeHomePageConfig(
     runwayProducts,
     railCategories,
     shelfProducts,
+    ...(deletedProductIds.length > 0 ? { deletedProductIds } : {}),
     updatedAt:
       typeof input.updatedAt === 'string' && input.updatedAt
         ? input.updatedAt
         : new Date().toISOString(),
     ...(updatedBy ? { updatedBy } : input.updatedBy ? { updatedBy: input.updatedBy } : {}),
-  });
+  };
+
+  return options?.skipSync ? result : syncHomePagePrices(result);
 }

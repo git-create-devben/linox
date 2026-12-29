@@ -13,6 +13,7 @@ import {
   escapeHtml,
   orderConfirmedEmail,
   orderStatusEmail,
+  statusEmailLines,
 } from '@/lib/email/order-email-templates';
 import {
   notifyOrderConfirmed,
@@ -91,6 +92,46 @@ describe('order email templates', () => {
 
     const delivered = orderStatusEmail(order({ status: 'delivered' }), ORIGIN);
     expect(delivered.text).not.toContain('Estimated delivery');
+  });
+});
+
+describe('the stage email', () => {
+  /** What a reader sees: no tags, and entities as plain characters. */
+  const readable = (html: string) =>
+    html
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+
+  it('shows every line of statusEmailLines in both parts, whichever facts the order has', () => {
+    const facts = { carrier: 'GIG <b>&</b>', trackingNumber: 'T-1', trackingUrl: 'https://gig.test/?a=1&b="2"' };
+    for (let mask = 0; mask < 8; mask += 1) {
+      const some = Object.fromEntries(Object.entries(facts).filter((_, i) => mask & (1 << i)));
+      for (const status of ['shipped', 'delivered'] as const) {
+        const sample = order({ status, ...some });
+        const { html, text } = orderStatusEmail(sample, ORIGIN);
+        const lines = Object.values(statusEmailLines(sample)).filter(Boolean);
+        for (const fact of Object.values(some)) expect(lines.join('\n')).toContain(fact);
+        for (const line of lines) {
+          expect(readable(html), `${mask} ${line}`).toContain(line);
+          expect(text, `${mask} ${line}`).toContain(line);
+        }
+        expect(html).not.toContain('<b>');
+        expect(html.includes('href="https://gig.test/?a=1&amp;b=&quot;2&quot;"')).toBe('trackingUrl' in some);
+      }
+    }
+  });
+
+  it('links to http and https only, and leaves any other address out of both parts', () => {
+    for (const trackingUrl of ['javascript:alert(1)', 'data:text/html,x', ' javascript:https://x.test', '//x.test']) {
+      const sample = order({ status: 'shipped', trackingUrl });
+      expect(statusEmailLines(sample).link, trackingUrl).toBe('');
+      const { html, text } = orderStatusEmail(sample, ORIGIN);
+      expect(html + text, trackingUrl).not.toContain(trackingUrl);
+    }
   });
 });
 

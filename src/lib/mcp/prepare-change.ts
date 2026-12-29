@@ -169,10 +169,11 @@ function toKept(preview: OrderPreview, contact: Contact): OrderPreview {
 /** What the stage email will carry, whether or not this change sets it. */
 function emailNotes(after: OrderPreview): string[] {
   const { carrier, link, delivery } = statusEmailLines(after);
-  const lines = [carrier || 'no tracking number', link, delivery].filter(Boolean);
+  const lines = [carrier, link, delivery].filter(Boolean);
+  const said = lines.length > 0 ? `The email will say: ${lines.map(quote).join(', ')}.` : '';
   return [
     'The customer will be emailed when this is saved.',
-    `The email will say: ${lines.map(quote).join(', ')}.`,
+    [said, after.trackingNumber ? '' : 'It has no tracking number.'].filter(Boolean).join(' '),
   ];
 }
 
@@ -218,19 +219,20 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
   const { title, body, kind } = planned.message;
   const contact = contactOf(was);
   const actionLabel = emailsCustomer ? 'Send message and email customer' : 'Post message';
-  const delivery = messageEmailDelivery(kind, next.estimatedDelivery);
+  const delivery = emailsCustomer ? messageEmailDelivery(kind, next.estimatedDelivery) : '';
+  const emailText = delivery ? { emailDelivery: delivery } : {};
   const notes = [
     `Message type: ${kind}. The customer sees it on their order page.`,
     emailsCustomer
       ? 'The customer will be emailed this message when it is saved.'
       : 'The customer will not be emailed: the order has no email address.',
-    ...(emailsCustomer && delivery ? [`The email will also say: ${quote(delivery)}.`] : []),
+    ...(delivery ? [`The email will also say: ${quote(delivery)}.`] : []),
     ...longTimeline(next),
   ];
   return {
     change: { type: 'message', id, message, expectedUpdatedAt: was.updatedAt },
     emailsCustomer,
-    preview: { type: 'message', before, after, title, body },
+    preview: { type: 'message', before, after, title, body, ...emailText },
     actionLabel,
     notes,
     summary: `${actionLabel}: order ${was.orderNumber}.`,
@@ -241,6 +243,7 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
         after: toKept(after, contact),
         title: hideContact(title, contact),
         body: hideContact(body, contact),
+        ...emailText,
       },
       notes,
     },

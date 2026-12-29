@@ -84,13 +84,22 @@ type DeliveryFacts = Pick<
   'status' | 'carrier' | 'trackingNumber' | 'trackingUrl' | 'estimatedDelivery'
 >;
 
-/** The courier and date lines of a stage email. Empty when the email leaves one out. */
+const isWebLink = (url: string) => /^https?:\/\//i.test(url);
+
+function carrierLine({ carrier, trackingNumber }: DeliveryFacts): string {
+  if (trackingNumber) return `${carrier ? `${carrier} ` : ''}tracking number: ${trackingNumber}`;
+  return carrier ? `Courier: ${carrier}` : '';
+}
+
+/**
+ * The courier and date lines of a stage email. Empty when the email leaves one out. Both parts of
+ * the email show every other line, and the approval page shows the same ones.
+ */
 export function statusEmailLines(order: DeliveryFacts) {
+  const { trackingUrl } = order;
   return {
-    carrier: order.trackingNumber
-      ? `${order.carrier ? `${order.carrier} ` : ''}tracking number: ${order.trackingNumber}`
-      : '',
-    link: order.trackingUrl ? `Carrier tracking: ${order.trackingUrl}` : '',
+    carrier: carrierLine(order),
+    link: trackingUrl && isWebLink(trackingUrl) ? `Carrier tracking: ${trackingUrl}` : '',
     delivery:
       order.status === 'delivered' ? '' : `Estimated delivery: ${order.estimatedDelivery}`,
   };
@@ -99,23 +108,21 @@ export function statusEmailLines(order: DeliveryFacts) {
 /** Update sent when an order moves to a new delivery stage. */
 export function orderStatusEmail(order: LinoxOrder, origin: string): RenderedEmail {
   const { label, description } = stageCopy(order.status);
-  const { carrier: carrierLine, link, delivery } = statusEmailLines(order);
-  const carrierHtml = carrierLine
-    ? `<p style="font-size:14px">${escapeHtml(carrierLine)}${
-        order.trackingUrl ? ` · <a href="${escapeHtml(order.trackingUrl)}">Carrier tracking</a>` : ''
-      }</p>`
-    : '';
+  const { carrier, link, delivery } = statusEmailLines(order);
+  const url = escapeHtml(order.trackingUrl ?? '');
+  const lineHtml = (line: string) => (line ? `<p style="font-size:14px">${line}</p>` : '');
   const html = layout(
     `${label}: order ${order.orderNumber}`,
     `<p>Hi ${escapeHtml(firstName(order))}, ${escapeHtml(description)}</p>
-${carrierHtml}
-${delivery ? `<p style="font-size:14px">${escapeHtml(delivery)}</p>` : ''}
+${lineHtml(escapeHtml(carrier))}
+${lineHtml(escapeHtml(link).replace(url, () => `<a href="${url}">${url}</a>`))}
+${lineHtml(escapeHtml(delivery))}
 ${button(trackingLink(origin), 'View order status')}`
   );
   const text = [
     `Hi ${firstName(order)}, your LINØX order ${order.orderNumber}: ${label}.`,
     description,
-    carrierLine,
+    carrier,
     link,
     delivery,
     `View order status: ${trackingLink(origin)}`,

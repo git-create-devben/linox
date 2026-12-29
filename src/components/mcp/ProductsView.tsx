@@ -5,10 +5,11 @@ import type { ProductSummary } from '@/lib/admin-actions/products';
 import { formatMoney } from '@/lib/money';
 
 export function ProductCard({ product }: { product: ProductSummary }) {
-  const { name, imageUrl, price, discountPct, sizes, places, soldOut, hidden, processing } = product;
+  const { name, imageUrl, crop, price, discountPct, places, soldOut, hidden, processing } = product;
+  const { sizes, offSizes = [] } = product;
   return (
     <li className="mcpv-row">
-      <Photo src={imageUrl} name={name} />
+      <Photo imageUrl={imageUrl} crop={crop} name={name} />
       <div>
         <h3>
           <Said>{name}</Said>
@@ -21,6 +22,11 @@ export function ProductCard({ product }: { product: ProductSummary }) {
         {sizes.length > 0 && (
           <p>
             Sizes: <Said>{sizes.join(', ')}</Said>
+          </p>
+        )}
+        {offSizes.length > 0 && (
+          <p>
+            Turned off: <Said>{offSizes.join(', ')}</Said>
           </p>
         )}
         <p className="mcpv-mute">

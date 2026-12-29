@@ -16,13 +16,15 @@ export interface McpViewProps {
   view: McpView;
   /** Where an offline order goes. Shown only when given. */
   contact?: Contact | null;
+  /** The app that prepared a change, by the name it chose for itself. */
+  clientName?: string;
   /** Saves or cancels a change. Without it there are no buttons. */
   onAction?: OnAction;
-  /** Offered while another approval is still saving. */
+  /** Asks the server for the change as it is now. */
   recheck?: Recheck;
 }
 
-function Shown({ view, contact, onAction, recheck }: McpViewProps) {
+function Shown({ view, contact, clientName, onAction, recheck }: McpViewProps) {
   switch (view.kind) {
     case 'overview':
       return <OverviewView overview={view.data} />;
@@ -40,6 +42,7 @@ function Shown({ view, contact, onAction, recheck }: McpViewProps) {
           proposal={view.data}
           result={view.result}
           contact={contact}
+          clientName={clientName}
           onAction={onAction}
           recheck={recheck}
         />

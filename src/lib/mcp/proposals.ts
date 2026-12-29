@@ -66,7 +66,15 @@ export interface ProposalView {
   preview:
     | { type: 'products'; diffs: ProductDiff[] }
     | { type: 'order'; before: OrderPreview; after: OrderPreview }
-    | { type: 'message'; before: OrderPreview; after: OrderPreview; title: string; body: string }
+    | {
+        type: 'message';
+        before: OrderPreview;
+        after: OrderPreview;
+        title: string;
+        body: string;
+        /** The date line that the email adds below the message. */
+        emailDelivery?: string;
+      }
     | { type: 'offline-order'; customerName: string; items: OrderItem[]; total: number };
 }
 
@@ -83,6 +91,8 @@ export interface ResultView {
 interface ProposalRecord {
   uid: string;
   grantId: string;
+  /** The app's own name for itself. Missing on proposals made before it was kept. */
+  clientName?: string;
   status: ProposalStatus;
   view: Omit<ProposalView, 'status' | 'expiresAt'>;
   /** Removed when someone approves or the proposal ends: it can hold contact details. */
@@ -204,6 +214,7 @@ export async function createProposal(
   const record: ProposalRecord = {
     uid: ctx.grant.uid,
     grantId: ctx.grant.id,
+    clientName: ctx.grant.clientName,
     status: 'pending',
     view: { id, sensitive, emailsCustomer, actionLabel, notes, preview },
     change,
@@ -417,11 +428,16 @@ export const cancelledResult = (id: string): ResultView => ({
   items: [],
 });
 
-/** A proposal for the admin who owns it. `contact` is for a signed-in page or a card only. */
-export async function getProposal(
-  id: string,
-  uid: string
-): Promise<{ view: ProposalView; result: ResultView | null; contact: Contact | null } | null> {
+/** What the approval page shows. `contact` is for a signed-in page or a card only. */
+interface OwnProposal {
+  view: ProposalView;
+  result: ResultView | null;
+  contact: Contact | null;
+  clientName?: string;
+}
+
+/** A proposal for the admin who owns it. */
+export async function getProposal(id: string, uid: string): Promise<OwnProposal | null> {
   if (!PROPOSAL_ID_RE.test(id)) return null;
   const snap = await proposalRef(id).get();
   const record = snap.exists ? (snap.data() as ProposalRecord) : null;
@@ -434,6 +450,7 @@ export async function getProposal(
   return {
     view,
     result: resultOf(id, record),
+    clientName: record.clientName,
     contact: input && {
       email: input.customerEmail,
       ...(input.customerPhone ? { phone: input.customerPhone } : {}),

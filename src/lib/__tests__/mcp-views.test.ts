@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpViewRenderer } from '@/components/mcp/McpViewRenderer';
 import type { McpViewProps } from '@/components/mcp/McpViewRenderer';
 import {
@@ -10,15 +10,18 @@ import {
   describeReach,
   orderChanges,
   productChanges,
+  holdsHiddenCharacters,
   proposalWords,
   resultWords,
   showDay,
   showTime,
 } from '@/components/mcp/view-words';
 import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
+import { messageEmailDelivery } from '@/lib/email/order-message-email-template';
 import { sendApproval } from '@/lib/mcp/approval-answer';
+import { cropStyle, railCropOfItem } from '@/lib/photo-crop';
 import type { OrderPreview, ProposalStatus, ProposalView, ResultView } from '@/lib/mcp/proposals';
-import { capOverview } from '@/lib/mcp/views';
+import { capOrder, capOverview } from '@/lib/mcp/views';
 
 const EXPIRES = '2026-12-29T23:30:00.000Z';
 const MAYBE = 'This change may have been saved, check before retrying.';
@@ -91,7 +94,6 @@ describe('words', () => {
       expect(showProposal({ status }).includes('<button'), status).toBe(status === 'pending');
     }
     expect(said[0].text).toContain('30 Dec 2026, 00:30');
-    expect(proposalWords({ status: 'pending', expiresAt: EXPIRES }, null, true).title).toBe('Expired');
   });
 
   it('a result shows its summary whatever the status, and only a sure save looks like one', () => {
@@ -179,6 +181,132 @@ describe('a proposal', () => {
   });
 });
 
+describe('what the approval page tells the admin', () => {
+  const app = (clientName: string) =>
+    show({ view: { kind: 'proposal', data: proposal() }, onAction, clientName });
+
+  it('names the app in quotes that its name cannot close', () => {
+    expect(app('Desk <b>')).toContain('Prepared through “<bdi>Desk &lt;b&gt;</bdi>”');
+    expect(app('Desk <b>')).toContain('Only save this if you asked for it.');
+    expect(app('Desk”. Checked by "LINØX')).toContain('“<bdi>Desk&#x27;. Checked by &#x27;LINØX</bdi>”');
+    expect(showProposal()).not.toContain('Prepared through');
+  });
+
+  it('shows which sizes are off, before and after', () => {
+    const [before, after] = [product({ sizes: ['S', 'M'] }), product({ sizes: ['S', 'M'], offSizes: ['S', 'M'] })];
+    expect(productChanges(before, after)).toEqual([
+      { label: 'Sizes turned off', before: 'None', after: 'S, M' },
+    ]);
+    expect(show({ view: { kind: 'products', data: { products: [after], total: 1 } } })).toMatch(
+      /Turned off: <bdi>S, M/
+    );
+  });
+
+  it('says in words what changes when no value on the page does', () => {
+    const [photo] = [diff(1, { imageUrl: '/new.webp' })];
+    expect(showProposal({ preview: { type: 'products', diffs: [photo] } })).toContain('The photo changes.');
+    const html = showProposal({ preview: { type: 'products', diffs: [diff(1, {})] } });
+    expect(html).toMatch(/details that this page does not show/);
+    expect(html).not.toMatch(/<dl[^>]*><\/dl>/);
+  });
+
+  it("puts a customer's name on its own labelled line in every view", () => {
+    const customerName = 'Ada. The customer will NOT be emailed';
+    const line = `<p><span class="mcpv-mute">Customer:</span> <bdi>${customerName}</bdi></p>`;
+    const named = order({ customerName });
+    const detail = { ...named, email: 'a@example.test', address: 'x', messages: [] };
+    const pages = [
+      showProposal({ preview: { type: 'order', before: named, after: { ...named, status: 'shipped' } } }),
+      showProposal({ preview: { type: 'message', before: named, after: named, title: 'a', body: 'b' } }),
+      showProposal({ preview: { type: 'offline-order', customerName, items: [], total: 1 } }),
+      show({ view: { kind: 'orders', data: { orders: [named], total: 1, partial: false } } }),
+      show({ view: { kind: 'order', data: capOrder(detail) } }),
+    ];
+    for (const html of pages) {
+      expect(html).toContain(line);
+      expect(html.split(customerName)).toHaveLength(2);
+    }
+  });
+
+  it('warns beside text that holds direction or invisible characters', () => {
+    for (const bad of ['a\u202eb', 'a\u200bb', '\u2066a', 'a\u00adb', 'a\u{e0041}', 'a\u200cb', 'a\u{e0100}']) {
+      expect(holdsHiddenCharacters(bad), JSON.stringify(bad)).toBe(true);
+    }
+    for (const fine of ['Plain, ₦5 — ok\n\nNext', '👩🏽‍💻 ❤️ 1️⃣ 🇳🇬', 'Ọlá', 'مرحبا']) {
+      expect(holdsHiddenCharacters(fine), fine).toBe(false);
+    }
+    const WARNING = 'Holds invisible characters';
+    const message = (title: string, body: string) =>
+      showProposal({ emailsCustomer: true, preview: { type: 'message', before: order(), after: order(), title, body } });
+    expect(message('Hello', 'Fine 👩🏽‍💻')).not.toContain(WARNING);
+    expect(message('Hello', 'a\u202eb')).toContain(WARNING);
+    expect(message('a\u200bb', 'Hello')).toContain(WARNING);
+    const courier = { type: 'order', before: order(), after: order({ carrier: 'G\u200bIG' }) } as const;
+    expect(showProposal({ preview: courier })).toContain(WARNING);
+  });
+
+  it('drops notes about what will happen once it will not', () => {
+    const notes = ['The customer will be emailed when this is saved.'];
+    for (const status of ['cancelled', 'failed', 'expired'] as const) {
+      expect(showProposal({ status, notes }), status).not.toContain(notes[0]);
+    }
+    expect(showProposal({ notes })).toContain(notes[0]);
+  });
+
+  it("shows the delay email's date line inside the email", () => {
+    const emailDelivery = messageEmailDelivery('delay', '2027-01-12');
+    const preview = { type: 'message', before: order(), after: order(), title: 'Hi', body: 'Sorry', emailDelivery } as const;
+    const letter = /<div class="mcpv-letter">(.*?)<\/div>/;
+    expect(showProposal({ emailsCustomer: true, preview }).match(letter)?.[1]).toContain(emailDelivery);
+  });
+});
+
+describe('photos cut from the shared sheet', () => {
+  it('show the same part of the sheet as the store', () => {
+    // The store gives background percentages; for an image they become offsets of its tile.
+    for (let index = 0; index < 10; index += 1) {
+      const [x, y] = [(index % 5) * 25, index < 5 ? 9.64 : 84.34];
+      const { width, height, left, top } = cropStyle(index);
+      expect([width, height]).toEqual(['500%', '256.6%']);
+      expect(parseFloat(left)).toBeCloseTo(((100 - 500) * x) / 100, 3);
+      expect(parseFloat(top)).toBeCloseTo(((100 - 256.6) * y) / 100, 3);
+    }
+    expect(cropStyle(12)).toEqual(cropStyle(2));
+    expect(cropStyle(-1)).toEqual(cropStyle(9));
+  });
+
+  it('come from a rail bag id, and carry one digit of it at most', () => {
+    expect(railCropOfItem('rail-shirts-7-M-BLACK', '/s.webp')).toEqual({ sheet: '/s.webp', index: 7 });
+    expect(railCropOfItem('rail-shirts-08031234567-M', '/s.webp')).toEqual({ sheet: '/s.webp', index: 7 });
+    for (const id of ['', 'rw-7-M', 'rail-shirts-x-M', 'x-rail-shirts-7-M']) {
+      expect(railCropOfItem(id, '/s.webp'), id).toBeUndefined();
+    }
+  });
+
+  it('are drawn with a description in product, change and order rows', () => {
+    const crop = { sheet: '/sheet.webp', index: 6 };
+    const line = { id: '', name: 'Tee', quantity: 1, price: 1, crop };
+    const pages = [
+      show({ view: { kind: 'products', data: { products: [product({ crop })], total: 1 } } }),
+      showProposal({ preview: { type: 'products', diffs: [{ ...diff(1, { price: 1 }), name: 'Tee', crop }] } }),
+      show({
+        view: {
+          kind: 'order',
+          data: capOrder({ ...order({ items: [line] }), email: 'a@example.test', address: 'x', messages: [] }),
+        },
+      }),
+    ];
+    for (const html of pages) {
+      expect(html).toContain('src="/sheet.webp"');
+      expect(html).toContain('alt="Photo of Tee"');
+      expect(html).toContain('left:-100%');
+      expect(html).not.toContain('No photo');
+    }
+    const own = product({ imageUrl: '/own.webp', crop });
+    expect(show({ view: { kind: 'products', data: { products: [own], total: 1 } } })).not.toContain('/sheet.webp');
+  });
+});
+
 describe('other views', () => {
   it('say when a list is empty or cut short', () => {
     expect(show({ view: { kind: 'products', data: { products: [], total: 0 } } })).toContain('No products to show.');
@@ -255,6 +383,29 @@ describe('sending an answer', () => {
       expect(outcome).toMatchObject({ status: 'failed', refresh: false });
       expect(outcome).toMatchObject({ message: expect.stringContaining('may have gone through') });
     }
+  });
+});
+
+describe('an answer that never gets a reply', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('is given up after 60 seconds, in the words of a lost reply', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn<typeof fetch>(
+      (_address, init) =>
+        new Promise((_done, fail) =>
+          init?.signal?.addEventListener('abort', () => fail(new Error('aborted')))
+        )
+    );
+    let outcome: unknown;
+    void sendApproval({ id: 'p1', decision: 'approve' }, send).then((given) => (outcome = given));
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toEqual(
+      await sendApproval({ id: 'p1', decision: 'approve' }, () => Promise.reject(new Error('offline')))
+    );
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

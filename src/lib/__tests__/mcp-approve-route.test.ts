@@ -341,6 +341,7 @@ describe('the approval page', () => {
       'The customer will be emailed',
       'GIG tracking number: GX-1',
       '29 Dec 2026, 11:15',
+      'Prepared through “<bdi>Desk</bdi>”',
     ]) {
       expect(html).toContain(text);
     }
@@ -438,6 +439,18 @@ describe('the view pages', () => {
     expect(await showView('overview')).toContain('7 days');
   });
 
+  it('show the shared-sheet photo of a rail product and of an ordered one', async () => {
+    const part = 'src="/assets/offcut-sheet.webp"';
+    expect(await showView('products', 'rail:shirts:2')).toContain(part);
+    expect(await showView('order', ID)).toContain(part);
+    // Settled changes keep no bag ids, but still show the photo.
+    putOrder();
+    const { id } = await prepare({ type: 'products', edits: [{ id: 'rail:shirts:1', action: 'update', price: 45000 }], expected: {} });
+    expect(await showApproval(id)).toContain(part);
+    await approve(id);
+    expect(await showApproval(id)).toContain(part);
+  });
+
   it('leave out unknown and malformed ids in words', async () => {
     const orders = await showView('orders', ID, 'ord-ffffffffffffffffffff', '../x');
     expect(orders).toContain('LNX-2612-123456');
@@ -488,6 +501,7 @@ describe('the view pages', () => {
     for (const metadata of [approveMetadata, viewMetadata]) {
       expect(metadata.robots).toEqual({ index: false, follow: false });
       expect(typeof metadata.title).toBe('string');
+      expect(metadata.formatDetection).toEqual({ telephone: false, address: false, email: false });
     }
     const rules = (await nextConfig.headers?.()) ?? [];
     expect(rules.find((rule) => rule.source === '/admin/ai/:path*')?.headers).toEqual([

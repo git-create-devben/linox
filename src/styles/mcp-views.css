@@ -230,6 +230,20 @@
   object-fit: contain;
 }
 
+/* One picture of a sheet, in the sheet's own proportions. */
+.mcpv-crop {
+  position: relative;
+  width: 70px;
+  height: 90px;
+  overflow: hidden;
+}
+
+.mcpv-crop img {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
+}
+
 /* Status, always in words */
 .mcpv-tags {
   display: flex;

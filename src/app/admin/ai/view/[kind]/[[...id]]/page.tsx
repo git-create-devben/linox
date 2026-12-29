@@ -14,6 +14,8 @@ export const metadata: Metadata = {
   title: 'Store view — LINØX',
   description: 'Products, orders and sales of the LINØX store, for its admins.',
   robots: { index: false, follow: false },
+  // Phones turn numbers into links, also in text that someone else wrote.
+  formatDetection: { telephone: false, address: false, email: false },
 };
 
 async function readState(kind: ViewKind, parts: string[]): Promise<PanelState> {

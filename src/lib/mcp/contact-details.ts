@@ -28,21 +28,32 @@ export function mentionsContact(text: string, contact: Contact): boolean {
   );
 }
 
+/** Ends each pattern below, so that it only matches a whole number. */
+const ENDS = '(?![-.,/]?\\d)';
+/** Year first, or day and month in either order before the year. */
+const DATE =
+  '(?<!\\d[-./]?)(?:20\\d{2}-[01]\\d-[0-3]\\d|[0-3]?\\d(?<mark>[-./])[0-3]?\\d\\k<mark>20\\d{2})';
+const DATE_OR_ORDER_RE = new RegExp(`(?:${DATE}|LNX-\\d{4}-\\d{6})${ENDS}`, 'gi');
+const AMOUNT_RE = new RegExp(
+  `(?:₦|\\bNGN) ?(?:[1-9]\\d{0,2}(?:,\\d{3}){1,3}|[1-9]\\d{0,8})(?:\\.\\d{1,2})?${ENDS}`,
+  'gi'
+);
+/** Digits that go on after an amount, across the marks people put inside phone numbers. */
+const MORE_DIGITS_RE = /^(?:[\s.\u2212\p{Pd}\p{Ps}\p{Pe}/_,·*|]*\p{Nd})+/u;
+/** Fewer digits than this after a naira sign are an amount and a count, such as "₦1500000 - 2". */
+const MIN_MOBILE_DIGITS = 10;
+
 /**
  * Dates, order numbers and naira amounts are long numbers, but not phone numbers. Each must be a
  * whole number: a phone number can begin like any of them.
  */
-const STORE_NUMBER_RE = new RegExp(
-  [
-    '(?<!\\d[-./]?)20\\d{2}-[01]\\d-[0-3]\\d',
-    'LNX-\\d{4}-\\d{6}',
-    '(?:₦|\\bNGN) ?(?:[1-9]\\d{0,2}(?:,\\d{3}){1,3}|[1-9]\\d{0,8})(?:\\.\\d{1,2})?',
-  ]
-    .map((pattern) => `${pattern}(?![-.,/]?\\d)`)
-    .join('|'),
-  'gi'
-);
-const withoutStoreNumbers = (text: string) => plainText(text).replace(STORE_NUMBER_RE, ' ');
+function withoutStoreNumbers(text: string): string {
+  const plain = plainText(text);
+  return plain.replace(DATE_OR_ORDER_RE, ' ').replace(AMOUNT_RE, (amount, at: number, whole) => {
+    const more = MORE_DIGITS_RE.exec(String(whole).slice(at + amount.length))?.[0] ?? '';
+    return digits(amount + more).length >= MIN_MOBILE_DIGITS && more ? amount : ' ';
+  });
+}
 
 /** Anyone's email or phone in a sentence that may also hold dates, order numbers and amounts. */
 export const holdsAnyContact = (text: string) => holdsContactDetails(withoutStoreNumbers(text));

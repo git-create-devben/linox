@@ -457,6 +457,10 @@ describe('previews', () => {
     const delay = { body: 'Sorry', kind: 'delay', newEstimatedDelivery: '2099-01-12' };
     expect((await notes(delay, 'message_customer')).text).toContain('2099-01-12');
     expect((await notes({ body: 'Hello' }, 'message_customer')).text).not.toMatch(/T-1|2099/);
+    // Without a number, the email still names the courier.
+    put({ carrier: 'GIG' });
+    const nameless = await notes({ status: 'shipped' });
+    expect(nameless.text).toMatch(/GIG.*It has no tracking number\./);
   });
 
   it('a message keeps its new delivery date, and the preview shows it', async () => {
@@ -467,7 +471,12 @@ describe('previews', () => {
     for (const fact of ['Small delay', 'Two more days.', '2099-01-12', 'delay']) expect(text).toContain(fact);
     expect(data).toMatchObject({
       sensitive: true,
-      preview: { type: 'message', before: { estimatedDelivery: '2099-01-10' }, after: { estimatedDelivery: '2099-01-12' } },
+      preview: {
+        type: 'message',
+        before: { estimatedDelivery: '2099-01-10' },
+        after: { estimatedDelivery: '2099-01-12' },
+        emailDelivery: 'New estimated delivery: 2099-01-12',
+      },
     });
     expect(await page(id)).toMatchObject({ status: 'applied', email: 'sent' });
     expect(storedOrder()).toMatchObject({ estimatedDelivery: '2099-01-12', messages: [{ body: 'Two more days.' }] });

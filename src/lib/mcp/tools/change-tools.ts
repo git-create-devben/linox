@@ -4,7 +4,9 @@
  */
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { AdminActionError } from '@/lib/admin-actions/errors';
 import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
+import { checkDurableRateLimit } from '@/lib/durable-rate-limit';
 import { isCalendarDay, lagosDateTime } from '@/lib/lagos-time';
 import {
   applyProposal,
@@ -23,6 +25,9 @@ import { ORDER_STAGES } from '@/types/orders';
 
 /** Where a result's `_meta` holds what only the card may see. */
 export const CARD_META = { code: 'linox/cardCode', contact: 'linox/contact' } as const;
+
+const PREPARE_LIMIT = 30;
+const PREPARE_WINDOW_MS = 10 * 60 * 1000;
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const day = z
@@ -212,7 +217,23 @@ const describeResult = ({ summary, items }: ResultView) =>
       .map((item) => `- ${quote(item.name)}: ${item.error ?? 'not saved'}`),
   ].join('\n');
 
+/** Each preparation reads and writes several documents, so one connection may not flood them. */
+async function limitPreparing(ctx: McpContext): Promise<void> {
+  const allowed = await checkDurableRateLimit({
+    key: `mcp:prepare:${ctx.grant.id}`,
+    limit: PREPARE_LIMIT,
+    windowMs: PREPARE_WINDOW_MS,
+  });
+  if (allowed.ok) return;
+  const minutes = Math.ceil(allowed.retryAfterSec / 60);
+  throw new AdminActionError(
+    'TOO_MANY_CHANGES',
+    `Too many changes were prepared. Nothing was saved. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
+  );
+}
+
 async function propose(ctx: McpContext, change: Change): Promise<CallToolResult> {
+  await limitPreparing(ctx);
   const { view, cardCode } = await createProposal(ctx, change);
   const contact = cardCode ? (await getProposal(view.id, ctx.grant.uid))?.contact : null;
   return toolResult(
@@ -256,7 +277,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     'change_order',
     {
       title: 'Prepare an order change',
-      description: `Stage, delivery date or courier details of one paid order. carrier, trackingNumber and trackingUrl are cleared only by null; leave a field out to keep it. ${ONLY_PREPARES}`,
+      description: `Stage, delivery date or courier details of one paid order. carrier, trackingNumber and trackingUrl are cleared only by null; leave a field out to keep it. A person must approve a note, new courier details, a stage that emails the customer or a step back. ${ONLY_PREPARES}`,
       inputSchema: orderInput,
       annotations: PREPARES,
     },

@@ -1,7 +1,7 @@
 /** The history of changes made through AI apps, kept for 12 months. */
 import type { Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
-import { deleteExpired } from '@/lib/mcp/oauth-store';
+import { deleteExpired } from '@/lib/mcp/clean-up';
 import type { Change, ProposalStatus } from '@/lib/mcp/proposals';
 
 const HISTORY_MONTHS = 12;

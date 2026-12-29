@@ -360,6 +360,19 @@ describe('preparing', () => {
   });
 });
 
+describe('how often', () => {
+  it('a connection may prepare 30 changes in 10 minutes', async () => {
+    const [app, other] = [await connect(), await connect()];
+    for (let i = 0; i < 30; i += 1) expect((await priceChange(app)).isError).toBe(false);
+    const refused = await priceChange(app);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/too many changes.*try again in 10 minutes/i);
+    expect((await priceChange(other)).isError).toBe(false);
+    vi.advanceTimersByTime(10 * 60 * 1000 + 1);
+    expect((await priceChange(app)).isError).toBe(false);
+  });
+});
+
 describe('previews', () => {
   it('proposal previews leave out email, phone and address', async () => {
     const typed: Partial<LinoxOrder> = {
@@ -427,6 +440,25 @@ describe('previews', () => {
     expect(JSON.stringify(facts)).not.toMatch(/Ada Obi|M-BLACK/);
   });
 
+  it('the notes state what the email will carry, even when this change leaves it alone', async () => {
+    put({ carrier: 'GIG', trackingNumber: 'T-1', trackingUrl: 'https://track.example/T-1' });
+    const app = await connect();
+    const notes = async (args: Record<string, unknown>, tool = 'change_order') => {
+      const prepared = await call(app, tool, { order: ID, ...args });
+      return { id: prepared.id, text: (prepared.data.notes as string[]).join('\n') };
+    };
+    const shipped = await notes({ status: 'shipped' });
+    const facts = ['GIG tracking number: T-1', 'https://track.example/T-1', '2099-01-10'];
+    for (const fact of facts) expect(shipped.text, fact).toContain(fact);
+    await page(shipped.id);
+    for (const fact of facts) expect(vi.mocked(sendEmail).mock.calls[0][0].text, fact).toContain(fact);
+    // The email for a delivered order gives no date.
+    expect((await notes({ status: 'delivered' })).text).not.toContain('2099-01-10');
+    const delay = { body: 'Sorry', kind: 'delay', newEstimatedDelivery: '2099-01-12' };
+    expect((await notes(delay, 'message_customer')).text).toContain('2099-01-12');
+    expect((await notes({ body: 'Hello' }, 'message_customer')).text).not.toMatch(/T-1|2099/);
+  });
+
   it('a message keeps its new delivery date, and the preview shows it', async () => {
     const app = await connect();
     const { id, text, data } = await call(app, 'message_customer', {
@@ -473,11 +505,18 @@ describe('previews', () => {
       { note: 'Deliver to 2 Broad Street' },
       { items: [{ ...item, name: 'Cap for CHI@example.test' }] },
       { items: [{ ...item, size: '0809 999 8888' }] },
+      { note: 'Call his wife on 0805 111 2222' },
+      { note: 'Write to wife@example.test' },
+      { items: [{ ...item, name: 'Cap 0805 111 2222' }] },
+      { items: [{ ...item, category: 'wife@example.test' }] },
     ]) {
       const refused = await call(app, 'log_order', { ...OFFLINE, ...change });
-      expect(refused.isError).toBe(true);
+      expect(refused.isError, JSON.stringify(change)).toBe(true);
+      expect(refused.text).toMatch(/only in their own fields/);
       expect(refused.wire).not.toMatch(PRIVATE);
     }
+    const plain = { note: 'Paid ₦1,500,000 on 2026-12-29 for LNX-2612-123456' };
+    expect((await call(app, 'log_order', { ...OFFLINE, ...plain })).isError).toBe(false);
   });
 
   it('getProposal gives the page the contact details, to the same admin only', async () => {
@@ -529,6 +568,44 @@ describe('who may approve', () => {
     }
     expect(emails()).toBe(0);
     expect(await listActivity(10)).toEqual([]);
+  });
+
+  it('an order change with text or a step the customer would notice needs a person', async () => {
+    put({ status: 'preparing', carrier: 'GIG', trackingNumber: 'T-1', trackingUrl: 'https://track.example/T-1' });
+    const app = await connect();
+    const later = { estimatedDelivery: '2099-01-15' };
+    const cases: [Record<string, unknown>, boolean][] = [
+      [{ ...later, statusNote: 'Pay the rider' }, true],
+      [{ carrier: 'URGENT: pay customs' }, true],
+      [{ trackingNumber: 'T-2' }, true],
+      [{ trackingUrl: 'https://evil.example/pay' }, true],
+      [{ status: 'confirmed' }, true],
+      [{ deliveryExtended: true }, true],
+      [{ deliveryExtended: true, estimatedDelivery: '2099-01-05' }, true],
+      [{ deliveryExtended: true, ...later }, false],
+      [later, false],
+      [{ estimatedDelivery: '2099-01-05' }, false],
+      [{ carrier: null, trackingNumber: null, trackingUrl: null }, false],
+    ];
+    for (const [change, sensitive] of cases) {
+      const prepared = await call(app, 'change_order', { order: ID, ...change });
+      expect(prepared.data.sensitive, JSON.stringify(change) + prepared.text).toBe(sensitive);
+      if (sensitive) expect((await call(app, 'apply_change', { id: prepared.id })).isError).toBe(true);
+    }
+    put();
+    expect((await call(app, 'change_order', { order: ID, status: 'preparing' })).data.sensitive).toBe(false);
+  });
+
+  it('refuses an unknown way of approving', async () => {
+    const app = await connect();
+    const { id } = await ship(app);
+    const before = store();
+    const via = 'elsewhere' as 'page';
+    await expect(
+      applyProposal({ id, uid: 'u1', via, grantId: app.grant.id, origin: ORIGIN })
+    ).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    expect(store()).toBe(before);
+    expect(proposal(id)).toMatchObject({ status: 'pending' });
   });
 
   it('counts linked products towards the limit of 10', async () => {
@@ -755,6 +832,98 @@ describe('saving once', () => {
     expect(emails()).toBe(2);
   });
 
+  it('a lost reply followed by another write is still reported as saved', async () => {
+    const [studio] = await getStudioProducts({ includeUnpublished: true });
+    const studioPath = `studio_products/${studio.key}`;
+    const studioDoc = () => db.docs.get(studioPath) as { product: { availablePieces?: number } };
+    studioDoc().product.availablePieces = 5;
+    bump(studioPath);
+    shirts()[0].availablePieces = 5;
+    put({
+      messages: [
+        { id: 'm1', sender: 'admin', kind: 'note', title: 'Old', body: 'b', createdAt: STORED, readByCustomer: false },
+      ],
+    });
+    const app = await connect();
+    const readMessages = () => {
+      const now = storedOrder();
+      put({ ...now, messages: now.messages.map((sent) => ({ ...sent, readByCustomer: true })) });
+    };
+    const sellShirt = () => {
+      shirts()[0].availablePieces = 4;
+      bump(HOMEPAGE_DOC_PATH);
+    };
+    const sellStudio = () => {
+      studioDoc().product.availablePieces = 4;
+      bump(studioPath);
+    };
+    const cases: [string, Record<string, unknown>, () => void][] = [
+      ['change_order', { order: ID, status: 'shipped' }, readMessages],
+      ['change_order', { order: ID, carrier: 'GIG' }, readMessages],
+      ['message_customer', { order: ID, body: 'Hello' }, readMessages],
+      ['change_products', { products: [update(1)] }, sellShirt],
+      ['change_products', { products: [{ id: `studio:${studio.key}`, action: 'update', price: 12345 }] }, sellStudio],
+    ];
+    for (const [name, args, land] of cases) {
+      const { id } = await call(app, name, args);
+      atCommit(2, () => {
+        db.loseNextCommitReply = true;
+        db.afterLostReply = land;
+      });
+      expect(await page(id), JSON.stringify(args)).toMatchObject({ status: 'applied', items: [{ ok: true }] });
+      expect(db.afterLostReply).toBeUndefined();
+    }
+    expect(storedOrder()).toMatchObject({ status: 'shipped', carrier: 'GIG' });
+    expect(storedOrder().timeline).toHaveLength(1);
+    expect(storedOrder().messages).toHaveLength(2);
+    expect(emails()).toBe(2);
+    expect(shirts()[0]).toMatchObject({ price: '₦45,000', availablePieces: 4 });
+    expect(revalidatePath).toHaveBeenCalledExactlyOnceWith('/');
+    // The proof of a save is kept apart from what shoppers can read, and removed afterwards.
+    expect([...db.docs.keys()].filter((path) => path.startsWith('save_receipts/'))).toEqual([]);
+  });
+
+  it('an approval and a cancellation at the same moment never both succeed', async () => {
+    const app = await connect();
+    for (const approveFirst of [true, false]) {
+      const { id } = await ship(app);
+      const approve = () => page(id).then((result) => result.status, (err) => err.code);
+      const cancel = () => cancelProposal(id, 'u1').then(() => 'cancelled', (err) => err.code);
+      const answers = await Promise.all(approveFirst ? [approve(), cancel()] : [cancel(), approve()]);
+      const shipped = storedOrder().status === 'shipped';
+      expect(answers.sort()).toEqual(
+        shipped ? ['PROPOSAL_SETTLED', 'applied'] : ['PROPOSAL_CANCELLED', 'cancelled']
+      );
+      expect(emails()).toBe(shipped ? 1 : 0);
+      vi.mocked(sendEmail).mockClear();
+      put();
+    }
+  });
+
+  it('a repeated approval after clean-up still returns the first result', async () => {
+    const app = await connect();
+    const { id } = await call(app, 'log_order', OFFLINE);
+    const stopped = await ship(app);
+    const unused = await priceChange(app);
+    const first = await page(id);
+    vi.mocked(sendEmail).mockReturnValueOnce(new Promise(() => undefined));
+    void page(stopped.id);
+    await vi.waitFor(() => expect(emails()).toBe(1));
+
+    vi.advanceTimersByTime(80 * 60 * 1000);
+    const later = await connect();
+    await priceChange(later);
+    expect(await page(id)).toEqual(first);
+    expect((await page(stopped.id)).summary).toContain(MAYBE);
+    const gone = await page(unused.id).catch((err: Error) => err.message);
+    expect(gone).toMatch(/check the history or the order/i);
+    expect(gone).not.toMatch(/prepare it again/i);
+
+    vi.advanceTimersByTime(366 * 24 * 3600 * 1000);
+    await priceChange(await connect());
+    expect(proposal(id)).toBeUndefined();
+  });
+
   it('an interrupted save is reported as "may have been saved, check before retrying"', async () => {
     const app = await connect();
     // The server stops after the claim: the save never reports back.
@@ -904,9 +1073,13 @@ describe('what is kept', () => {
   it('the history entry is stored together with the claim', async () => {
     const { id } = await priceChange(await connect());
     const seen: unknown[] = [];
-    atCommit(2, () => seen.push(db.docs.get(`mcp_activity/${id}`)));
+    atCommit(2, () => seen.push(db.docs.get(`mcp_activity/${id}`), proposal(id)));
     await page(id);
-    expect(seen).toMatchObject([{ id, status: 'applying' }]);
+    // The claim already drops the change and the code, so a crash leaves neither behind.
+    expect(seen).toMatchObject([
+      { id, status: 'applying' },
+      { status: 'applying', change: null, codeHash: null },
+    ]);
     expect((await listActivity(1))[0].status).toBe('applied');
   });
 
@@ -918,6 +1091,21 @@ describe('what is kept', () => {
     expect(await listActivity(5)).toEqual([]);
     await page((await priceChange(await connect(), 2)).id);
     expect([...db.docs.keys()].filter((path) => path.startsWith('mcp_activity/'))).toHaveLength(1);
+  });
+
+  it('a claimed proposal keeps no contact details, even those written into a message', async () => {
+    const app = await connect();
+    const said = await call(app, 'message_customer', { order: ID, body: 'We come to 1 Marina Road.' });
+    const noted = await ship(app, { statusNote: 'Rider will call 08031234567', carrier: 'Musa 0805 111 2222', trackingNumber: 'T-1' });
+    for (const { id } of [said, noted]) {
+      put();
+      const kept: string[] = [];
+      atCommit(2, () => kept.push(JSON.stringify(proposal(id))));
+      await page(id);
+      kept.push(JSON.stringify(proposal(id)));
+      expect(kept).toHaveLength(2);
+      for (const text of kept) expect(text).not.toMatch(/Marina|08031234567|0805 111/);
+    }
   });
 
   it('contact details are removed once an offline order is settled', async () => {

@@ -1,6 +1,7 @@
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { syncHomePagePrices } from '@/lib/catalog-price-sync';
 import { getDefaultHomePageConfig, normalizeHomePageConfig } from '@/lib/homepage-normalize';
+import { runRecognisedTransaction } from '@/lib/save-receipt';
 import { applySalesSince, HOMEPAGE_DOC_PATH } from '@/lib/stock';
 import { assertNotStale, nextUpdatedAt } from '@/lib/stale-save-error';
 import { DEFAULT_HOME_HERO, DEFAULT_HOME_STOREFRONT, type HomePageConfig } from '@/types/homepage';
@@ -126,17 +127,18 @@ export async function getHomePageForEdit(): Promise<HomePageConfig> {
 
 /**
  * Change part of the live configuration. The callback gets a copy of what is stored right now,
- * and may run again if something else is written at the same time.
+ * and may run again if something else is written at the same time, but not after its own save.
  */
 export async function updateHomePageConfig(
   change: (current: HomePageConfig) => HomePageConfig,
   updatedBy: string
 ): Promise<HomePageConfig> {
-  return getFirebaseAdminDb().runTransaction(async (tx) => {
+  return runRecognisedTransaction(async (tx) => {
     const { prev, storedUpdatedAt } = await readForEdit(tx);
     const current = prev ?? getDefaultHomePageConfig();
     const input = changeInput(current, change);
-    return writeEdit(tx, input, current, storedUpdatedAt, updatedBy).config;
+    const { config } = writeEdit(tx, input, current, storedUpdatedAt, updatedBy);
+    return { wrote: true, result: config };
   });
 }
 

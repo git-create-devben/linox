@@ -19,6 +19,10 @@ export type SaveOutcome = Omit<ResultView, 'proposalId'> & {
 
 const isHomeProduct = (id: string) => !id.startsWith('studio:');
 
+/**
+ * For apps on an older protocol version this may run after the reply has begun, when Next.js may
+ * ignore it. Nothing depends on it today, because the home page is `force-dynamic`.
+ */
 function refreshHomePage(): void {
   try {
     revalidatePath('/');

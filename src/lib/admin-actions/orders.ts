@@ -125,7 +125,10 @@ export const HIDDEN_NAME = 'Name hidden: open the order to see it';
 export const plainText = (text: string) =>
   text.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
 
-/** Is there an email address or a phone number in this text, such as a name a customer typed? */
+/**
+ * Is there an email address or a phone number in this text? Any run of 7 digits counts, so take
+ * dates, order numbers and amounts out of longer text first.
+ */
 export function holdsContactDetails(text: string): boolean {
   const plain = plainText(text);
   return (

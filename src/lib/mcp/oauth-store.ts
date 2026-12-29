@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminAuth, getFirebaseAdminDb } from '@/lib/firebase-admin';
+import { deleteExpired } from '@/lib/mcp/clean-up';
 import {
   ACCESS_TOKEN_LIFETIME_SECONDS,
   CODE_LIFETIME_MS,
@@ -14,7 +15,6 @@ import type { AuthProviderKind } from '@/types/auth';
 const LAST_USED_INTERVAL_MS = 5 * 60 * 1000;
 /** How long an expired code is kept, so that a late second use is still noticed. */
 const EXPIRED_CODE_KEPT_MS = 60 * 60 * 1000;
-const CLEAN_UP_LIMIT = 20;
 
 /** One approved connection between an admin and an AI app. */
 export interface McpGrant {
@@ -101,31 +101,6 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 function requireText(...values: unknown[]): void {
   if (!values.every(isText)) {
     throw new OAuthError('invalid_request', 'A required value is missing or not text.');
-  }
-}
-
-/**
- * Delete a few records whose expiry is at or before `cutoff`. An expiry never changes, so a live
- * record cannot be picked. Failing here must not cost the admin a sign-in that already worked.
- */
-export async function deleteExpired(
-  collection: 'mcp_codes' | 'mcp_tokens' | 'mcp_proposals' | 'mcp_activity',
-  /** In the form the collection stores: milliseconds, or an ISO time for `mcp_activity`. */
-  cutoff: number | string
-) {
-  try {
-    const db = getFirebaseAdminDb();
-    const expired = await db
-      .collection(collection)
-      .where('expiresAt', '<=', cutoff)
-      .limit(CLEAN_UP_LIMIT)
-      .get();
-    if (expired.empty) return;
-    const batch = db.batch();
-    for (const doc of expired.docs) batch.delete(doc.ref);
-    await batch.commit();
-  } catch {
-    console.error(`[LINOX MCP] Could not delete expired records from ${collection}.`);
   }
 }
 

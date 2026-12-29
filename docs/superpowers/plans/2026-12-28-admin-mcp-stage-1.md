@@ -257,6 +257,19 @@ revokeGrant(id: string, uid: string): Promise<boolean>
 setUiSupport(grantId: string, supported: boolean): Promise<void>
 ```
 
+Rules:
+- Token records live in `mcp_tokens` (document id = SHA-256 of the token; fields: grant id, kind, resource, expiry, used time). The grant is created when the code is exchanged. Ending a grant stops all its tokens at once.
+- Ending a connection must be saved. A transaction that throws is rolled back, so on reuse commit the revocation first, then refuse.
+- A code is spent by its first exchange attempt, right or wrong. A second attempt ends the connection the first one created. A refresh sent by the wrong client or for the wrong resource is refused without retiring the token.
+- Refresh tokens last 30 days from issue. `refreshTokens` makes the same live account check as `verifyAccessToken`, and keeps the approved scopes.
+- Refusals throw `OAuthError` with `code` (`invalid_grant`, `invalid_client`, `invalid_request` or `invalid_client_metadata`). `verifyAccessToken` gives null for a refused token or a missing account, but throws if Firebase cannot be reached, so an outage is not reported as a bad token.
+- `lastUsedAt` is written at most once every 5 minutes. Expiry is always checked in code. Creating a token pair also deletes that grant's expired records.
+- PKCE: the challenge is 43 base64url characters, the verifier 43 to 128 allowed characters, compared in constant time.
+- A metadata client id is an https URL with a path, and no credentials, fragment or dot segments. Registered ids are random with a fixed prefix. Only public clients (`token_endpoint_auth_method` `none`) are accepted. At most 10 redirects, each up to 2,048 characters; names are plain text up to 80 characters.
+- Redirects: https; http on loopback only; or an app link such as `cursor://`, which desktop AI apps need. Refuse `javascript`, `data`, `file`, `blob`, `about`, `vbscript` and `view-source`, and any fragment or credentials.
+- `host` is the metadata URL's host, or for a registered client the host of its first redirect. A registered name is unverified, which Task 5 must show.
+- `safeFetchJson` refuses every non-public range, including shared, link-local, multicast, reserved, IPv4-mapped, NAT64 and 6to4 addresses. Https on port 443 only. The 5 seconds cover the whole request, DNS included.
+
 - [ ] **Step 1: Write failing tests.** Clients:
   - `accepts a metadata document whose client_id equals its URL`
   - `rejects a mismatched client_id, a non-HTTPS URL and a URL without a path`
@@ -264,6 +277,8 @@ setUiSupport(grantId: string, supported: boolean): Promise<void>
   - `safeFetchJson refuses redirects, bodies over 64 KB and replies slower than 5 seconds`
   - `matches redirects exactly, except the port on localhost, 127.0.0.1 and [::1]`
   - `registration rejects http redirects that are not loopback, and javascript: links`
+  - `registration accepts an app link such as cursor://`
+  - `safeFetchJson refuses ::ffff:127.0.0.1, 100.64.0.1 and a host where only one address is private`
 
   Store:
   - `a code works once, for 60 seconds, with the right PKCE verifier, redirect, client and resource`
@@ -274,6 +289,10 @@ setUiSupport(grantId: string, supported: boolean): Promise<void>
   - `reusing an old refresh token ends the connection`
   - `verifyAccessToken returns null for a disabled account, a removed admin email and a revoked connection`
   - `no stored document contains a raw token or code`
+  - `the connection stays ended after a reuse is refused` (read the stored grant)
+  - `two exchanges of one code at the same moment give at most one working connection`
+  - `a wrong client cannot retire a refresh token`
+  - `verifyAccessToken throws when Firebase cannot be reached`
 - [ ] **Step 2:** Run both files. Expected: FAIL.
 - [ ] **Step 3:** Implement. Tokens are 32 random bytes, base64url, stored as SHA-256. `safeFetchJson` resolves the host once, checks every address, then connects to the checked address so DNS cannot change in between. `verifyAccessToken` calls `getFirebaseAdminAuth().getUser(uid)` each time and passes the live email, verification and `admin` claim, plus the stored provider, to `isAuthorizedAdminAccount`. Signing out of the admin panel does not end AI connections; Task 10 does that.
 - [ ] **Step 4:** Run both files, lint and full tests. Expected: PASS.

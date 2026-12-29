@@ -135,7 +135,7 @@ Cards have readable labels, keyboard access and clear loading, empty, expired an
 - **Customer privacy:** order data goes to whichever AI company the admin uses. Lists show name, order number and stage only. Email, phone and address appear only when one order is opened.
 - **Rate limits:** use the shared Firestore limiter in `src/lib/durable-rate-limit.ts`.
 
-New Firestore collections: `mcp_clients`, `mcp_codes`, `mcp_grants`, `mcp_proposals`, `mcp_uploads` and `mcp_activity`. Browsers cannot read them, because the current rules already deny unknown collections. Short-lived records also carry an expiry that is checked in code.
+New Firestore collections: `mcp_clients`, `mcp_codes`, `mcp_grants`, `mcp_tokens`, `mcp_proposals`, `mcp_uploads` and `mcp_activity`. Browsers cannot read them, because the current rules already deny unknown collections. Short-lived records also carry an expiry that is checked in code.
 
 ## Changes to existing code
 

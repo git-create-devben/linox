@@ -1,6 +1,14 @@
 import type { HomeShelfMap } from '@/types/homepage';
-import type { RailCategory, RailCategoryKey, RunwayLook, RunwayProduct } from '@/types/catalog';
+import type {
+  RailCategory,
+  RailCategoryKey,
+  RailColorVariant,
+  RunwayLook,
+  RunwayProduct,
+} from '@/types/catalog';
 import type { OrderItem } from '@/types/orders';
+import { RAIL_COLORWAYS, RAIL_SIZES } from '@/components/rail/rail-constants';
+import { SHELF_DEPT_SIZES } from '@/components/rail/rail-store-data';
 import { getDiscountedPrice, nairaToKobo } from '@/lib/money';
 import { isItemSoldOut, isSizeAvailableForItem } from '@/lib/product-availability';
 import { computeRunwayBundleDiscount } from '@/lib/runway-bundle';
@@ -138,6 +146,50 @@ function unavailable(name?: string): ParseResult<PricedCheckout> {
   };
 }
 
+/** True when the size is one the storefront shows for this item and it can be bought. */
+function isSizeOffered(
+  size: string,
+  item: { availableSizes?: readonly string[] },
+  defaultSizes: readonly string[]
+): boolean {
+  return (item.availableSizes ?? defaultSizes).includes(size) && isSizeAvailableForItem(size, item);
+}
+
+/** Find a colour by label or key. Bags hold either one in upper case. */
+function findColorway<T extends { key: string; label: string }>(
+  colorways: readonly T[],
+  requested: string
+): T | undefined {
+  const wanted = requested.toUpperCase();
+  return colorways.find(
+    (cw) => cw.label.toUpperCase() === wanted || cw.key.toUpperCase() === wanted
+  );
+}
+
+/**
+ * Match the browser's colour to one the product offers. The returned label is always
+ * our own text, never the customer's. Returns null when the colour is not offered.
+ */
+function resolveColorway(
+  requested: string,
+  colorways: readonly RailColorVariant[] | undefined,
+  catalog: PricingCatalog
+): { label: string; imageUrl?: string } | null {
+  if (colorways?.length) return findColorway(colorways, requested) ?? null;
+
+  // Products with no colours of their own are sold in the house colours.
+  const houseColorway = findColorway(RAIL_COLORWAYS, requested);
+  if (houseColorway) return { label: houseColorway.label };
+
+  // The storefront keeps one colour state for the whole store, so a bag can hold the
+  // colour of the last product viewed. The shopper was shown the first house colour.
+  const isLeftover = [
+    ...Object.values(catalog.railCategories).flatMap((category) => category.items),
+    ...Object.values(catalog.shelfProducts).flat(),
+  ].some((product) => findColorway(product.colorways ?? [], requested));
+  return isLeftover ? { label: RAIL_COLORWAYS[0].label } : null;
+}
+
 /** Price every line from the catalog. Fails if any item is unknown, unavailable or free. */
 export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): ParseResult<PricedCheckout> {
   const variantIndex = new Map<number, { product: RunwayProduct; available: boolean; label: string }>();
@@ -224,28 +276,25 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
           category?.items[line.spriteIndex];
         if (!category || !railItem) return unavailable();
         if (railItem.archived || isItemSoldOut(railItem)) return unavailable(railItem.name);
-        if (!isSizeAvailableForItem(line.size, railItem)) {
+        if (!isSizeOffered(line.size, railItem, RAIL_SIZES)) {
           return unavailable(`${railItem.name} (${line.size})`);
         }
+        const colorway = resolveColorway(line.colorway, railItem.colorways, catalog);
+        if (!colorway) return unavailable(`${railItem.name} (${line.colorway})`);
         trackStock(
           `rail:${catKey}:${railItem.spriteIndex}`,
           railItem.name,
           railItem.availablePieces,
           line.quantity
         );
-        const matchedCw = railItem.colorways?.find(
-          (cw) =>
-            cw.label.toUpperCase() === line.colorway.toUpperCase() ||
-            cw.key.toUpperCase() === line.colorway.toUpperCase()
-        );
         item = {
-          id: `rail-${catKey}-${line.spriteIndex}-${line.size}-${line.colorway}`,
+          id: `rail-${catKey}-${line.spriteIndex}-${line.size}-${colorway.label}`,
           name: railItem.name,
           size: line.size,
           category: category.label,
           quantity: line.quantity,
           price: getDiscountedPrice(parsePriceString(railItem.price), railItem.discountPct),
-          imageUrl: matchedCw?.imageUrl ?? railItem.imageUrl,
+          imageUrl: colorway.imageUrl ?? railItem.imageUrl,
         };
         break;
       }
@@ -261,28 +310,25 @@ export function priceCheckout(lines: CheckoutLine[], catalog: PricingCatalog): P
         ].find((p) => p.id === productId);
         if (!product) return unavailable();
         if (product.archived || isItemSoldOut(product)) return unavailable(product.name);
-        if (!isSizeAvailableForItem(line.size, product)) {
+        if (!isSizeOffered(line.size, product, SHELF_DEPT_SIZES[product.dept])) {
           return unavailable(`${product.name} (${line.size})`);
         }
+        const colorway = resolveColorway(line.colorway, product.colorways, catalog);
+        if (!colorway) return unavailable(`${product.name} (${line.colorway})`);
         trackStock(
           `shelf:${product.id}`,
           product.name,
           product.availablePieces,
           line.quantity
         );
-        const matchedShelfCw = product.colorways?.find(
-          (cw) =>
-            cw.label.toUpperCase() === line.colorway.toUpperCase() ||
-            cw.key.toUpperCase() === line.colorway.toUpperCase()
-        );
         item = {
-          id: `shelf-${line.id}`,
+          id: `shelf-${product.id}-${line.size}-${colorway.label}`,
           name: product.name,
           size: line.size,
           category: product.dept.charAt(0).toUpperCase() + product.dept.slice(1),
           quantity: line.quantity,
           price: getDiscountedPrice(product.price, product.discountPct),
-          imageUrl: matchedShelfCw?.imageUrl ?? product.imageUrl,
+          imageUrl: colorway.imageUrl ?? product.imageUrl,
         };
         break;
       }

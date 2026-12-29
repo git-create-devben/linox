@@ -184,7 +184,7 @@ describe('priceCheckout', () => {
     });
     const lines = parse([
       { type: 'rail', id: 'shirts-0-M-BLACK', size: 'M', colorway: 'BLACK', spriteIndex: 0, quantity: 1 },
-      { type: 'rail', id: 'shirts-10-L-WHITE', size: 'L', colorway: 'WHITE', spriteIndex: 10, quantity: 1 },
+      { type: 'rail', id: 'shirts-10-L-BLACK', size: 'L', colorway: 'BLACK', spriteIndex: 10, quantity: 1 },
     ]);
     const r = priceCheckout(lines, cat);
     expect(r.ok).toBe(true);
@@ -350,5 +350,97 @@ describe('priceCheckout', () => {
     );
     expect(over.ok).toBe(false);
     if (!over.ok) expect(over.message).toContain('Only 2 pieces of Skull Tee');
+  });
+});
+
+describe('priceCheckout colour and size choices', () => {
+  const swatch = '#000000';
+
+  function colourCatalog(): PricingCatalog {
+    const cat = catalog();
+    cat.railCategories.shirts.items.push({
+      name: 'Camo Tee',
+      price: '₦90,000',
+      spriteIndex: 1,
+      colorways: [{ key: 'arctic', label: 'Arctic / Camo', swatch, imageUrl: '/arctic.webp' }],
+    });
+    cat.shelfProducts.caps.push({
+      ...cat.shelfProducts.caps[0],
+      id: 'cap-visor',
+      name: 'Sun Visor',
+      colorways: [{ key: 'cream-black', label: 'Cream / Black', swatch, imageUrl: '/cream.webp' }],
+    });
+    return cat;
+  }
+
+  const rail = (spriteIndex: number, size: string, colorway: string) => ({
+    type: 'rail', id: `shirts-${spriteIndex}-${size}-${colorway}`, size, colorway, spriteIndex, quantity: 1,
+  });
+  const shelf = (productId: string, size: string, colorway: string) => ({
+    type: 'shelf', id: `${productId}-${size}-${colorway}`, size, colorway, quantity: 1,
+  });
+  const price = (line: unknown) => priceCheckout(parse([line]), colourCatalog());
+  const storedId = (line: unknown) => {
+    const r = price(line);
+    if (!r.ok) throw new Error(r.message);
+    return r.value.items[0].id;
+  };
+
+  it.each([
+    ['rail item with colours', rail(1, 'M', 'call 0800 now'), 'Camo Tee'],
+    ['rail item without colours', rail(0, 'M', 'call 0800 now'), 'Skull Tee'],
+    ['shelf item with colours', shelf('cap-visor', 'OS', 'call 0800 now'), 'Sun Visor'],
+    ['shelf item without colours', shelf('cap-blue', 'OS', 'call 0800 now'), 'Blue Cap'],
+  ])('refuses an unknown colour on a %s', (_label, line, name) => {
+    expect(price(line)).toEqual({
+      ok: false,
+      message: `${name} (call 0800 now) is no longer available. Remove it from your bag and try again.`,
+    });
+  });
+
+  it('refuses a colour that only another product offers', () => {
+    expect(price(rail(1, 'M', 'CREAM / BLACK')).ok).toBe(false);
+    expect(price(shelf('cap-visor', 'OS', 'ARCTIC / CAMO')).ok).toBe(false);
+  });
+
+  it.each([
+    ['rail', rail(0, 'ship to me', 'BLACK'), 'Skull Tee'],
+    ['shelf', shelf('cap-blue', 'ship to me', 'BLACK'), 'Blue Cap'],
+  ])('refuses a made-up size on a %s product with no sizes', (_label, line, name) => {
+    expect(price(line)).toEqual({
+      ok: false,
+      message: `${name} (ship to me) is no longer available. Remove it from your bag and try again.`,
+    });
+  });
+
+  it('accepts every size the storefront shows for a product with no sizes', () => {
+    for (const size of ['S', 'M', 'L', 'XL']) {
+      expect(storedId(rail(0, size, 'BLACK'))).toBe(`rail-shirts-0-${size}-BLACK`);
+    }
+    for (const size of ['S/M', 'M/L', 'OS']) {
+      expect(storedId(shelf('cap-blue', size, 'BLACK'))).toBe(`shelf-cap-blue-${size}-BLACK`);
+    }
+  });
+
+  it('stores the catalog label for a colour sent in another letter case or by key', () => {
+    for (const sent of ['ARCTIC / CAMO', 'arctic / camo', 'ARCTIC']) {
+      expect(storedId(rail(1, 'M', sent))).toBe('rail-shirts-1-M-Arctic / Camo');
+    }
+    for (const sent of ['CREAM / BLACK', 'cream / black', 'CREAM-BLACK']) {
+      expect(storedId(shelf('cap-visor', 'OS', sent))).toBe('shelf-cap-visor-OS-Cream / Black');
+    }
+  });
+
+  it('keeps the house colours the storefront offers on a product with no colours', () => {
+    expect(storedId(rail(0, 'M', 'black'))).toBe('rail-shirts-0-M-BLACK');
+    expect(storedId(rail(0, 'M', 'ECRU'))).toBe('rail-shirts-0-M-ECRU');
+    expect(storedId(shelf('cap-blue', 'OS', 'black'))).toBe('shelf-cap-blue-OS-BLACK');
+  });
+
+  // The storefront shares one colour state, so a plain tee added after browsing
+  // caps is saved with the cap's colour key while the shopper sees BLACK.
+  it('checks out a product with no colours saved with a colour left over from another product', () => {
+    expect(storedId(rail(0, 'M', 'CREAM-BLACK'))).toBe('rail-shirts-0-M-BLACK');
+    expect(storedId(shelf('cap-blue', 'OS', 'ARCTIC'))).toBe('shelf-cap-blue-OS-BLACK');
   });
 });

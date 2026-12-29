@@ -74,6 +74,7 @@ export interface ProductDiff {
   linked: boolean;
   before: ProductSummary;
   after: ProductSummary | null;
+  /** Opaque approval of this change: the state it started from and the state shown after it. */
   fingerprint: string;
 }
 
@@ -356,6 +357,14 @@ function assertKept(edit: UpdateEdit, after: ProductSummary): void {
   }
 }
 
+const DELETED = 'deleted';
+
+const approval = (before: Entry, after: Entry | undefined) =>
+  `${before.fingerprint}:${after?.fingerprint ?? DELETED}`;
+
+const approvedBefore = (token: string | undefined) => token?.split(':')[0];
+const approvedAfter = (token: string | undefined) => token?.split(':')[1];
+
 function toDiff(before: Entry, after: Entry | undefined, linked: boolean): ProductDiff {
   const { id, name, imageUrl } = before.summary;
   return {
@@ -365,7 +374,7 @@ function toDiff(before: Entry, after: Entry | undefined, linked: boolean): Produ
     linked,
     before: before.summary,
     after: after?.summary ?? null,
-    fingerprint: before.fingerprint,
+    fingerprint: approval(before, after),
   };
 }
 
@@ -443,28 +452,35 @@ async function applyHomePage(
   try {
     await updateHomePageConfig((current) => {
       const before = homeCatalog(current);
-      const isFresh = (id: ProductId) => signature(before, id) === expected[id];
-      const fresh = edits.filter((edit) => isFresh(edit.id));
+      const fresh = edits.filter(
+        (edit) => signature(before, edit.id) === approvedBefore(expected[edit.id])
+      );
       const next = applyHomeEdits(structuredClone(current), fresh);
       const after = homeCatalog(previewHomePageUpdate(current, () => next));
       const freshIds = new Set(fresh.map((edit) => edit.id));
-      const linked = changedIds(before, after).filter((id) => !freshIds.has(id));
 
-      // Approved linked products must be untouched and no others reached. When every edit
-      // goes ahead, the linked set must match the preview exactly.
-      const linkedStale =
-        !approvedLinked.every(isFresh) ||
-        !linked.every((id) => approvedLinked.includes(id)) ||
-        (fresh.length === edits.length && !approvedLinked.every((id) => linked.includes(id)));
+      // Whatever is edited, approved as linked or changed must end up as the preview showed.
+      const reached = [...freshIds, ...approvedLinked, ...changedIds(before, after)];
+      const unapproved =
+        fresh.length > 0 &&
+        !reached.every(
+          (id) => (signature(after, id) || DELETED) === approvedAfter(expected[id])
+        );
 
       results = edits.map(({ id }) => {
-        if (linkedStale) return stale(id, LINKED_STALE_MESSAGE);
+        if (unapproved) return stale(id, LINKED_STALE_MESSAGE);
         return freshIds.has(id) ? { id, ok: true } : stale(id);
       });
-      if (linkedStale || fresh.length === 0) throw new NothingToWrite();
+      if (unapproved || fresh.length === 0) throw new NothingToWrite();
+      // The saved state can match while an edit's own value was overridden by linking.
+      for (const edit of fresh) {
+        const saved = lookup(after, edit.id);
+        if (edit.action === 'update' && saved) assertKept(edit, saved.summary);
+      }
       return next;
     }, actor);
   } catch (err) {
+    if (err instanceof AdminActionError) throw err;
     if (!(err instanceof NothingToWrite)) return edits.map(({ id }) => saveFailed(id, err));
   }
   return results;
@@ -472,19 +488,25 @@ async function applyHomePage(
 
 async function applyStudio(
   edit: ProductEdit,
-  fingerprint: string | undefined
+  token: string | undefined
 ): Promise<ProductResult> {
   const key = edit.id.slice(STUDIO_PREFIX.length);
   const assertApproved = (product: StudioProduct) => {
     const current = normalizeStudioProduct(product);
-    if (current.deleted || studioEntry(current).fingerprint !== fingerprint) {
+    const next =
+      edit.action === 'update' ? studioEntry(changeStudio(current, edit)) : undefined;
+    if (current.deleted || approval(studioEntry(current), next) !== token) {
       throw new AdminActionError('STALE_CHANGE', STALE_MESSAGE);
     }
   };
   try {
     const saved =
       edit.action === 'delete'
-        ? await deleteStudioProduct(key, assertApproved)
+        ? await deleteStudioProduct(key, {
+            guard: assertApproved,
+            onAssetError: () =>
+              console.error('[LINOX Admin] Files left behind for deleted product:', edit.id),
+          })
         : await updateStudioProduct(key, (product) => {
             assertApproved(product);
             return changeStudio(normalizeStudioProduct(product), edit);
@@ -512,7 +534,7 @@ export async function applyProductEdits(
       ? studio.some((p) => `${STUDIO_PREFIX}${p.key}` === edit.id)
       : Boolean(lookup(before, edit.id));
     if (!found && !expected[edit.id]) throw notFound(edit.id);
-    if (!isStudio(edit.id) && signature(before, edit.id) === expected[edit.id]) {
+    if (!isStudio(edit.id) && signature(before, edit.id) === approvedBefore(expected[edit.id])) {
       applyHomeEdit(structuredClone(config), edit);
     }
   }

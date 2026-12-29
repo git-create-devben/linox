@@ -95,10 +95,11 @@ export async function updateStudioProduct(
 /**
  * Delete any product. Admin uploads are hard-deleted; built-ins are tombstoned so they do not re-seed.
  * `guard` sees the stored product inside the transaction and throws to refuse the delete.
+ * With `onAssetError`, failing to remove files after the delete is reported there, not thrown.
  */
 export async function deleteStudioProduct(
   key: string,
-  guard?: (product: StudioProduct) => void
+  options?: { guard?: (product: StudioProduct) => void; onAssetError?: () => void }
 ): Promise<boolean> {
   await loadCatalog();
   const ref = productRef(key);
@@ -106,7 +107,7 @@ export async function deleteStudioProduct(
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const doc = snap.data() as StoredStudioProduct;
-    guard?.(doc.product);
+    options?.guard?.(doc.product);
     if (doc.product.source === 'admin') {
       tx.delete(ref);
       return 'hard';
@@ -123,7 +124,12 @@ export async function deleteStudioProduct(
     return 'tombstone';
   });
   if (outcome) {
-    await deleteProductAssets(key);
+    try {
+      await deleteProductAssets(key);
+    } catch (err) {
+      if (!options?.onAssetError) throw err;
+      options.onAssetError();
+    }
     return true;
   }
   return false;

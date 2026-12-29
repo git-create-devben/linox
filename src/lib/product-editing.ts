@@ -56,14 +56,20 @@ export function withAvailableSizes<T extends { availableSizes?: string[] }>(
   return next;
 }
 
-/** Keep saved variant ids, since bags and orders refer to them. */
+/** Every runway variant id. Checkout and stock find a product by these, so none may repeat. */
+export function variantIds(products: Record<string, RunwayProduct>): number[] {
+  return Object.values(products).flatMap((product) => (product.variants ?? []).map((v) => v.id));
+}
+
+/** Keep saved variant ids, since bags and orders refer to them. New ids avoid `reservedIds`. */
 export function buildVariants(
   sizes: string[],
   offSizes: string[],
-  existing: RunwayProduct['variants'] = []
+  existing: RunwayProduct['variants'] = [],
+  reservedIds: readonly number[] = []
 ): RunwayProduct['variants'] {
   const bySize = new Map(existing.map((variant) => [variant.o[0], variant]));
-  const usedIds = new Set(existing.map((variant) => variant.id));
+  const usedIds = new Set([...reservedIds, ...existing.map((variant) => variant.id)]);
   let nextId = Date.now() * 100;
   return sizes.map((size) => {
     const a = !offSizes.includes(size);

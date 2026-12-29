@@ -3,12 +3,15 @@ export const db = {
   docs: new Map<string, unknown>(),
   versions: new Map<string, number>(),
   failNextCommit: false,
+  /** Runs once, just before the next commit is checked, to land a change mid-transaction. */
+  beforeCommit: undefined as (() => void) | undefined,
 };
 
 export function resetMemoryFirestore(): void {
   db.docs.clear();
   db.versions.clear();
   db.failNextCommit = false;
+  db.beforeCommit = undefined;
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -70,6 +73,9 @@ async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
       },
     });
     await tick();
+    const hook = db.beforeCommit;
+    db.beforeCommit = undefined;
+    hook?.();
     if ([...seen].some(([path, version]) => (db.versions.get(path) ?? 0) !== version)) continue;
     if (db.failNextCommit) {
       db.failNextCommit = false;

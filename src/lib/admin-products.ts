@@ -11,6 +11,7 @@ import {
   DEFAULT_CLOTHING_SIZES,
   offSizesOf,
   soldSizes,
+  variantIds,
   withAvailableSizes,
   type StockMode,
 } from '@/lib/product-editing';
@@ -310,7 +311,8 @@ export function setProductSizes(
     if (allSizesOff) next.soldOut = true;
     if (ref.source === 'runway') {
       const { variants } = item as RunwayProduct;
-      return { ...next, variants: buildVariants(sizes, offSizes, variants) };
+      const reserved = variantIds(config.runwayProducts);
+      return { ...next, variants: buildVariants(sizes, offSizes, variants, reserved) };
     }
     return withAvailableSizes(next as typeof next & { availableSizes?: string[] }, sizes, offSizes);
   });

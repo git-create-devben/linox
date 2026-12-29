@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetMemoryFirestore } from './helpers/memory-firestore';
 
 vi.mock('@/lib/firebase-admin', async () =>
@@ -8,6 +8,7 @@ vi.mock('@/lib/studio-asset-storage', () => ({ deleteProductAssets: vi.fn() }));
 
 import { applyProductEdits, findProducts, previewProductEdits, type ProductEdit } from '@/lib/admin-actions/products';
 import { getHomePageConfig, HOMEPAGE_DOC_PATH } from '@/lib/homepage-store';
+import { deleteProductAssets } from '@/lib/studio-asset-storage';
 import { getStudioProducts } from '@/lib/studio-catalog-store';
 
 const ACTOR = 'admin@linox.test';
@@ -20,10 +21,10 @@ const LINKED = 'runway:twin';
 const railTee = { name: 'Rail Tee', price: '₦40,000', spriteIndex: 3, availablePieces: 5 };
 const railOther = { name: 'Other Shirt', price: '₦30,000', spriteIndex: 4 };
 
-function runway(id: string, name: string) {
+function runway(id: string, name: string, firstVariant: number) {
   return { id, name, price: 50000, image: `/assets/${id}.webp`, sizes: ['S', 'M'], variants: [
-    { id: 11, a: false, o: ['S'] },
-    { id: 12, a: true, o: ['M'] },
+    { id: firstVariant, a: false, o: ['S'] },
+    { id: firstVariant + 1, a: true, o: ['M'] },
   ] };
 }
 
@@ -31,7 +32,7 @@ function seed(items: object[] = [railTee, railOther]) {
   db.docs.set(HOMEPAGE_DOC_PATH, {
     updatedAt: '2026-01-01T00:00:00.000Z',
     looks: [],
-    runwayProducts: { piece: runway('piece', 'Runway Coat'), twin: runway('twin', 'Rail Tee') },
+    runwayProducts: { piece: runway('piece', 'Runway Coat', 11), twin: runway('twin', 'Rail Tee', 21) },
     railCategories: Object.fromEntries(
       ['shirts', 'trousers', 'jorts', 'hoodies', 'tracksuits', 'outerwear'].map((key) => [
         key,
@@ -312,5 +313,131 @@ describe('applying', () => {
     const [result] = await run;
     expect(result).toMatchObject({ ok: false, code: 'STALE_CHANGE' });
     expect(db.docs.has(path)).toBe(true);
+  });
+});
+
+describe('only the approved state is saved', () => {
+  const edits: ProductEdit[] = [
+    { id: TEE, action: 'update', hidden: false },
+    { id: LINKED, action: 'update', price: 90000 },
+  ];
+
+  it.each<[string, Parameters<typeof patchStored>[0]]>([
+    ['changed', (doc) => (doc.runwayProducts.twin.availablePieces = 2)],
+    ['deleted', (doc) => delete doc.runwayProducts.twin],
+    ['renamed out of the group', (doc) => (doc.runwayProducts.twin.name = 'Another Coat')],
+  ])('saves neither linked edit when the sibling was %s', async (_, change) => {
+    seed([{ ...railTee, archived: true }, railOther]);
+    patchStored((doc) => {
+      doc.runwayProducts.twin.price = 40000;
+      doc.runwayProducts.twin.priceStr = '₦40,000';
+    });
+    const diffs = await previewProductEdits(edits);
+    expect(diffs[0].after).toMatchObject({ hidden: false, price: 90000 });
+    const expected = Object.fromEntries(diffs.map((d) => [d.id, d.fingerprint]));
+    patchStored(change);
+    const before = stored();
+    const results = await applyProductEdits(edits, expected, ACTOR);
+    expect(results.map((r) => [r.ok, r.code])).toEqual([
+      [false, 'STALE_CHANGE'],
+      [false, 'STALE_CHANGE'],
+    ]);
+    expect(stored()).toEqual(before);
+  });
+
+  it('refuses a different value than the one approved', async () => {
+    const expected = await approve([{ id: CAP, action: 'update', price: 25000 }]);
+    const before = stored();
+    for (const change of [{ price: 26000 }, { price: 20000 }, {}]) {
+      const [result] = await applyProductEdits([{ id: CAP, action: 'update', ...change }], expected, ACTOR);
+      expect(result).toMatchObject({ ok: false, code: 'STALE_CHANGE' });
+    }
+    const studio = await approve([{ id: studioId, action: 'update', price: 99000 }]);
+    const [result] = await applyProductEdits([{ id: studioId, action: 'update' }], studio, ACTOR);
+    expect(result).toMatchObject({ ok: false, code: 'STALE_CHANGE' });
+    expect(stored()).toEqual(before);
+  });
+
+  it('refuses a conflicting value for a linked product, even when the saved state would match', async () => {
+    const expected = await approve([{ id: TEE, action: 'update', price: 45000 }]);
+    const before = stored();
+    await expect(
+      applyProductEdits(
+        [
+          { id: TEE, action: 'update', price: 45000 },
+          { id: LINKED, action: 'update', price: 46000 },
+        ],
+        expected,
+        ACTOR
+      )
+    ).rejects.toMatchObject({ code: 'UNSUPPORTED_EDIT' });
+    expect(stored()).toEqual(before);
+  });
+
+  it('checks the home page again when a change lands during the save', async () => {
+    const edits: ProductEdit[] = [{ id: CAP, action: 'update', price: 25000 }];
+    const expected = await approve(edits);
+    db.beforeCommit = () => patchStored((doc) => (doc.shelfProducts.caps[0].availablePieces = 1));
+    const [result] = await applyProductEdits(edits, expected, ACTOR);
+    expect(result).toMatchObject({ ok: false, code: 'STALE_CHANGE' });
+    expect(await summary(CAP)).toMatchObject({ price: 20000, pieces: 1 });
+  });
+
+  it('reports SAVE_FAILED when the home page cannot be written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const edits: ProductEdit[] = [{ id: CAP, action: 'update', price: 25000 }];
+    const expected = await approve(edits);
+    const before = stored();
+    db.failNextCommit = true;
+    const [result] = await applyProductEdits(edits, expected, ACTOR);
+    expect(result).toMatchObject({ ok: false, code: 'SAVE_FAILED' });
+    expect(stored()).toEqual(before);
+  });
+
+  it('reports a studio product deleted when only its files could not be removed', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const edits: ProductEdit[] = [{ id: studioId, action: 'delete' }];
+    const expected = await approve(edits);
+    vi.mocked(deleteProductAssets).mockRejectedValueOnce(new Error('secret path'));
+    expect(await applyProductEdits(edits, expected, ACTOR)).toEqual([{ id: studioId, ok: true }]);
+    expect(await summary(studioId)).toBeUndefined();
+    expect(log.mock.calls.flat().join()).not.toContain('secret path');
+  });
+});
+
+describe('sizes and ambiguous ids', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('gives new runway sizes ids that no other product has', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const edits: ProductEdit[] = [
+      { id: RUN, action: 'update', sizes: ['S', 'M', 'L'] },
+      { id: LINKED, action: 'update', sizes: ['S', 'M', 'L'] },
+    ];
+    await applyProductEdits(edits, await approve(edits), ACTOR);
+    const { piece, twin } = (await getHomePageConfig()).runwayProducts;
+    const ids = [...piece.variants, ...twin.variants].map((v) => v.id);
+    expect(new Set(ids).size).toBe(6);
+    expect([...piece.variants.slice(0, 2), ...twin.variants.slice(0, 2)].map((v) => v.id)).toEqual([
+      11, 12, 21, 22,
+    ]);
+  });
+
+  it('keeps a rail size turned off through a size edit', async () => {
+    seed([{ ...railTee, availableSizes: ['S', 'M', 'L'] }, railOther]);
+    const edits: ProductEdit[] = [{ id: TEE, action: 'update', sizes: ['M', 'XL', 'XXL'] }];
+    await applyProductEdits(edits, await approve(edits), ACTOR);
+    const item = (await getHomePageConfig()).railCategories.shirts.items[0];
+    expect(item).toMatchObject({ sizes: ['M', 'XL', 'XXL'], availableSizes: ['M', 'XXL'] });
+  });
+
+  it('lists both products that share an id and refuses to edit them', async () => {
+    patchStored((doc) => doc.shelfProducts.caps.push({ ...doc.shelfProducts.caps[0], name: 'Dome Cap Two' }));
+    expect((await findProducts({ query: 'dome' })).products.map((p) => p.id)).toEqual([CAP, CAP]);
+    const edits: ProductEdit[] = [{ id: CAP, action: 'update', price: 25000 }];
+    await expect(previewProductEdits(edits)).rejects.toMatchObject({ code: 'AMBIGUOUS_PRODUCT' });
+    await expect(applyProductEdits(edits, {}, ACTOR)).rejects.toMatchObject({
+      code: 'AMBIGUOUS_PRODUCT',
+    });
   });
 });

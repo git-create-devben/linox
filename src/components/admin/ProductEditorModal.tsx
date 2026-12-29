@@ -32,6 +32,7 @@ import {
   DEFAULT_CLOTHING_SIZES,
   offSizesOf,
   soldSizes,
+  variantIds,
   withAvailableSizes,
   type StockMode,
 } from '@/lib/product-editing';
@@ -488,7 +489,12 @@ export function ProductEditorModal({
           image: cover,
           legend: form.sizeLegend,
           sizes: [...sizes],
-          variants: buildVariants(sizes, offSizes, existing?.variants),
+          variants: buildVariants(
+            sizes,
+            offSizes,
+            existing?.variants,
+            variantIds(existingRunwayProducts)
+          ),
           url: canPlace ? placementUrl(form.showIn) : form.destUrl.trim() || '#store-clothing',
         },
         form,

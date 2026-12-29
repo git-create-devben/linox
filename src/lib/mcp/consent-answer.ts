@@ -41,10 +41,12 @@ async function sendAnswer(
         decision,
       }),
     });
-    const { redirectTo, message } = (await res.json()) as {
+    // A proxy's error page is not JSON, but its status still says whether to refresh.
+    const reply = (await res.json().catch(() => null)) as {
       redirectTo?: unknown;
       message?: string;
-    };
+    } | null;
+    const { redirectTo, message } = reply ?? {};
     if (res.ok && typeof redirectTo === 'string' && isSafeToOpen(redirectTo)) {
       open(redirectTo);
       return { status: 'sent' };

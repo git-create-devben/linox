@@ -72,6 +72,18 @@ describe('createConsentSender', () => {
     expect(await submit(ANSWER)).toEqual({ status: 'sent' });
   });
 
+  it('asks for a fresh page after a 401 or 409 that is not JSON', async () => {
+    const { submit } = setup(
+      new Response('<html>', { status: 401 }),
+      new Response(null, { status: 409 }),
+      new Response('null', { status: 409 })
+    );
+    for (let i = 0; i < 3; i += 1) {
+      const message = expect.stringContaining('nothing was sent to the app');
+      expect(await submit(ANSWER)).toEqual({ status: 'failed', message, refresh: true });
+    }
+  });
+
   it('gives a general message when there is no usable reply, and never opens code', async () => {
     const { open, submit } = setup(
       new Error('offline'),

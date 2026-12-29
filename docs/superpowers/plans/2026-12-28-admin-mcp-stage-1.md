@@ -425,7 +425,7 @@ Rules:
 type Change =
   | { type: 'products'; edits: ProductEdit[]; expected: Record<string, string> }
   | { type: 'order'; id: string; patch: UpdateOrderTrackingInput; expectedUpdatedAt: string }
-  | { type: 'message'; id: string; message: { title: string; body: string; kind: OrderMessageKind }; expectedUpdatedAt: string }
+  | { type: 'message'; id: string; message: OrderMessageInput; expectedUpdatedAt: string }
   | { type: 'offline-order'; input: CreateOrderInput };
 type ProposalStatus = 'pending' | 'applying' | 'applied' | 'failed' | 'cancelled' | 'expired';
 type OrderPreview = Omit<OrderDetail, 'email' | 'phone' | 'address' | 'messages'>;
@@ -434,7 +434,7 @@ interface ProposalView { id: string; status: ProposalStatus; sensitive: boolean;
   preview:
     | { type: 'products'; diffs: ProductDiff[] }
     | { type: 'order'; before: OrderPreview; after: OrderPreview }
-    | { type: 'message'; order: OrderSummary; title: string; body: string }
+    | { type: 'message'; before: OrderPreview; after: OrderPreview; title: string; body: string }
     | { type: 'offline-order'; customerName: string; items: OrderItem[]; total: number } }
 interface ResultView { proposalId: string; status: ProposalStatus; summary: string;
   items: { name: string; ok: boolean; error?: string }[]; email?: 'sent' | 'failed' | 'not_needed' }
@@ -442,13 +442,50 @@ interface ActivityEntry { id: string; at: string; adminEmail: string; clientName
   type: Change['type']; summary: string; before: unknown; after: unknown; status: ProposalStatus; expiresAt: string }
 isSensitive(change: Change, emailsCustomer: boolean): boolean
 createProposal(ctx: McpContext, change: Change): Promise<{ view: ProposalView; cardCode: string | null }>
-applyProposal(input: { id: string; uid: string; via: 'assistant' | 'card' | 'page'; cardCode?: string; origin: string }): Promise<ResultView>
-cancelProposal(id: string, uid: string): Promise<void>
+applyProposal(input: { id: string; uid: string; via: 'assistant' | 'card' | 'page'; grantId?: string; cardCode?: string; origin: string }): Promise<ResultView>
+cancelProposal(id: string, uid: string, grantId?: string): Promise<void>
 recordActivity(entry: ActivityEntry): Promise<void>
 listActivity(limit: number): Promise<ActivityEntry[]>
 ```
 
 Tools: `change_products`, `change_order`, `message_customer`, `log_order`, `apply_change`, plus card-only `approve_change` and `cancel_change`.
+
+Rules:
+
+*Who may approve*
+- A proposal belongs to one admin and one connection. `apply_change`, `approve_change` and `cancel_change` work only from the connection that made it, with `admin:write`. The page (Task 8) works for the same admin's own session, whichever browser. For anyone else a proposal looks like one that does not exist.
+- `applyProposal` therefore also takes `grantId` when `via` is `assistant` or `card`. `via: 'page'` reads the connection and refuses if it was disconnected.
+- The server decides `sensitive` when the proposal is made, from the change and its preview, and stores it. No tool input can set or lower it. Always sensitive: any deletion, `emailsCustomer`, every `message` and `offline-order`, and more than 10 products counting the linked ones.
+- `assistant` can never apply a sensitive proposal. `card` needs the matching code. `page` needs neither. A wrong code changes nothing and does not use up the proposal.
+- Only a sensitive proposal made by an app that shows cards gets a code: 32 random bytes, stored as a hash, compared in constant time, and sent only in the result's `_meta`. `approve_change` and `cancel_change` are registered only when `ctx.ui` is true, with `_meta.ui.visibility: ["app"]`.
+- Every sensitive result also gives the link `<origin>/admin/ai/approve/<id>` and says a person must approve there or on the card. The link holds the id only.
+
+*What is shown is what is saved*
+- Previews come from `previewProductEdits`, `previewOrderChange` and `previewOrderMessage`. Add `previewOfflineOrder(input)`, which runs the same checks and total as the save, and use it. `Change` for a message holds the whole `OrderMessageInput`, so a new delivery date is kept, and its preview shows the order before and after.
+- `expected` and `expectedUpdatedAt` come from the server's own preview, never from the AI.
+- `notifyCustomerOnExtend` is not offered. `trackingUrl`, `carrier` and `trackingNumber` are cleared only by `null`; say so in the description. A text the customer will see on the site, such as a status note, appears in the preview.
+- An offline order holds an email, phone and address that a person must be able to check. They are never in `content`, `structuredContent` or history. They go to the card in `_meta`, beside the code, and to the page through `getProposal`. The preview says which of them were given. They are removed from the stored proposal once it is applied, cancelled or failed, and expired proposals are deleted by the same clean-up method as sign-in records.
+- Customer names, bag ids and sizes taken from an order go under `customerText`, as in the read tools.
+
+*Saving once*
+- `pending` to `applying` happens in a transaction that checks owner, connection, expiry and code. The history entry (id = proposal id) is written in that same transaction with status `applying`, so no save is without a trace. The result and the history are updated after the save.
+- A repeated approval returns the stored result. While another is still saving, say so and save nothing. An `applying` proposal older than 2 minutes is reported as "may have been saved, check before retrying", and is never run again.
+- An `AdminActionError` means nothing was saved: status `failed`, with its message. Any other error during an order, message or offline-order save may have been saved, and says so. For products, use the result of each one: `applied` if any was saved, and the summary counts both. Never say "saved" for one that was not.
+- If the save worked but the email failed, the status is `applied` and the summary says the customer was not emailed.
+- After a home page product is saved, call `revalidatePath('/')`. A failure there or while finishing the history never changes the result.
+
+*Tools*
+- Inputs are strict, with types and lengths matching the actions. 1 to 50 products in one change. Orders are given as in `show_order`, sharing its lookup. `log_order` items have name, quantity, price, and optional size and category.
+- Descriptions say the tool only prepares a change. `apply_change` says to call it only after the admin has seen this preview and said yes. The server instructions gain one line saying the same, and that sensitive changes need a person's approval, which the AI cannot give.
+- `change_products` is marked destructive. `apply_change` and `approve_change` are marked `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`. The prepare-only tools are `readOnlyHint: false`.
+- Without `admin:write`, none of these tools is registered.
+- Produces also: `getProposal(id: string, uid: string): Promise<{ view: ProposalView; result: ResultView | null; contact: { email: string; phone?: string; address: string } | null } | null>`, for Task 8.
+
+*History*
+- Entries hold no contact details, codes or message history. A customer name that holds contact details is hidden as in `find_orders`. Before and after are the preview's own data, small enough for one Firestore document. `listActivity` returns newest first and leaves out expired entries. A stale `applying` entry reads as "may have been saved".
+
+*Leftover from Task 6*
+- `holdsContactDetails` also catches phone numbers split by `/`, `_`, `,`, `·`, `*` or `|`.
 
 - [ ] **Step 1: Write failing tests** named:
   - `change tools save nothing to the store`

@@ -19,6 +19,12 @@ type ParamName = (typeof PARAMS)[number];
 /** The app's own parameters, untouched. A repeated one is an array. */
 export type AuthorizationParams = Partial<Record<ParamName, string | string[]>>;
 
+/** What the consent page showed. The answer counts only while both are still true. */
+export interface ShownOnPage {
+  uid: string;
+  clientName: string;
+}
+
 type RedirectErrorCode =
   | 'invalid_request'
   | 'unsupported_response_type'

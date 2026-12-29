@@ -4,7 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import type { AuthorizationParams } from '@/lib/mcp/authorization-request';
+import type { AuthorizationParams, ShownOnPage } from '@/lib/mcp/authorization-request';
+import { createConsentSender } from '@/lib/mcp/consent-answer';
+import type { Access, Decision } from '@/lib/mcp/consent-answer';
 import '@/styles/admin-portal.css';
 
 interface AppDetails {
@@ -20,18 +22,14 @@ export type ConsentView =
   | { kind: 'not-admin'; email: string; hint: string | null }
   | { kind: 'blocked'; message: string }
   | { kind: 'unavailable' }
-  | { kind: 'refused'; app: AppDetails; reason: string }
-  | { kind: 'ready'; app: AppDetails; email: string; canAskToWrite: boolean };
-
-type Access = 'read' | 'write';
-type Decision = 'allow' | 'deny';
-
-const TRY_AGAIN = 'Something went wrong and nothing was sent to the app. Try again.';
-
-/** False for links that would run code on this page instead of leaving it. */
-export function isSafeToOpen(address: string): boolean {
-  return URL.canParse(address) && !['javascript:', 'data:'].includes(new URL(address).protocol);
-}
+  | { kind: 'refused'; app: AppDetails; shown: ShownOnPage; reason: string }
+  | {
+      kind: 'ready';
+      app: AppDetails;
+      shown: ShownOnPage;
+      email: string;
+      canAskToWrite: boolean;
+    };
 
 function AppSummary({ app, email }: { app: AppDetails; email?: string }) {
   return (
@@ -75,59 +73,51 @@ export function ConsentPanel({
   const [sending, setSending] = useState<Decision | null>(null);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
-  const locked = useRef(false);
+  const [submit] = useState(() =>
+    createConsentSender(
+      (input, init) => fetch(input, init),
+      (address) => window.location.assign(address)
+    )
+  );
   const heading = useRef<HTMLHeadingElement | null>(null);
   const shownKind = useRef(view.kind);
+
+  // "Make changes" was chosen for one account and one app. Never carry it over to another.
+  const subject = 'app' in view ? JSON.stringify([view.shown, view.app, request.client_id]) : '';
+  const [chosenFor, setChosenFor] = useState(subject);
+  if (chosenFor !== subject) {
+    setChosenFor(subject);
+    setAccess('read');
+  }
 
   // Once the visitor signs in, ask the server for the same request again.
   useEffect(() => {
     if (view.kind === 'signed-out' && user) router.refresh();
   }, [view.kind, user, router]);
 
-  // The button that had focus is gone after signing in or out.
+  // After signing in or out, the focused button is gone and an old error no longer applies.
   useEffect(() => {
     if (shownKind.current === view.kind) return;
     shownKind.current = view.kind;
+    setError('');
     heading.current?.focus();
   }, [view.kind]);
 
   const answer = async (decision: Decision) => {
-    // State updates arrive too late to stop a fast second press.
-    if (locked.current) return;
-    locked.current = true;
+    if (view.kind !== 'ready' && view.kind !== 'refused') return;
+    const pending = submit({ request, shown: view.shown, access, decision });
+    if (!pending) return;
     setSending(decision);
     setError('');
-    try {
-      const res = await fetch('/api/admin/ai/consent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        // The page sends no referrer, and some browsers then hide the origin the route checks.
-        referrerPolicy: 'same-origin',
-        body: JSON.stringify({
-          request,
-          scopes: access === 'write' ? ['admin:read', 'admin:write'] : ['admin:read'],
-          decision,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        redirectTo?: string;
-        message?: string;
-      };
-      if (res.ok && data.redirectTo && isSafeToOpen(data.redirectTo)) {
-        // The answer works once, so the buttons stay locked. An app link leaves this page open.
-        setSent(true);
-        window.location.assign(data.redirectTo);
-        return;
-      }
-      setError(data.message ?? TRY_AGAIN);
-      if (res.status === 401) router.refresh();
-    } catch {
-      setError(TRY_AGAIN);
+    const outcome = await pending;
+    if (outcome.status === 'sent') {
+      // The answer works once, so the buttons stay locked. An app link leaves this page open.
+      setSent(true);
+      return;
     }
-    locked.current = false;
     setSending(null);
+    setError(outcome.message);
+    if (outcome.refresh) router.refresh();
   };
 
   const leave = async () => {

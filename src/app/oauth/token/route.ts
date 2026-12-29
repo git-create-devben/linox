@@ -23,16 +23,17 @@ const FIELDS = [
 ] as const;
 type Form = Partial<Record<(typeof FIELDS)[number], string>>;
 
-/** Read the fields we know. A repeated one is refused; an empty one counts as left out. */
+/** Refuse any repeated field, then read the ones we know. An empty one counts as left out. */
 function parseForm(text: string): Form {
   const sent = new URLSearchParams(text);
+  const names = [...sent.keys()];
+  if (new Set(names).size !== names.length) {
+    throw new OAuthError('invalid_request', 'A field was sent more than once.');
+  }
   const form: Form = {};
   for (const name of FIELDS) {
-    const values = sent.getAll(name);
-    if (values.length > 1) {
-      throw new OAuthError('invalid_request', `${name} was sent more than once.`);
-    }
-    if (values[0]) form[name] = values[0];
+    const value = sent.get(name);
+    if (value) form[name] = value;
   }
   return form;
 }

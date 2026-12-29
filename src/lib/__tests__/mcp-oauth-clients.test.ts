@@ -529,15 +529,15 @@ describe('registration', () => {
 describe('redirectDestination', () => {
   it.each([
     ['https://desk.example/cb', 'https://desk.example/cb'],
-    ['https://desk.example/cb?a=1', 'https://desk.example/cb (with a query)'],
-    ['https://desk.example/cb?', 'https://desk.example/cb (with a query)'],
+    ['https://desk.example/cb?a=1', 'https://desk.example/cb?a=1'],
+    ['https://desk.example/cb?', 'https://desk.example/cb?'],
     ['https://desk.example:443/~sam/cb', 'https://desk.example/~sam/cb'],
     ['https://desk.example:8443/cb', 'https://desk.example:8443/cb'],
     ['https://desk.example/trusted/../sam/cb', 'https://desk.example/sam/cb'],
     ['https://xn--80ak6aa92e.com/cb', 'https://xn--80ak6aa92e.com/cb'],
     ['https://localhost.evil.example/cb', 'https://localhost.evil.example/cb'],
     ['http://localhost:51004/cb', 'this computer (http://localhost:51004/cb)'],
-    ['http://127.0.0.1/cb?a=1', 'this computer (http://127.0.0.1/cb with a query)'],
+    ['http://127.0.0.1/cb?a=1', 'this computer (http://127.0.0.1/cb?a=1)'],
     ['http://[::1]:3000/cb', 'this computer (http://[::1]:3000/cb)'],
     ['cursor://anysphere.cursor-mcp/cb?x=1', 'an app on this device (cursor://anysphere.cursor-mcp/cb?x=1)'],
     ['httpss://claude.ai/cb', 'an app on this device (httpss://claude.ai/cb)'],
@@ -553,6 +553,36 @@ describe('isRedirectAllowed', () => {
     name: 'n',
     host: 'h',
     redirectUris,
+  });
+
+  it('refuses redirects that already use a name the reply needs, however it is written', async () => {
+    const names = ['code', 'state', 'iss', 'error', 'error_description', 'error_uri', 'c%6Fde'];
+    for (const name of names) {
+      for (const base of ['https://desk.example/cb', 'http://127.0.0.1/cb', 'cursor://app/cb']) {
+        for (const query of [`${name}=x`, `a=1&${name}`]) {
+          const uri = `${base}?${query}`;
+          expect(isRedirectAllowed(client(uri), uri), uri).toBe(false);
+          await expect(registerClient({ redirect_uris: [uri] }), uri).rejects.toMatchObject({
+            code: 'invalid_client_metadata',
+          });
+        }
+      }
+    }
+    for (const query of ['barcode=1', 'a=code', 'code_id=1', 'a=1%26code%3D2']) {
+      const uri = `https://desk.example/cb?${query}`;
+      expect(isRedirectAllowed(client(uri), uri), uri).toBe(true);
+    }
+  });
+
+  it('refuses a metadata document with such a redirect', async () => {
+    const redirect_uris = ['https://desk.example/cb?iss=x'];
+    handler = (_req, res) => {
+      res.writeHead(200);
+      res.end(JSON.stringify({ client_id: URL_OK, client_name: 'n', redirect_uris }));
+    };
+    expect(await resolveClient(URL_OK)).toBeNull();
+    redirect_uris[0] = 'https://desk.example/cb?a=x';
+    expect(await resolveClient(URL_OK)).toMatchObject({ redirectUris: redirect_uris });
   });
 
   it('matches redirects exactly, except the port on localhost, 127.0.0.1 and [::1]', () => {

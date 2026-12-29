@@ -39,11 +39,13 @@ async function readView(params: AuthorizationParams): Promise<ConsentView> {
       host: checked.client.host,
       destination: redirectDestination(checked.redirectUri),
     };
+    const shown = { uid: session.uid, clientName: app.name };
     return checked.kind === 'refused'
-      ? { kind: 'refused', app, reason: checked.description }
+      ? { kind: 'refused', app, shown, reason: checked.description }
       : {
           kind: 'ready',
           app,
+          shown,
           email: session.email,
           canAskToWrite: checked.scopes.includes('admin:write'),
         };

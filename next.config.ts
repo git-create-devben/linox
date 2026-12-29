@@ -33,9 +33,10 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Security-Policy', value: buildContentSecurityPolicy() }],
       },
       {
-        // Its address holds an AI app's sign-in request. Rules listed later win.
+        // Its address holds an AI app's sign-in request, so other sites are told nothing. Not
+        // `no-referrer`: some browsers then hide the Origin that our own routes check.
         source: '/oauth/authorize',
-        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+        headers: [{ key: 'Referrer-Policy', value: 'same-origin' }],
       },
       {
         // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.

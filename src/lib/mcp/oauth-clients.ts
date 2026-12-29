@@ -43,12 +43,16 @@ function isAppScheme(protocol: string): boolean {
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** What a reply adds to the redirect. An app reading the first value must not find another one. */
+const REPLY_NAMES = ['code', 'state', 'iss', 'error', 'error_description', 'error_uri'];
+
 function isSafeRedirect(uri: unknown): uri is string {
   if (typeof uri !== 'string' || uri.length > MAX_URL_LENGTH) return false;
   // URL parsers drop tabs and line breaks and turn `\` into `/`, so two readers could disagree.
   if (!/^[\x21-\x7e]+$/.test(uri) || uri.includes('\\') || uri.includes('#')) return false;
   if (!URL.canParse(uri)) return false;
-  const { protocol, hostname } = new URL(uri);
+  const { protocol, hostname, searchParams } = new URL(uri);
+  if (REPLY_NAMES.some((name) => searchParams.has(name))) return false;
   const isWeb = protocol === 'https:' || protocol === 'http:';
   if (!isWeb && !isAppScheme(protocol)) return false;
   // App links may be `com.example.app:/callback`; web links always name a host.
@@ -85,7 +89,8 @@ function readClient(clientId: string, metadata: Metadata, host: string | null): 
     throw new OAuthError(
       'invalid_client_metadata',
       'A redirect address is missing or not allowed. Use https, a reverse-domain app link such as ' +
-        'com.example.app:/callback, or a loopback address such as http://127.0.0.1/callback.'
+        'com.example.app:/callback, or a loopback address such as http://127.0.0.1/callback. ' +
+        `Its query must not contain ${REPLY_NAMES.join(', ')}.`
     );
   }
   if (clientName !== undefined && !isPlainName(clientName)) {
@@ -213,14 +218,9 @@ export function isRedirectAllowed(client: OAuthClient, uri: string): boolean {
  * current request, once `isRedirectAllowed` has accepted it.
  */
 export function redirectDestination(uri: string): string {
-  const { protocol, hostname, origin, pathname } = new URL(uri);
+  const { protocol, hostname, href } = new URL(uri);
   // `httpss://claude.ai/cb` is an app link, however much it looks like a website.
   if (protocol !== 'https:' && protocol !== 'http:') return `an app on this device (${uri})`;
-  // On a shared host the path decides who receives the code.
-  const link = `${origin}${pathname}`;
-  const hasQuery = uri.includes('?');
-  if (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname)) {
-    return `this computer (${link}${hasQuery ? ' with a query' : ''})`;
-  }
-  return `${link}${hasQuery ? ' (with a query)' : ''}`;
+  // On a shared host the path or the query may decide who receives the code, so show it all.
+  return protocol === 'http:' && LOOPBACK_HOSTS.has(hostname) ? `this computer (${href})` : href;
 }

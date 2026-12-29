@@ -5,7 +5,7 @@ import {
   expandScopes,
   readAuthorizationParams,
 } from '@/lib/mcp/authorization-request';
-import type { AuthorizationParams } from '@/lib/mcp/authorization-request';
+import type { AuthorizationParams, ShownOnPage } from '@/lib/mcp/authorization-request';
 import { isMcpEnabled, MCP_SCOPES } from '@/lib/mcp/config';
 import type { McpScope } from '@/lib/mcp/config';
 import { OAuthError } from '@/lib/mcp/errors';
@@ -19,9 +19,16 @@ export const dynamic = 'force-dynamic';
 
 interface Answer {
   params: AuthorizationParams;
+  shown: ShownOnPage;
   decision: 'allow' | 'deny';
   /** What the admin chose. Empty when denying. */
   chosen: McpScope[];
+}
+
+function readShown(value: unknown): ShownOnPage | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { uid, clientName } = value as Record<string, unknown>;
+  return typeof uid === 'string' && typeof clientName === 'string' ? { uid, clientName } : null;
 }
 
 function parseAnswer(text: string): Answer | null {
@@ -32,22 +39,32 @@ function parseAnswer(text: string): Answer | null {
     return null;
   }
   if (typeof body !== 'object' || body === null) return null;
-  const { request, scopes, decision } = body as Record<string, unknown>;
+  const { request, shown: sentShown, scopes, decision } = body as Record<string, unknown>;
   const params = readAuthorizationParams(request);
-  if (!params) return null;
-  if (decision === 'deny') return { params, decision, chosen: [] };
+  const shown = readShown(sentShown);
+  if (!params || !shown) return null;
+  if (decision === 'deny') return { params, shown, decision, chosen: [] };
   const known: readonly unknown[] = MCP_SCOPES;
   if (decision !== 'allow' || !Array.isArray(scopes) || scopes.length === 0) return null;
   if (!scopes.every((scope) => known.includes(scope))) return null;
-  return { params, decision, chosen: expandScopes(scopes as McpScope[]) };
+  return { params, shown, decision, chosen: expandScopes(scopes as McpScope[]) };
 }
 
 const refuse = (status: number, error: string, message: string, headers?: Record<string, string>) =>
   noStoreJson({ error, message }, status, headers);
 
+const outOfDate = () =>
+  refuse(
+    409,
+    'OUT_OF_DATE',
+    'The account or the app changed after this page opened. Check the page again, then answer.'
+  );
+
 async function answerRequest(req: Request, session: VerifiedSession): Promise<Response> {
   const answer = parseAnswer(await readBody(req, 'application/json'));
   if (!answer) return refuse(400, 'INVALID_PAYLOAD', 'The answer could not be read. Try again.');
+
+  if (answer.shown.uid !== session.uid) return outOfDate();
 
   const origin = resolveAppOrigin(req.url);
   const checked = await checkAuthorizationRequest(answer.params, { origin, uid: session.uid });
@@ -57,6 +74,7 @@ async function answerRequest(req: Request, session: VerifiedSession): Promise<Re
       ? refuse(400, 'INVALID_APP_REQUEST', message)
       : refuse(429, 'RATE_LIMITED', message, { 'Retry-After': String(retryAfterSec) });
   }
+  if (answer.shown.clientName !== checked.client.name) return outOfDate();
   const reply = (values: Record<string, string>) =>
     noStoreJson({ redirectTo: buildReplyUrl(checked, values, origin) });
 

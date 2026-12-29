@@ -48,7 +48,6 @@ import * as consentRoute from '@/app/api/admin/ai/consent/route';
 import AuthorizePage, { metadata as pageMetadata } from '@/app/oauth/authorize/page';
 import * as registerRoute from '@/app/oauth/register/route';
 import * as tokenRoute from '@/app/oauth/token/route';
-import { isSafeToOpen } from '@/components/mcp/ConsentPanel';
 import nextConfig from '../../../next.config';
 
 const ORIGIN = 'https://linox.test';
@@ -108,10 +107,11 @@ const consent = (body: unknown, headers: Record<string, string> = {}) =>
       body: JSON.stringify(body),
     })
   );
-const allow = (params: Params = request(), scopes: unknown = SCOPES) =>
-  consent({ request: params, scopes, decision: 'allow' });
-const deny = (params: Params = request()) =>
-  consent({ request: params, scopes: [], decision: 'deny' });
+const SHOWN = { uid: 'u1', clientName: 'Desk Helper' };
+const allow = (params: Params = request(), scopes: unknown = SCOPES, shown: unknown = SHOWN) =>
+  consent({ request: params, scopes, decision: 'allow', shown });
+const deny = (params: Params = request(), shown: unknown = SHOWN) =>
+  consent({ request: params, scopes: [], decision: 'deny', shown });
 const redirectOf = async (res: Response) => {
   expect(res.status).toBe(200);
   const body = (await res.json()) as { redirectTo: string };
@@ -239,7 +239,7 @@ describe('metadata', () => {
     expect(server).not.toContain('evil.example');
 
     signIn();
-    const body = { request: request(), scopes: SCOPES, decision: 'allow' };
+    const body = { request: request(), scopes: SCOPES, decision: 'allow', shown: SHOWN };
     const to = await redirectOf(await consent(body, evil));
     expect(to.searchParams.get('iss')).toBe(ORIGIN);
     expect(stored('mcp_codes')).toMatchObject([{ resource: RESOURCE }]);
@@ -384,13 +384,13 @@ describe('the consent page', () => {
     expect(stored('mcp_codes')).toEqual([]);
   }, 20_000);
 
-  it('is not indexed and sends no referrer', async () => {
+  it('is not indexed and sends no referrer to other sites', async () => {
     expect(pageMetadata.robots).toEqual({ index: false, follow: false });
     const rules = (await nextConfig.headers?.()) ?? [];
     const own = rules.filter((rule) => ['/(.*)', '/oauth/authorize'].includes(rule.source));
     const sent = new Map(own.flatMap((rule) => rule.headers).map((h) => [h.key, h.value]));
     // Next.js uses the last rule for a header.
-    expect(sent.get('Referrer-Policy')).toBe('no-referrer');
+    expect(sent.get('Referrer-Policy')).toBe('same-origin');
     expect(sent.get('X-Frame-Options')).toBe('DENY');
   });
 
@@ -402,15 +402,6 @@ describe('the consent page', () => {
     expect(html).toContain('Try again');
     expect(html).not.toContain('secret-host');
     expect(JSON.stringify(log.mock.calls)).not.toContain('secret-host');
-  });
-
-  it('only opens addresses that cannot run code here', () => {
-    for (const bad of ['javascript:alert(1)', 'JavaScript:alert(1)', 'data:text/html,x', 'nope']) {
-      expect(isSafeToOpen(bad), bad).toBe(false);
-    }
-    for (const good of [REDIRECT, 'cursor://cb?code=1', 'http://127.0.0.1:5000/cb']) {
-      expect(isSafeToOpen(good), good).toBe(true);
-    }
   });
 });
 
@@ -424,7 +415,7 @@ describe('consent', () => {
     expect((await allow()).status).toBe(403);
     expect(mocks.fetchJson).not.toHaveBeenCalled();
     signIn();
-    const body = { request: request(), scopes: SCOPES, decision: 'allow' };
+    const body = { request: request(), scopes: SCOPES, decision: 'allow', shown: SHOWN };
     for (const origin of ['https://evil.example', 'null']) {
       expect((await consent(body, { origin })).status, origin).toBe(403);
     }
@@ -529,7 +520,7 @@ describe('consent', () => {
     expect((await allow()).status).toBe(400);
     mocks.fetchJson.mockResolvedValue(document());
 
-    const body = { request: request(), scopes: SCOPES, decision: 'allow' };
+    const body = { request: request(), scopes: SCOPES, decision: 'allow', shown: SHOWN };
     const bearer = { authorization: 'Bearer firebase-id-token' };
     expect((await consent(body, bearer)).status).toBe(401);
     mocks.cookie = undefined;
@@ -538,9 +529,43 @@ describe('consent', () => {
     expect(stored('mcp_codes')).toEqual([]);
   });
 
+  it('tells the page which account and app it showed', async () => {
+    signIn();
+    for (const params of [request(), request({ response_type: 'token' })]) {
+      const page = (await AuthorizePage({
+        searchParams: Promise.resolve(params),
+      })) as ReactElement<{ children: ReactElement<{ view: unknown }> }>;
+      expect(page.props.children.props.view).toMatchObject({ shown: SHOWN });
+    }
+  });
+
+  it('answers 409 and stores nothing when the account or app name differs from the page', async () => {
+    signIn();
+    const other = { ...SHOWN, uid: 'u2' };
+    for (const res of [
+      await allow(request(), SCOPES, other),
+      await deny(request(), other),
+      await deny(request({ response_type: 'token' }), other),
+    ]) {
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'OUT_OF_DATE', message: expect.any(String) });
+    }
+    // The account is known without asking the app's site.
+    expect(mocks.fetchJson).not.toHaveBeenCalled();
+
+    mocks.fetchJson.mockResolvedValue(document({ client_name: 'Renamed' }));
+    for (const res of [await allow(), await deny()]) {
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: 'OUT_OF_DATE' });
+    }
+    expect(stored('mcp_codes')).toEqual([]);
+    const renamed = { ...SHOWN, clientName: 'Renamed' };
+    expect((await allow(request(), SCOPES, renamed)).status).toBe(200);
+  });
+
   it('refuses a body it does not understand', async () => {
     signIn();
-    const good = { request: request(), scopes: SCOPES, decision: 'allow' };
+    const good = { request: request(), scopes: SCOPES, decision: 'allow', shown: SHOWN };
     for (const body of [
       null,
       [],
@@ -550,6 +575,9 @@ describe('consent', () => {
       { ...good, scopes: 'admin:read' },
       { ...good, scopes: ['admin:read', 'owner'] },
       { ...good, decision: 'yes' },
+      { ...good, shown: undefined },
+      { ...good, shown: { uid: 'u1' } },
+      { ...good, shown: { uid: 5, clientName: 'Desk Helper' } },
     ]) {
       expect((await consent(body)).status, JSON.stringify(body)).toBe(400);
     }
@@ -668,6 +696,8 @@ describe('registration and tokens', () => {
     const big = 'x'.repeat(64 * 1024 + 1);
     for (const res of [
       await token(twice),
+      // Complete apart from the unknown field, so nothing else can cause the refusal.
+      await token(`grant_type=authorization_code&client_id=${CLIENT}&code=a&code_verifier=x&extra=1&extra=2`),
       await tokenRoute.POST(post('/oauth/token', 'application/json', '{}')),
       await token({ grant_type: 'authorization_code', client_id: CLIENT, code: big }),
       await registerRoute.POST(post('/oauth/register', FORM, 'a=b')),

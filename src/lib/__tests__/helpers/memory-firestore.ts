@@ -46,7 +46,7 @@ type Ref = Pick<ReturnType<typeof doc>, 'path'>;
 type Data = Record<string, string | number>;
 interface QueryShape {
   filters: [string, unknown][];
-  atMost?: [string, number];
+  atMost?: [string, string | number];
   order?: [string, 'asc' | 'desc'];
   max?: number;
 }
@@ -59,7 +59,7 @@ interface QueryShape {
 const query = (name: string, shape: QueryShape) => ({
   where: (field: string, op: '==' | '<=', value: unknown) =>
     op === '<='
-      ? query(name, { ...shape, atMost: [field, value as number], order: [field, 'asc'] })
+      ? query(name, { ...shape, atMost: [field, value as string | number], order: [field, 'asc'] })
       : query(name, { ...shape, filters: [...shape.filters, [field, value]] }),
   orderBy: (field: string, direction: 'asc' | 'desc' = 'asc') =>
     query(name, { ...shape, order: [field, direction] }),
@@ -77,7 +77,11 @@ const query = (name: string, shape: QueryShape) => ({
       if (shape.filters.length > 0 || shape.order?.[0] !== field) {
         throw new Error('The query requires an index');
       }
-      paths = paths.filter((path) => Number(data(path)[field]) <= max);
+      // As in Firestore, a range matches values of its own type only.
+      paths = paths.filter((path) => {
+        const held = data(path)[field];
+        return typeof held === typeof max && held <= max;
+      });
     }
     if (shape.order) {
       const [field, direction] = shape.order;

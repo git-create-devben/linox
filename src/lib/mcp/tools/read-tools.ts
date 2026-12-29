@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { AdminActionError } from '@/lib/admin-actions/errors';
-import { findOrders, FULL_ORDER_NUMBER_RE, getOrderDetail } from '@/lib/admin-actions/orders';
+import { findOrders, getOrderDetail } from '@/lib/admin-actions/orders';
 import type { OrderSummary } from '@/lib/admin-actions/orders';
 import { getStoreOverview } from '@/lib/admin-actions/overview';
 import { findProducts } from '@/lib/admin-actions/products';
@@ -10,10 +9,10 @@ import { LOW_STOCK_PIECES } from '@/lib/admin-products';
 import type { ProductStatusFilter } from '@/lib/admin-products';
 import { lagosDateTime } from '@/lib/lagos-time';
 import type { McpContext } from '@/lib/mcp/server';
+import { orderNotFound, orderRef, resolveOrderId } from '@/lib/mcp/tools/order-input';
 import { capOrder, capOverview, guardTool, quote, toolResult } from '@/lib/mcp/views';
 import type { ShownOrder, ShownOverview } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
-import { isValidOrderId } from '@/lib/orders-store';
 import { ORDER_STAGES } from '@/types/orders';
 import type { OrderStatus } from '@/types/orders';
 
@@ -47,13 +46,7 @@ const ordersInput = z.strictObject({
   limit: limit.describe('How many to return. 20 if left out.'),
 });
 const orderInput = z.strictObject({
-  order: z
-    .string()
-    .max(40)
-    .refine((value) => FULL_ORDER_NUMBER_RE.test(value.toUpperCase()) || isValidOrderId(value), {
-      error: 'Give the id from find_orders, or a complete number such as LNX-2612-123456.',
-    })
-    .describe('The id from find_orders, or a complete order number such as LNX-2612-123456.'),
+  order: orderRef,
 });
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -163,21 +156,8 @@ const describeOrderDetail = (order: OrderFacts) =>
   );
 
 async function loadOrder(wanted: string): Promise<ShownOrder> {
-  let id = wanted;
-  if (!isValidOrderId(wanted)) {
-    const { orders } = await findOrders({ query: wanted });
-    if (orders.length > 1) {
-      throw new AdminActionError(
-        'AMBIGUOUS_ORDER',
-        'More than one order has that number. Ask which one, then use its id from find_orders.'
-      );
-    }
-    id = orders[0]?.id ?? '';
-  }
-  const order = await getOrderDetail(id);
-  if (!order) {
-    throw new AdminActionError('ORDER_NOT_FOUND', 'No paid order matches. Search with find_orders.');
-  }
+  const order = await getOrderDetail(await resolveOrderId(wanted));
+  if (!order) throw orderNotFound();
   return capOrder(order);
 }
 

@@ -20,6 +20,7 @@ import {
   createOrder,
   findPaidOrdersByNumber,
   getOrderById,
+  planNewOrder,
   planOrderChange,
   planOrderMessage,
   readPaidOrders,
@@ -115,15 +116,22 @@ function toDetail(order: LinoxOrder): OrderDetail {
   };
 }
 
-const HIDDEN_NAME = 'Name hidden: open the order to see it';
+export const HIDDEN_NAME = 'Name hidden: open the order to see it';
 
 /**
- * Did the customer type an email address or a phone number as their name? NFKC turns look-alike
- * forms such as a full-width @ into plain ones, and characters that cannot be seen are dropped.
+ * NFKC turns look-alike forms such as a full-width @ into plain ones, and characters that cannot be
+ * seen are dropped.
  */
-function holdsContactDetails(name: string): boolean {
-  const plain = name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
-  return plain.includes('@') || /\p{Nd}(?:[\s.\u2212\p{Pd}\p{Ps}\p{Pe}]*\p{Nd}){6}/u.test(plain);
+export const plainText = (text: string) =>
+  text.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+
+/** Is there an email address or a phone number in this text, such as a name a customer typed? */
+export function holdsContactDetails(text: string): boolean {
+  const plain = plainText(text);
+  return (
+    plain.includes('@') ||
+    /\p{Nd}(?:[\s.\u2212\p{Pd}\p{Ps}\p{Pe}/_,·*|]*\p{Nd}){6}/u.test(plain)
+  );
 }
 
 /**
@@ -298,7 +306,7 @@ export async function saveOrderMessage(
 
 /** Save an order paid outside the website. No email is sent and stock is not reduced. */
 export function saveOfflineOrder(input: CreateOrderInput): Promise<LinoxOrder> {
-  return createOrder({ ...input, heldOrderId: undefined, paymentStatus: 'paid' });
+  return createOrder(asOfflineOrder(input));
 }
 
 /** The order an approval was given for. The save checks the version again as it writes. */
@@ -453,6 +461,24 @@ function assertOfflineOrder(input: CreateOrderInput): void {
   if (!(discount >= 0 && isKoboAmount(discount) && discount <= Number(subtotal.toFixed(2)))) {
     throw invalid('Give a discount with at most 2 decimals, no more than the items cost.');
   }
+}
+
+const asOfflineOrder = (input: CreateOrderInput): CreateOrderInput => ({
+  ...input,
+  heldOrderId: undefined,
+  paymentStatus: 'paid',
+});
+
+/** The order `applyOfflineOrder` would save, after the same checks. Its id is made at the save. */
+export function previewOfflineOrder(
+  input: CreateOrderInput
+): Omit<OrderDetail, 'id' | 'orderNumber'> {
+  assertOfflineOrder(input);
+  const { id: _id, orderNumber: _number, ...order } = toDetail({
+    ...planNewOrder(asOfflineOrder(input)),
+    orderNumber: '',
+  });
+  return order;
 }
 
 export async function applyOfflineOrder(input: CreateOrderInput): Promise<OrderDetail> {

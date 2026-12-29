@@ -1,0 +1,45 @@
+/** Keeps a customer's email, phone and address out of previews and history. */
+import { HIDDEN_NAME, holdsContactDetails, plainText } from '@/lib/admin-actions/orders';
+
+export interface Contact {
+  email: string;
+  phone?: string;
+  address: string;
+}
+
+const HIDDEN_TEXT = 'Hidden: contact details';
+/** Shorter addresses, such as a city alone, also appear in ordinary notes. */
+const MIN_ADDRESS = 6;
+const MIN_PHONE_DIGITS = 7;
+
+const words = (text: string) => plainText(text).toLowerCase().replace(/\s+/g, ' ').trim();
+const digits = (text: string) => plainText(text).replace(/\P{Nd}/gu, '');
+
+/** Does the text repeat this customer's own email, phone or address? */
+export function mentionsContact(text: string, contact: Contact): boolean {
+  const said = words(text);
+  const email = words(contact.email);
+  const address = words(contact.address);
+  const phone = digits(contact.phone ?? '');
+  return (
+    (email !== '' && said.includes(email)) ||
+    (address.length >= MIN_ADDRESS && said.includes(address)) ||
+    (phone.length >= MIN_PHONE_DIGITS && digits(text).includes(phone))
+  );
+}
+
+/** Dates, order numbers and naira amounts are long numbers, but not phone numbers. */
+const withoutStoreNumbers = (text: string) =>
+  text.replace(/\d{4}-\d{2}-\d{2}|LNX-\d{4}-\d{6}|₦\d{1,3}(?:,\d{3})+/g, ' ');
+
+export const hideContact = (text: string, contact: Contact) =>
+  mentionsContact(text, contact) || holdsContactDetails(withoutStoreNumbers(text))
+    ? HIDDEN_TEXT
+    : text;
+
+/** For ids and links, which hold long numbers of their own. */
+export const hideOwnContact = (text: string, contact: Contact) =>
+  mentionsContact(text, contact) || /\S@\S/.test(plainText(text)) ? HIDDEN_TEXT : text;
+
+export const hideName = (name: string, contact: Contact) =>
+  mentionsContact(name, contact) || holdsContactDetails(name) ? HIDDEN_NAME : name;

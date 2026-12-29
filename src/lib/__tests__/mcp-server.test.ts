@@ -430,7 +430,7 @@ describe('the protocol', () => {
   }
 
   it('lists store_overview, find_products, find_orders and show_order as read-only', async () => {
-    const { result } = await read<Listed>(await post(message('tools/list'), await connect()));
+    const { result } = await read<Listed>(await post(message('tools/list'), await connect(['admin:read'])));
     expect(result.tools.map((tool) => tool.name)).toEqual(TOOLS);
     for (const tool of result.tools) {
       expect(tool.annotations).toMatchObject({
@@ -447,7 +447,9 @@ describe('the protocol', () => {
     const token = await connect();
     const listed = await modern('tools/list', {}, token);
     expect(listed.status).toBe(200);
-    expect((await read<Listed>(listed)).result.tools.map((tool) => tool.name)).toEqual(TOOLS);
+    expect((await read<Listed>(listed)).result.tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(TOOLS)
+    );
     const called = await modern('tools/call', { name: 'find_orders', arguments: {} }, token);
     expect((await read<ToolResult>(called)).result.structuredContent).toMatchObject({ total: 1 });
 
@@ -606,6 +608,7 @@ describe('contact details typed as a name', () => {
       'Ada 08012345678',
       'Ada +234 (0) 80-12.34 77',
       'Ada 0801\u200b2377',
+      ...['/', '_', ',', '·', '*', '|'].map((mark) => `Ada 0801${mark}234${mark}5678`),
       'Ada \u0660\u0661\u0662\u0663\u0664\u0665\u0666',
     ];
     for (const customerName of typed) {

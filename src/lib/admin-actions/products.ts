@@ -92,7 +92,8 @@ const MAX_SIZES = 16;
 const STALE_MESSAGE = 'This product changed after the preview. Preview the change again.';
 const LINKED_STALE_MESSAGE =
   'A product that shares a price changed after the preview, so no home page product was saved. Preview the change again.';
-const SAVE_FAILED_MESSAGE = 'This product could not be saved. Try again.';
+/** A failed write may still have reached the database, so this does not say that it did not. */
+const SAVE_FAILED_MESSAGE = 'This product may have been saved, check before retrying.';
 
 interface Entry {
   summary: ProductSummary;
@@ -449,10 +450,18 @@ async function applyHomePage(
   const edited = new Set(edits.map((edit) => edit.id));
   const approvedLinked = Object.keys(expected).filter((id) => !edited.has(id) && !isStudio(id));
   let results: ProductResult[] = [];
+  // What an earlier run of the callback handed over to be written.
+  let handedOver: ProductId[] = [];
+  const isAsApproved = (catalog: Catalog, id: ProductId) =>
+    (signature(catalog, id) || DELETED) === approvedAfter(expected[id]);
 
   try {
     await updateHomePageConfig((current) => {
       const before = homeCatalog(current);
+      // Saved, but the reply was lost and Firestore ran this again: the first results stand.
+      if (handedOver.length > 0 && handedOver.every((id) => isAsApproved(before, id))) {
+        throw new NothingToWrite();
+      }
       const fresh = edits.filter(
         (edit) => signature(before, edit.id) === approvedBefore(expected[edit.id])
       );
@@ -464,9 +473,7 @@ async function applyHomePage(
       const reached = [...freshIds, ...approvedLinked, ...changedIds(before, after)];
       const unapproved =
         fresh.length > 0 &&
-        !reached.every(
-          (id) => (signature(after, id) || DELETED) === approvedAfter(expected[id])
-        );
+        !reached.every((id) => isAsApproved(after, id));
 
       results = edits.map(({ id }) => {
         if (unapproved) return stale(id, LINKED_STALE_MESSAGE);
@@ -478,6 +485,7 @@ async function applyHomePage(
         const saved = lookup(after, edit.id);
         if (edit.action === 'update' && saved) assertKept(edit, saved.summary);
       }
+      handedOver = reached;
       return next;
     }, actor);
   } catch (err) {
@@ -492,26 +500,41 @@ async function applyStudio(
   token: string | undefined
 ): Promise<ProductResult> {
   const key = edit.id.slice(STUDIO_PREFIX.length);
+  // True once a run of the transaction was allowed to write. If it runs again and finds the
+  // approved result, that is its own work: the save went through but the reply was lost.
+  let handedOver = false;
+  const isOwnSave = (current: StudioProduct) =>
+    handedOver &&
+    (current.deleted ? DELETED : studioEntry(current).fingerprint) === approvedAfter(token);
   const assertApproved = (product: StudioProduct) => {
     const current = normalizeStudioProduct(product);
+    if (isOwnSave(current)) return;
     const next =
       edit.action === 'update' ? studioEntry(changeStudio(current, edit)) : undefined;
     if (current.deleted || approval(studioEntry(current), next) !== token) {
       throw new AdminActionError('STALE_CHANGE', STALE_MESSAGE);
     }
+    handedOver = true;
   };
+  const filesLeft = () =>
+    console.error('[LINOX Admin] Files left behind for deleted product:', edit.id);
   try {
     const saved =
       edit.action === 'delete'
         ? await deleteStudioProduct(key, {
             guard: assertApproved,
-            onAssetError: () =>
-              console.error('[LINOX Admin] Files left behind for deleted product:', edit.id),
+            onAssetError: filesLeft,
           })
         : await updateStudioProduct(key, (product) => {
+            const current = normalizeStudioProduct(product);
+            if (isOwnSave(current)) return current;
             assertApproved(product);
-            return changeStudio(normalizeStudioProduct(product), edit);
+            return changeStudio(current, edit);
           });
+    if (!saved && edit.action === 'delete' && handedOver) {
+      filesLeft();
+      return { id: edit.id, ok: true };
+    }
     return saved ? { id: edit.id, ok: true } : stale(edit.id);
   } catch (err) {
     return err instanceof AdminActionError ? stale(edit.id) : saveFailed(edit.id, err);

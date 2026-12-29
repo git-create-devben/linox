@@ -1,0 +1,385 @@
+/**
+ * Changes an AI app has prepared, and their approval by a person. Preparing saves nothing to the
+ * store. Each proposal belongs to one admin and one connection, lasts 15 minutes and is saved once.
+ */
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import type { Transaction } from 'firebase-admin/firestore';
+import { AdminActionError } from '@/lib/admin-actions/errors';
+import type { OrderDetail } from '@/lib/admin-actions/orders';
+import type { ProductDiff, ProductEdit } from '@/lib/admin-actions/products';
+import { getFirebaseAdminDb } from '@/lib/firebase-admin';
+import {
+  deleteOldActivity,
+  historyExpiry,
+  isStaleSave,
+  MAY_BE_SAVED,
+  recordActivity,
+} from '@/lib/mcp/activity';
+import type { ActivityEntry } from '@/lib/mcp/activity';
+import type { Contact } from '@/lib/mcp/contact-details';
+import { logFailure } from '@/lib/mcp/http';
+import { deleteExpired, readGrant } from '@/lib/mcp/oauth-store';
+import { prepareChange } from '@/lib/mcp/prepare-change';
+import { saveChange } from '@/lib/mcp/save-change';
+import type { McpContext } from '@/lib/mcp/server';
+import type {
+  CreateOrderInput,
+  OrderMessageInput,
+  UpdateOrderTrackingInput,
+} from '@/lib/orders-store';
+import type { OrderItem } from '@/types/orders';
+
+const PROPOSAL_LIFETIME_MS = 15 * 60 * 1000;
+/** How long an expired proposal is kept, so that a late approval is told what happened. */
+const EXPIRED_PROPOSAL_KEPT_MS = 60 * 60 * 1000;
+const MAX_ORDINARY_PRODUCTS = 10;
+
+/** `expected` and `expectedUpdatedAt` always come from the server's own preview. */
+export type Change =
+  | { type: 'products'; edits: ProductEdit[]; expected: Record<string, string> }
+  | { type: 'order'; id: string; patch: UpdateOrderTrackingInput; expectedUpdatedAt: string }
+  | { type: 'message'; id: string; message: OrderMessageInput; expectedUpdatedAt: string }
+  | { type: 'offline-order'; input: CreateOrderInput };
+
+/** `applying` also covers a save that broke off, so nobody knows whether it went through. */
+export type ProposalStatus =
+  | 'pending'
+  | 'applying'
+  | 'applied'
+  | 'failed'
+  | 'cancelled'
+  | 'expired';
+
+export type OrderPreview = Omit<OrderDetail, 'email' | 'phone' | 'address' | 'messages'>;
+
+export interface ProposalView {
+  id: string;
+  status: ProposalStatus;
+  sensitive: boolean;
+  emailsCustomer: boolean;
+  expiresAt: string;
+  actionLabel: string;
+  notes: string[];
+  preview:
+    | { type: 'products'; diffs: ProductDiff[] }
+    | { type: 'order'; before: OrderPreview; after: OrderPreview }
+    | { type: 'message'; before: OrderPreview; after: OrderPreview; title: string; body: string }
+    | { type: 'offline-order'; customerName: string; items: OrderItem[]; total: number };
+}
+
+export interface ResultView {
+  proposalId: string;
+  status: ProposalStatus;
+  summary: string;
+  items: { name: string; ok: boolean; error?: string }[];
+  email?: 'sent' | 'failed' | 'not_needed';
+}
+
+interface ProposalRecord {
+  uid: string;
+  grantId: string;
+  status: ProposalStatus;
+  view: Omit<ProposalView, 'status' | 'expiresAt'>;
+  /** Removed when the proposal settles: an offline order holds contact details. */
+  change: Change | null;
+  codeHash: string | null;
+  /** In milliseconds, so that old records can be found. */
+  expiresAt: number;
+  history: Pick<ActivityEntry, 'type' | 'summary' | 'before' | 'after'>;
+  result: ResultView | null;
+  /** Set together when someone approves. */
+  applyingAt?: number;
+  attemptId?: string;
+}
+
+const PROPOSAL_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+// Server-only: the Firestore catch-all rule denies clients.
+const proposalRef = (id: string) => getFirebaseAdminDb().collection('mcp_proposals').doc(id);
+const hash = (code: string) => createHash('sha256').update(code).digest('hex');
+
+/** Where a person approves without a card. The link holds the id only. */
+export const approveLink = (origin: string, id: string) => `${origin}/admin/ai/approve/${id}`;
+
+const notFound = () =>
+  new AdminActionError('PROPOSAL_NOT_FOUND', 'There is no such prepared change. Prepare it again.');
+
+/** Must a person approve this themselves? Judged by the server when the change is prepared. */
+export function isSensitive(change: Change, emailsCustomer: boolean): boolean {
+  if (emailsCustomer) return true;
+  switch (change.type) {
+    case 'products':
+      // `expected` has an entry for every product that changes, the linked ones included.
+      return (
+        change.edits.some((edit) => edit.action === 'delete') ||
+        Math.max(change.edits.length, Object.keys(change.expected).length) > MAX_ORDINARY_PRODUCTS
+      );
+    case 'order':
+      return false;
+    case 'message':
+    case 'offline-order':
+      return true;
+  }
+}
+
+/** A pending proposal past its time has expired, whether or not that was written down. */
+const statusOf = (record: ProposalRecord): ProposalStatus =>
+  record.status === 'pending' && Date.now() >= record.expiresAt ? 'expired' : record.status;
+
+const toView = (record: ProposalRecord): ProposalView => ({
+  ...record.view,
+  status: statusOf(record),
+  expiresAt: new Date(record.expiresAt).toISOString(),
+});
+
+/** What is known about an approval that was already given, or null if there was none. */
+function resultOf(id: string, record: ProposalRecord): ResultView | null {
+  if (record.result) return record.result;
+  if (record.status !== 'applying') return null;
+  return {
+    proposalId: id,
+    status: 'applying',
+    summary: isStaleSave(record.applyingAt ?? 0)
+      ? `This change ${MAY_BE_SAVED}.`
+      : 'This change is still being saved. Nothing more was saved. Ask again in a moment.',
+    items: [],
+  };
+}
+
+/** Everything a settled proposal no longer needs, contact details and code included. */
+const settled = (record: ProposalRecord, status: ProposalStatus): ProposalRecord => ({
+  ...record,
+  status,
+  change: null,
+  codeHash: null,
+});
+
+/** Store a change for approval. `cardCode` goes to the card only, never to the AI. */
+export async function createProposal(
+  ctx: McpContext,
+  asked: Change
+): Promise<{ view: ProposalView; cardCode: string | null }> {
+  const prepared = await prepareChange(asked);
+  const { change, emailsCustomer, preview, actionLabel, notes, summary, before, after } = prepared;
+  const sensitive = isSensitive(change, emailsCustomer);
+  const cardCode = sensitive && ctx.ui ? randomBytes(32).toString('base64url') : null;
+  const id = randomUUID();
+  const record: ProposalRecord = {
+    uid: ctx.grant.uid,
+    grantId: ctx.grant.id,
+    status: 'pending',
+    view: { id, sensitive, emailsCustomer, actionLabel, notes, preview },
+    change,
+    codeHash: cardCode && hash(cardCode),
+    expiresAt: Date.now() + PROPOSAL_LIFETIME_MS,
+    history: { type: change.type, summary, before, after },
+    result: null,
+  };
+  await proposalRef(id).create(record);
+  await deleteExpired('mcp_proposals', Date.now() - EXPIRED_PROPOSAL_KEPT_MS);
+  return { view: toView(record), cardCode };
+}
+
+/** The proposal, if this admin and, where one is named, this connection made it. */
+async function readOwn(
+  tx: Transaction,
+  id: string,
+  uid: string,
+  grantId: string | undefined
+): Promise<ProposalRecord | null> {
+  const snap = await tx.get(proposalRef(id));
+  const record = snap.exists ? (snap.data() as ProposalRecord) : null;
+  if (!record || record.uid !== uid) return null;
+  return grantId === undefined || record.grantId === grantId ? record : null;
+}
+
+function matchesCode(code: string | undefined, codeHash: string | null): boolean {
+  if (typeof code !== 'string' || !codeHash) return false;
+  return timingSafeEqual(Buffer.from(hash(code)), Buffer.from(codeHash));
+}
+
+interface ApplyInput {
+  id: string;
+  uid: string;
+  via: 'assistant' | 'card' | 'page';
+  /** The calling connection. Required unless the admin approves on the page. */
+  grantId?: string;
+  cardCode?: string;
+  origin: string;
+}
+
+/** Why this approval may not go ahead, or null if it may. */
+function refusal(input: ApplyInput, record: ProposalRecord): AdminActionError | null {
+  if (input.via === 'assistant' && record.view.sensitive) {
+    return new AdminActionError(
+      'NEEDS_PERSON',
+      `A person must approve this change on the card or at ${approveLink(input.origin, input.id)}. Nothing was saved.`
+    );
+  }
+  if (input.via === 'card' && !matchesCode(input.cardCode, record.codeHash)) {
+    return new AdminActionError('WRONG_CODE', 'This approval is not valid. Nothing was saved.');
+  }
+  return null;
+}
+
+type Claim =
+  | { kind: 'won'; record: ProposalRecord; change: Change; entry: ActivityEntry; actor: string }
+  | { kind: 'done'; result: ResultView }
+  | { kind: 'refused'; error: AdminActionError };
+
+const refuse = (error: AdminActionError): Claim => ({ kind: 'refused', error });
+
+/** Move a proposal from pending to applying. Only one approval can win this. */
+async function claim(input: ApplyInput): Promise<Claim> {
+  const { id, uid, via, grantId } = input;
+  // If the reply to a commit is lost, the callback runs again and must know its own work.
+  const attemptId = randomUUID();
+  let won: Claim | undefined;
+  return getFirebaseAdminDb().runTransaction<Claim>(async (tx) => {
+    const record = await readOwn(tx, id, uid, via === 'page' ? undefined : grantId);
+    if (!record) return refuse(notFound());
+    if (won && record.attemptId === attemptId) return won;
+
+    const result = resultOf(id, record);
+    if (result) return { kind: 'done', result };
+    if (record.status === 'cancelled') {
+      return refuse(
+        new AdminActionError('PROPOSAL_CANCELLED', 'This change was cancelled. Nothing was saved.')
+      );
+    }
+    const { change } = record;
+    if (statusOf(record) === 'expired' || !change) {
+      if (change) tx.set(proposalRef(id), settled(record, 'expired'));
+      return refuse(
+        new AdminActionError(
+          'PROPOSAL_EXPIRED',
+          'This change expired after 15 minutes. Nothing was saved. Prepare it again.'
+        )
+      );
+    }
+    const refused = refusal(input, record);
+    if (refused) return refuse(refused);
+    const grant = await readGrant(tx, record.grantId);
+    if (!grant || grant.revokedAt) {
+      return refuse(
+        new AdminActionError(
+          'APP_DISCONNECTED',
+          'The app that prepared this change was disconnected. Nothing was saved.'
+        )
+      );
+    }
+
+    const now = new Date();
+    const entry: ActivityEntry = {
+      id,
+      at: now.toISOString(),
+      adminEmail: grant.email,
+      clientName: grant.clientName,
+      ...record.history,
+      status: 'applying',
+      expiresAt: historyExpiry(now),
+    };
+    const claimed: ProposalRecord = {
+      ...record,
+      status: 'applying',
+      applyingAt: now.getTime(),
+      attemptId,
+    };
+    tx.set(proposalRef(id), claimed);
+    // In the same transaction, so nothing can be saved without a trace.
+    await recordActivity(entry, tx);
+    won = { kind: 'won', record: claimed, change, entry, actor: grant.email || grant.uid };
+    return won;
+  });
+}
+
+/** Drop products that were surely not saved, so the history shows only what may have changed. */
+const withoutIds = (side: unknown, ids: string[]): unknown =>
+  Array.isArray(side) ? side.filter((entry: { id: string }) => !ids.includes(entry.id)) : side;
+
+/**
+ * Save a proposal that a person has approved. `assistant` is the admin saying yes in the chat, and
+ * is never enough for a sensitive change. Throws `AdminActionError` when the approval is refused;
+ * once saving has begun it always returns what is known.
+ */
+export async function applyProposal(input: ApplyInput): Promise<ResultView> {
+  const { id, origin } = input;
+  if (!PROPOSAL_ID_RE.test(id) || (input.via !== 'page' && !input.grantId)) throw notFound();
+  const claimed = await claim(input);
+  if (claimed.kind === 'refused') throw claimed.error;
+  if (claimed.kind === 'done') return claimed.result;
+
+  const { record, change, entry, actor } = claimed;
+  const { unsavedIds = [], ...outcome } = await saveChange(
+    change,
+    record.view.preview,
+    actor,
+    origin
+  );
+  const result: ResultView = { proposalId: id, ...outcome };
+  const isPartial = result.status === 'applied' && unsavedIds.length > 0;
+  try {
+    await getFirebaseAdminDb().runTransaction(async (tx) => {
+      tx.set(proposalRef(id), { ...settled(record, result.status), result });
+      await recordActivity(
+        {
+          ...entry,
+          status: result.status,
+          summary: `${entry.summary} ${result.summary}`,
+          before: isPartial ? withoutIds(entry.before, unsavedIds) : entry.before,
+          after: isPartial ? withoutIds(entry.after, unsavedIds) : entry.after,
+        },
+        tx
+      );
+    });
+  } catch (err) {
+    // The save itself is done. The stored entry goes on to read "may have been saved".
+    logFailure('Storing the result of a change', err);
+  }
+  await deleteOldActivity();
+  return result;
+}
+
+/** Withdraw a prepared change. Leave `grantId` out only for the admin's own signed-in page. */
+export async function cancelProposal(id: string, uid: string, grantId?: string): Promise<void> {
+  if (!PROPOSAL_ID_RE.test(id)) throw notFound();
+  const error = await getFirebaseAdminDb().runTransaction<AdminActionError | null>(async (tx) => {
+    const record = await readOwn(tx, id, uid, grantId);
+    if (!record) return notFound();
+    if (record.status === 'cancelled' || record.status === 'expired') return null;
+    if (record.status !== 'pending') {
+      return new AdminActionError(
+        'PROPOSAL_SETTLED',
+        'This change was already approved, so it can no longer be cancelled.'
+      );
+    }
+    tx.set(proposalRef(id), settled(record, 'cancelled'));
+    return null;
+  });
+  if (error) throw error;
+}
+
+/** A proposal for the admin who owns it. `contact` is for a signed-in page or a card only. */
+export async function getProposal(
+  id: string,
+  uid: string
+): Promise<{ view: ProposalView; result: ResultView | null; contact: Contact | null } | null> {
+  if (!PROPOSAL_ID_RE.test(id)) return null;
+  const snap = await proposalRef(id).get();
+  const record = snap.exists ? (snap.data() as ProposalRecord) : null;
+  if (!record || record.uid !== uid) return null;
+  const view = toView(record);
+  const input =
+    view.status === 'pending' && record.change?.type === 'offline-order'
+      ? record.change.input
+      : null;
+  return {
+    view,
+    result: resultOf(id, record),
+    contact: input && {
+      email: input.customerEmail,
+      ...(input.customerPhone ? { phone: input.customerPhone } : {}),
+      address: input.shippingAddress,
+    },
+  };
+}

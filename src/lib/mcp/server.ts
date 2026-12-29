@@ -1,6 +1,8 @@
 import { getUiCapability, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { createMcpHandler } from 'mcp-handler';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
+import { registerChangeTools } from '@/lib/mcp/tools/change-tools';
 import { registerReadTools } from '@/lib/mcp/tools/read-tools';
 
 /** Who is calling, and what their app can show. Made anew for every request. */
@@ -16,11 +18,16 @@ const INSTRUCTIONS = [
   'Prices are in Nigerian naira (₦). Dates in text are Lagos time; times ending in Z in structured data are UTC.',
   'If several products or orders match, ask the admin which one. Do not guess.',
   'Never say a change is saved until a tool says it is.',
+  'Change tools only prepare a change. Show the admin the preview, and call apply_change only after they have seen it and said yes. Sensitive changes need a person to approve them on the card or the approval page; you cannot give that approval.',
 ].join('\n');
 
 /** The MCP server for one request, limited to what its connection may do. */
 export function buildMcpHandler(ctx: McpContext): (req: Request) => Promise<Response> {
-  return createMcpHandler((server) => registerReadTools(server, ctx), {
+  const register = (server: McpServer) => {
+    registerReadTools(server, ctx);
+    if (ctx.grant.scopes.includes('admin:write')) registerChangeTools(server, ctx);
+  };
+  return createMcpHandler(register, {
     serverInfo: { name: 'linox-store', version: '1.0.0' },
     instructions: INSTRUCTIONS,
     // Nothing is pushed to apps, so no stream is held open.

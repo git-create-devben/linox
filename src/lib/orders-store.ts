@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { STORE_CURRENCY } from '@/lib/money';
 import { applyPaystackCharge, type PaystackChargeSummary } from '@/lib/order-payment';
@@ -52,6 +53,23 @@ async function mutateOrder<T>(
     if (next) tx.set(ref, next);
     return result;
   });
+}
+
+/** Compared as stored: absent and undefined fields are the same, and key order does not matter. */
+const sameOrder = (a: LinoxOrder, b: LinoxOrder) =>
+  isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
+
+/**
+ * If a commit is saved but its reply is lost, Firestore may run the callback again. It then finds
+ * its own work, which must give the same answer and not look like someone else's edit.
+ */
+function recogniseOwnSave<T>(plan: (current: LinoxOrder) => { next: LinoxOrder; result: T }) {
+  let last: { next: LinoxOrder; result: T } | undefined;
+  return (current: LinoxOrder): { next: LinoxOrder | null; result: T } => {
+    if (last && sameOrder(current, last.next)) return { next: null, result: last.result };
+    last = plan(current);
+    return last;
+  };
 }
 
 function cleanText(val: unknown, fallback: string, maxLen = 280): string {
@@ -149,8 +167,8 @@ export interface CreateOrderInput {
   discountNaira?: number;
 }
 
-/** Create and persist a new LINØX order. Paystack orders start pending until payment is confirmed. */
-export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> {
+/** The order `input` would create, without its number. Writes nothing. */
+export function planNewOrder(input: CreateOrderInput): Omit<LinoxOrder, 'orderNumber'> {
   const now = new Date().toISOString();
 
   const sanitizedItems: OrderItem[] = [];
@@ -192,9 +210,8 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
         : Math.round(subtotal * 100),
   };
 
-  const order: LinoxOrder = {
+  return {
     id,
-    orderNumber: await generateUniqueOrderNumber(),
     userId: input.userId,
     customerName: cleanText(input.customerName, 'LINØX Client', 100),
     customerEmail: cleanText(input.customerEmail, '', 254).toLowerCase(),
@@ -229,9 +246,15 @@ export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> 
     createdAt: now,
     updatedAt: now,
   };
+}
+
+/** Create and persist a new LINØX order. Paystack orders start pending until payment is confirmed. */
+export async function createOrder(input: CreateOrderInput): Promise<LinoxOrder> {
+  const planned = planNewOrder(input);
+  const order: LinoxOrder = { ...planned, orderNumber: await generateUniqueOrderNumber() };
 
   // `create` fails if the id already exists, so an order is never overwritten.
-  await ordersCol().doc(id).create(order);
+  await ordersCol().doc(order.id).create(order);
   return order;
 }
 
@@ -447,11 +470,14 @@ export async function updateOrderTracking(
   patch: UpdateOrderTrackingInput,
   expectedUpdatedAt?: string
 ): Promise<{ order: LinoxOrder; previousStatus: OrderStatus } | null> {
-  return mutateOrder(id, (current) => {
-    assertNotStale(current.updatedAt, expectedUpdatedAt);
-    const order = planOrderChange(current, patch);
-    return { next: order, result: { order, previousStatus: current.status } };
-  });
+  return mutateOrder(
+    id,
+    recogniseOwnSave((current) => {
+      assertNotStale(current.updatedAt, expectedUpdatedAt);
+      const order = planOrderChange(current, patch);
+      return { next: order, result: { order, previousStatus: current.status } };
+    })
+  );
 }
 
 export interface OrderMessageInput {
@@ -534,11 +560,14 @@ export async function addAdminMessageToOrder(
   params: OrderMessageInput,
   expectedUpdatedAt?: string
 ): Promise<{ order: LinoxOrder; message: OrderMessage } | null> {
-  return mutateOrder(id, (current) => {
-    assertNotStale(current.updatedAt, expectedUpdatedAt);
-    const planned = planOrderMessage(current, params);
-    return { next: planned.order, result: planned };
-  });
+  return mutateOrder(
+    id,
+    recogniseOwnSave((current) => {
+      assertNotStale(current.updatedAt, expectedUpdatedAt);
+      const planned = planOrderMessage(current, params);
+      return { next: planned.order, result: planned };
+    })
+  );
 }
 
 /** Mark all admin messages on an order as read by the customer owner. */

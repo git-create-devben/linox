@@ -108,7 +108,11 @@ function requireText(...values: unknown[]): void {
  * Delete a few records whose expiry is at or before `cutoff`. An expiry never changes, so a live
  * record cannot be picked. Failing here must not cost the admin a sign-in that already worked.
  */
-async function deleteExpired(collection: 'mcp_codes' | 'mcp_tokens', cutoff: number) {
+export async function deleteExpired(
+  collection: 'mcp_codes' | 'mcp_tokens' | 'mcp_proposals' | 'mcp_activity',
+  /** In the form the collection stores: milliseconds, or an ISO time for `mcp_activity`. */
+  cutoff: number | string
+) {
   try {
     const db = getFirebaseAdminDb();
     const expired = await db
@@ -190,7 +194,7 @@ function saveTokens(
   return toPair(tokens, grant);
 }
 
-async function readGrant(tx: Transaction, id: string): Promise<McpGrant | null> {
+export async function readGrant(tx: Transaction, id: string): Promise<McpGrant | null> {
   const snap = await tx.get(grantRef(id));
   return snap.exists ? (snap.data() as McpGrant) : null;
 }

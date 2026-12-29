@@ -15,3 +15,11 @@ export class OAuthError extends Error {
     this.name = 'OAuthError';
   }
 }
+
+/** The website that describes an app gave no full reply in time. Trying again may work. */
+export class AppTimeoutError extends Error {
+  constructor() {
+    super("The app's website did not answer in time. Wait a moment, then try again.");
+    this.name = 'AppTimeoutError';
+  }
+}

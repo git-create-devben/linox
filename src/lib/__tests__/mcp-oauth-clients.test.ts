@@ -62,7 +62,7 @@ vi.mock('node:https', async (importOriginal) => {
 });
 
 import { createServer } from 'node:https';
-import { OAuthError } from '@/lib/mcp/errors';
+import { AppTimeoutError, OAuthError } from '@/lib/mcp/errors';
 import {
   isRedirectAllowed,
   redirectDestination,
@@ -214,7 +214,7 @@ describe('safeFetchJson', () => {
     expect(wire.lookups).toEqual([]);
   });
 
-  describe('safeFetchJson refuses redirects, bodies over 64 KB and replies slower than 5 seconds', () => {
+  describe('safeFetchJson refuses redirects, bodies over 64 KB and two replies slower than 10 seconds', () => {
     it('redirects and other statuses', async () => {
       for (const status of [201, 301, 302, 307, 404, 500]) {
         handler = (_req, res) => {
@@ -254,19 +254,30 @@ describe('safeFetchJson', () => {
       await expect(safeFetchJson(URL_OK)).rejects.toThrow(/^(?!.*private).*JSON/);
     });
 
-    /** Fetch, wait until it is stuck, then check it ends at 5 seconds and not before. */
-    async function expectTimeout(stuck: Promise<unknown>) {
+    /**
+     * Fetch, and check that each of the two tries ends at 10 seconds and not before.
+     * `nextStuck` gives a promise for the moment the coming try gets stuck.
+     */
+    async function expectTimeout(nextStuck: () => Promise<unknown>) {
       let settled = false;
+      const first = nextStuck();
       const result = safeFetchJson(URL_OK).then(
         () => 'resolved',
-        (err: Error) => err.message
+        (err: unknown) => err
       );
       void result.then(() => (settled = true));
-      await stuck;
-      await vi.advanceTimersByTimeAsync(4_999);
+      await first;
+      await vi.advanceTimersByTimeAsync(9_999);
+      const second = nextStuck();
+      expect(wire.lookups).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await second;
+      expect(wire.lookups).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(9_999);
       expect(settled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(await result).toMatch('5 seconds');
+      expect(await result).toBeInstanceOf(AppTimeoutError);
+      expect(wire.lookups).toHaveLength(2);
     }
     const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
@@ -274,7 +285,7 @@ describe('safeFetchJson', () => {
       fakeTimers();
       let answer: (addresses: string[]) => void = () => undefined;
       wire.dns[HOST] = new Promise((done) => (answer = done));
-      await expectTimeout(Promise.resolve());
+      await expectTimeout(() => Promise.resolve());
       // An answer that arrives after the refusal must not start a connection.
       answer([PUBLIC]);
       await new Promise((done) => setImmediate(done));
@@ -283,22 +294,38 @@ describe('safeFetchJson', () => {
 
     it('a connection that never finishes', async () => {
       const silent = net.createServer();
-      const stuck = new Promise((done) => silent.on('connection', done));
       wire.port = await listen(silent);
       fakeTimers();
-      await expectTimeout(stuck);
+      await expectTimeout(() => new Promise((done) => silent.once('connection', done)));
       silent.close();
     });
 
     it('a slow reply', async () => {
       fakeTimers();
-      await expectTimeout(new Promise((done) => (handler = done)));
+      await expectTimeout(() => new Promise((done) => (handler = done)));
     });
 
     it('a slow body', async () => {
       fakeTimers();
       handler = (_req, res) => void res.write('{');
-      await expectTimeout(new Promise<void>((done) => (wire.onResponse = done)));
+      await expectTimeout(() => new Promise<void>((done) => (wire.onResponse = done)));
+    });
+
+    it('answers when only the first try is slow, and checks the address again', async () => {
+      fakeTimers();
+      const stuck = new Promise((done) => (handler = done));
+      const result = safeFetchJson(URL_OK);
+      await stuck;
+      handler = json({ ok: true });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await result).toEqual({ ok: true });
+      expect(wire.lookups).toEqual([HOST, HOST]);
+    });
+
+    it('asks only once when it gets an answer it refuses', async () => {
+      handler = (_req, res) => void res.writeHead(404).end();
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow('200');
+      expect(hits).toHaveLength(1);
     });
   });
 });
@@ -372,6 +399,14 @@ describe('client metadata documents', () => {
   it('gives null when the document cannot be fetched', async () => {
     wire.dns[HOST] = ['10.0.0.1'];
     expect(await resolveClient(URL_OK)).toBeNull();
+  });
+
+  it('says that a slow website gave no answer, instead of calling the app unknown', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    wire.dns[HOST] = new Promise(() => undefined);
+    const result = resolveClient(URL_OK).catch((err: unknown) => err);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await result).toBeInstanceOf(AppTimeoutError);
   });
 });
 

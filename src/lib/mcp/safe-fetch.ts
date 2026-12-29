@@ -4,8 +4,9 @@ import type { IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
+import { AppTimeoutError } from '@/lib/mcp/errors';
 
-const TIMEOUT_MS = 5_000;
+const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 64 * 1024;
 
 /**
@@ -121,21 +122,11 @@ async function readJson(response: IncomingMessage): Promise<unknown> {
   }
 }
 
-/**
- * Fetch JSON from an address a stranger chose, without letting it reach a private network.
- * Https on port 443 only, no redirects, 64 KB and 5 seconds at most, DNS included.
- */
-export async function safeFetchJson(url: string): Promise<unknown> {
-  const target = URL.canParse(url) ? new URL(url) : null;
-  if (target?.protocol !== 'https:' || target.port || target.username || target.password) {
-    throw new Error('Only plain https addresses on port 443 can be fetched.');
-  }
-  const host = target.hostname.replace(/^\[|\]$/g, '');
-
+async function fetchOnce(target: URL, host: string): Promise<unknown> {
   const controller = new AbortController();
   const { signal } = controller;
   const timedOut = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener('abort', () => reject(new Error('No full reply within 5 seconds.')));
+    signal.addEventListener('abort', () => reject(new AppTimeoutError()));
   });
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   const run = async () => {
@@ -148,5 +139,24 @@ export async function safeFetchJson(url: string): Promise<unknown> {
     return await Promise.race([run(), timedOut]);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetch JSON from an address a stranger chose, without letting it reach a private network.
+ * Https on port 443 only, no redirects, 64 KB and 10 seconds at most, DNS included. A try that
+ * runs out of time is repeated once, with the address looked up and checked again.
+ */
+export async function safeFetchJson(url: string): Promise<unknown> {
+  const target = URL.canParse(url) ? new URL(url) : null;
+  if (target?.protocol !== 'https:' || target.port || target.username || target.password) {
+    throw new Error('Only plain https addresses on port 443 can be fetched.');
+  }
+  const host = target.hostname.replace(/^\[|\]$/g, '');
+  try {
+    return await fetchOnce(target, host);
+  } catch (err) {
+    if (!(err instanceof AppTimeoutError)) throw err;
+    return fetchOnce(target, host);
   }
 }

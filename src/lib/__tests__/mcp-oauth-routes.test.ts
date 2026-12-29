@@ -48,6 +48,7 @@ import * as consentRoute from '@/app/api/admin/ai/consent/route';
 import AuthorizePage, { metadata as pageMetadata } from '@/app/oauth/authorize/page';
 import * as registerRoute from '@/app/oauth/register/route';
 import * as tokenRoute from '@/app/oauth/token/route';
+import { AppTimeoutError } from '@/lib/mcp/errors';
 import nextConfig from '../../../next.config';
 
 const ORIGIN = 'https://linox.test';
@@ -392,6 +393,21 @@ describe('the consent page', () => {
     // Next.js uses the last rule for a header.
     expect(sent.get('Referrer-Policy')).toBe('same-origin');
     expect(sent.get('X-Frame-Options')).toBe('DENY');
+  });
+
+  it("offers another try when the app's website is too slow", async () => {
+    signIn();
+    mocks.fetchJson.mockRejectedValue(new AppTimeoutError());
+    const html = await showPage();
+    expect(html).toContain('website did not answer in time');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('This app can’t be connected');
+    const res = await allow();
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.message).toContain('website did not answer in time');
+    expect(body).not.toHaveProperty('redirectTo');
+    expect(stored('mcp_codes')).toEqual([]);
   });
 
   it('says so when Firebase cannot be reached', async () => {

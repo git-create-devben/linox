@@ -6,6 +6,7 @@ import { resolveAppOrigin } from '@/lib/app-origin';
 import { checkAuthorizationRequest, readAuthorizationParams } from '@/lib/mcp/authorization-request';
 import type { AuthorizationParams } from '@/lib/mcp/authorization-request';
 import { isMcpEnabled } from '@/lib/mcp/config';
+import { AppTimeoutError } from '@/lib/mcp/errors';
 import { logFailure } from '@/lib/mcp/http';
 import { redirectDestination } from '@/lib/mcp/oauth-clients';
 import { adminSignInHint, getServerSession } from '@/lib/session';
@@ -51,6 +52,7 @@ async function readView(params: AuthorizationParams): Promise<ConsentView> {
         };
   } catch (err) {
     logFailure('Consent page', err);
+    if (err instanceof AppTimeoutError) return { kind: 'unavailable', reason: err.message };
     return { kind: 'unavailable' };
   }
 }

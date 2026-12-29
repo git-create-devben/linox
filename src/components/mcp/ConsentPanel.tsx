@@ -21,7 +21,7 @@ export type ConsentView =
   | { kind: 'signed-out' }
   | { kind: 'not-admin'; email: string; hint: string | null }
   | { kind: 'blocked'; message: string }
-  | { kind: 'unavailable' }
+  | { kind: 'unavailable'; reason?: string }
   | { kind: 'refused'; app: AppDetails; shown: ShownOnPage; reason: string }
   | {
       kind: 'ready';
@@ -196,7 +196,8 @@ export function ConsentPanel({
     return (
       <div className="adm-gate">
         {title('This page didn’t open')}
-        <p>Nothing was sent to the app. Wait a moment, then try again.</p>
+        <p>{view.reason ?? 'Wait a moment, then try again.'}</p>
+        <p>Nothing was sent to the app.</p>
         <div className="adm-gate-actions">
           <button
             type="button"

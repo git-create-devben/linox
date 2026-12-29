@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
-import { OAuthError } from '@/lib/mcp/errors';
+import { AppTimeoutError, OAuthError } from '@/lib/mcp/errors';
 import { safeFetchJson } from '@/lib/mcp/safe-fetch';
 
 /** Server-only collection (the Firestore catch-all rule denies clients). */
@@ -132,7 +132,10 @@ function isPublicDocument(document: Metadata): boolean {
   );
 }
 
-/** Find a client by its registered id or metadata address. Null when unknown or not acceptable. */
+/**
+ * Find a client by its registered id or metadata address. Null when unknown or not acceptable.
+ * Throws `AppTimeoutError` when the metadata address is too slow, which says nothing about the app.
+ */
 export async function resolveClient(clientId: string): Promise<OAuthClient | null> {
   if (REGISTERED_ID.test(clientId)) {
     const snap = await getFirebaseAdminDb().collection(COLLECTION).doc(clientId).get();
@@ -149,8 +152,9 @@ export async function resolveClient(clientId: string): Promise<OAuthClient | nul
       return null;
     }
     return readClient(clientId, document, url.host);
-  } catch {
-    // Unreachable, refused or invalid: to the caller they are all "not a client we can use".
+  } catch (err) {
+    if (err instanceof AppTimeoutError) throw err;
+    // Refused or invalid: to the caller they are all "not a client we can use".
     return null;
   }
 }

@@ -112,6 +112,7 @@ function toEntry(summary: ProductSummary, offSizes: string[]): Entry {
     summary.hidden,
     summary.sizes,
     offSizes,
+    summary.places,
   ];
   return {
     summary,

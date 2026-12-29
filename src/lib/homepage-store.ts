@@ -77,12 +77,16 @@ function changeInput(
   return { ...change(structuredClone(current)), stockSold: current.stockSold };
 }
 
-/** The configuration `updateHomePageConfig` would write for `change`, without writing it. */
+/**
+ * What readers would see after `updateHomePageConfig` ran `change`, without writing it.
+ * Every read normalizes the stored document again, which can link prices further.
+ */
 export function previewHomePageUpdate(
   current: HomePageConfig,
   change: (current: HomePageConfig) => HomePageConfig
 ): HomePageConfig {
-  return buildEdit(changeInput(current, change), current, current.updatedAt).config;
+  const written = buildEdit(changeInput(current, change), current, current.updatedAt).config;
+  return normalizeHomePageConfig(written);
 }
 
 /** Read the stored document inside a transaction, keeping its raw edit time. */

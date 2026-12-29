@@ -7,7 +7,12 @@ vi.mock('@/lib/firebase-admin', async () =>
 vi.mock('@/lib/studio-asset-storage', () => ({ deleteProductAssets: vi.fn() }));
 
 import { applyProductEdits, findProducts, previewProductEdits, type ProductEdit } from '@/lib/admin-actions/products';
-import { getHomePageConfig, HOMEPAGE_DOC_PATH } from '@/lib/homepage-store';
+import {
+  getHomePageConfig,
+  getHomePageForEdit,
+  HOMEPAGE_DOC_PATH,
+} from '@/lib/homepage-store';
+import { ADMIN_PIECE_TYPE } from '@/lib/new-arrivals';
 import { deleteProductAssets } from '@/lib/studio-asset-storage';
 import { getStudioProducts } from '@/lib/studio-catalog-store';
 
@@ -439,5 +444,72 @@ describe('sizes and ambiguous ids', () => {
     await expect(applyProductEdits(edits, {}, ACTOR)).rejects.toMatchObject({
       code: 'AMBIGUOUS_PRODUCT',
     });
+  });
+});
+
+describe('the preview shows what shoppers will see', () => {
+  const BLACK = 'linox-tracksuit-black-white';
+  const BLUE = 'linox-tracksuit-blue-yellow';
+
+  /** Two short tracksuit colours and the rail item of their family. */
+  function seedTracksuits(price: number) {
+    patchStored((doc) => {
+      doc.runwayProducts = Object.fromEntries(
+        [BLACK, BLUE].map((id, i) => [
+          id,
+          { ...doc.runwayProducts.piece, ...runway(id, id, 31 + i * 10), price },
+        ])
+      );
+      doc.railCategories.shirts.items = [];
+      doc.shelfProducts.caps = [];
+      doc.railCategories.tracksuits.items = [
+        {
+          name: 'Hooded Short Tracksuit',
+          price: `₦${price}`,
+          spriteIndex: 0,
+          imageUrl: '/assets/track.webp',
+        },
+      ];
+    });
+  }
+
+  it.each([
+    ['a discount on one colour', 100, { discountPct: 30 }, { price: 100, discountPct: 30 }],
+    ['the first price of an unpriced family', 0, { price: 500 }, { price: 500, discountPct: 0 }],
+  ])('lists every colour reached by %s', async (_, price, change, reached) => {
+    seedTracksuits(price);
+    const pre = (await findProducts({ limit: 1000 })).products;
+    const edits: ProductEdit[] = [{ id: `runway:${BLACK}`, action: 'update', ...change }];
+    const diffs = await previewProductEdits(edits);
+    expect(diffs.find((d) => d.id === `runway:${BLUE}`)).toMatchObject({
+      linked: true,
+      after: reached,
+    });
+    const expected = Object.fromEntries(diffs.map((d) => [d.id, d.fingerprint]));
+    expect((await applyProductEdits(edits, expected, ACTOR))[0].ok).toBe(true);
+
+    expect(await getHomePageForEdit()).toEqual(await getHomePageConfig());
+    const post = (await findProducts({ limit: 1000 })).products;
+    expect(post).toEqual(pre.map((p) => diffs.find((d) => d.id === p.id)?.after ?? p));
+    expect((await getHomePageConfig()).runwayProducts[BLUE]).toMatchObject(
+      reached.discountPct ? { discountPct: reached.discountPct } : { price: reached.price }
+    );
+  });
+
+  it('refuses a piece that moved to another section after the preview', async () => {
+    patchStored((doc) =>
+      Object.assign(doc.runwayProducts.piece, {
+        type: ADMIN_PIECE_TYPE,
+        showIn: ['clothing:shirts'],
+        archived: true,
+      })
+    );
+    const edits: ProductEdit[] = [{ id: RUN, action: 'update', hidden: false }];
+    const expected = await approve(edits);
+    patchStored((doc) => (doc.runwayProducts.piece.showIn = ['clothing:jorts']));
+    const before = stored();
+    const [result] = await applyProductEdits(edits, expected, ACTOR);
+    expect(result).toMatchObject({ ok: false, code: 'STALE_CHANGE' });
+    expect(stored()).toEqual(before);
   });
 });

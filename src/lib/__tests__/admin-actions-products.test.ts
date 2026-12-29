@@ -410,6 +410,25 @@ describe('only the approved state is saved', () => {
   });
 });
 
+describe('what a preview carries for the admin to see', () => {
+  it('the shared-sheet photo of a rail piece without its own, in the summary and the diff', async () => {
+    const crop = { sheet: '/assets/offcut-sheet.webp', index: 3 };
+    expect(await summary(TEE)).toMatchObject({ crop });
+    expect((await previewProductEdits([{ id: TEE, action: 'delete' }]))[0]).toMatchObject({ crop });
+    seed([{ ...railTee, imageUrl: '/assets/tee.webp' }, railOther]);
+    expect(await summary(TEE)).not.toHaveProperty('crop');
+    expect(await summary(CAP)).not.toHaveProperty('crop');
+  });
+
+  it('the sizes that are off, before and after', async () => {
+    seed([{ ...railTee, sizes: ['S', 'M'], availableSizes: ['M'] }, railOther]);
+    const [diff] = await previewProductEdits([{ id: TEE, action: 'update', sizes: ['S', 'M', 'L'] }]);
+    expect(diff.before).toMatchObject({ sizes: ['S', 'M'], offSizes: ['S'] });
+    expect(diff.after).toMatchObject({ sizes: ['S', 'M', 'L'], offSizes: ['S'] });
+    expect(await summary(CAP)).not.toHaveProperty('offSizes');
+  });
+});
+
 describe('sizes and ambiguous ids', () => {
   afterEach(() => vi.useRealTimers());
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { count, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
-import { ContactDetails, Items, Notes, Said, Tag, Timeline } from '@/components/mcp/ViewParts';
+import { ContactDetails, Customer, Items, Notes, Said, Tag, Timeline } from '@/components/mcp/ViewParts';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
 import type { ShownOrder } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
@@ -50,8 +50,9 @@ export function OrderView({ order }: { order: ShownOrder }) {
   return (
     <>
       <h1 tabIndex={-1}>Order {order.orderNumber}</h1>
+      <Customer name={order.customerName} />
       <p>
-        <Said>{order.customerName}</Said>, <strong>{formatMoney(order.total)}</strong>,{' '}
+        <strong>{formatMoney(order.total)}</strong>,{' '}
         {count(order.itemCount, 'piece')}, ordered {showTime(order.createdAt)}
       </p>
       <section>

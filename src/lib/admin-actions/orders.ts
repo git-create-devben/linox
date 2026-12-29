@@ -11,6 +11,7 @@ import {
   shouldEmailStatusChange,
 } from '@/lib/email/order-notifications';
 import type { SendEmailResult } from '@/lib/email/send-email';
+import { LOCAL_CATALOG } from '@/lib/catalog';
 import { isCalendarDay, lagosDay } from '@/lib/lagos-time';
 import { MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import {
@@ -30,6 +31,7 @@ import {
   type OrderMessageInput,
   type UpdateOrderTrackingInput,
 } from '@/lib/orders-store';
+import { railCropOfItem, type PhotoCrop } from '@/lib/photo-crop';
 import { StaleSaveError } from '@/lib/stale-save-error';
 import {
   ORDER_STAGES,
@@ -54,11 +56,14 @@ export interface OrderSummary {
   late: boolean;
 }
 
+/** An order line, with where the store finds its photo if it has no image of its own. */
+export type ShownItem = OrderItem & { crop?: PhotoCrop };
+
 export interface OrderDetail extends OrderSummary {
   email: string;
   phone?: string;
   address: string;
-  items: OrderItem[];
+  items: ShownItem[];
   timeline: OrderTimelineEvent[];
   messages: OrderMessage[];
   deliveryExtended: boolean;
@@ -97,13 +102,18 @@ function toSummary(order: LinoxOrder, today: string): OrderSummary {
   };
 }
 
+function toShownItem(item: OrderItem): ShownItem {
+  const crop = item.imageUrl ? undefined : railCropOfItem(item.id, LOCAL_CATALOG.railSheetUrl);
+  return crop ? { ...item, crop } : item;
+}
+
 function toDetail(order: LinoxOrder): OrderDetail {
   return {
     ...toSummary(order, lagosDay(new Date())),
     email: order.customerEmail,
     phone: order.customerPhone,
     address: order.shippingAddress,
-    items: order.items,
+    items: order.items.map(toShownItem),
     timeline: order.timeline,
     messages: order.messages,
     deliveryExtended: order.deliveryExtended,

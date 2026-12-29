@@ -12,11 +12,13 @@ import {
   shopperPrice,
   stageLabel,
   stockWords,
+  unseenChange,
 } from '@/components/mcp/view-words';
 import {
   Banner,
   Changes,
   ContactDetails,
+  Customer,
   Items,
   Notes,
   Photo,
@@ -24,27 +26,37 @@ import {
   Tag,
   Timeline,
 } from '@/components/mcp/ViewParts';
-import type { ProductDiff } from '@/lib/admin-actions/products';
+import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
 import { statusEmailLines } from '@/lib/email/order-email-templates';
 import type { ApprovalDecision } from '@/lib/mcp/approval-answer';
 import type { Contact } from '@/lib/mcp/contact-details';
-import type { OrderPreview, ProposalView as Proposal, ResultView } from '@/lib/mcp/proposals';
+import type {
+  OrderPreview,
+  ProposalView as Proposal,
+  ResultView,
+} from '@/lib/mcp/proposals';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGES } from '@/types/orders';
 
 /** Rejects with an Error whose message says in plain words what went wrong. */
 export type OnAction = (decision: ApprovalDecision) => Promise<void>;
-/** Looks again whether another approval has finished. */
+/** Asks the server for the change as it is now. */
 export interface Recheck {
   run: () => void;
   busy: boolean;
 }
 
+function EditedValues({ before, after }: { before: ProductSummary; after: ProductSummary }) {
+  const changes = productChanges(before, after);
+  return changes.length > 0 ? <Changes changes={changes} /> : <p>{unseenChange(before, after)}</p>;
+}
+
+/** `isPending` in these parts means that the change can still be saved. */
 function ProductChange({ diff, isPending }: { diff: ProductDiff; isPending: boolean }) {
-  const { name, imageUrl, linked, before, after } = diff;
+  const { name, imageUrl, crop, linked, before, after } = diff;
   return (
     <li className="mcpv-row">
-      <Photo src={imageUrl} name={name} />
+      <Photo imageUrl={imageUrl} crop={crop} name={name} />
       <div>
         <h3>
           <Said>{name}</Said>
@@ -54,7 +66,7 @@ function ProductChange({ diff, isPending }: { diff: ProductDiff; isPending: bool
         </p>
         {linked && <p>Also changes, because it shares this price</p>}
         {after ? (
-          <Changes changes={productChanges(before, after)} />
+          <EditedValues before={before} after={after} />
         ) : (
           <>
             <p>
@@ -115,9 +127,9 @@ function OrderChange({
   const changes = orderChanges(before, after);
   return (
     <>
+      <Customer name={before.customerName} />
       <p>
-        Order <strong>{before.orderNumber}</strong> for <Said>{before.customerName}</Said>,{' '}
-        {formatMoney(before.total)}, {count(before.itemCount, 'piece')}
+        Order <strong>{before.orderNumber}</strong>, {formatMoney(before.total)}, {count(before.itemCount, 'piece')}
       </p>
       <Shortage shortage={before.stockShortage} />
       {changes.length > 0 && (
@@ -190,6 +202,7 @@ function Preview({
           <p className="mcpv-text">
             <Said>{preview.body}</Said>
           </p>
+          {emailsCustomer && preview.emailDelivery && <p>{preview.emailDelivery}</p>}
         </>
       );
       return (
@@ -208,9 +221,7 @@ function Preview({
     case 'offline-order':
       return (
         <>
-          <p>
-            New order for <Said>{preview.customerName}</Said>
-          </p>
+          <Customer name={preview.customerName} />
           {contact && (
             <section>
               <h2>Deliver to</h2>
@@ -249,6 +260,20 @@ function useTimeIsUp(expiresAt: string, isPending: boolean): boolean {
   return isUp;
 }
 
+/** Another device may have approved or cancelled the change, and only the server can say. */
+function useRecheckOnce(isDue: boolean, recheck: Recheck | undefined): void {
+  const isDone = useRef(false);
+  useEffect(() => {
+    // Offline, the browser would replace this page with its own error.
+    if (!isDue || !recheck || isDone.current || navigator.onLine === false) return;
+    isDone.current = true;
+    recheck.run();
+  }, [isDue, recheck]);
+}
+
+/** An app chooses its own name, so the name may not close the quotes around it. */
+const quotable = (name: string) => name.replace(/[\p{Quotation_Mark}\u2033\u2036]/gu, "'");
+
 function deletes({ preview }: Proposal): boolean {
   return preview.type === 'products' && preview.diffs.some((diff) => !diff.after);
 }
@@ -257,12 +282,14 @@ export function ProposalView({
   proposal,
   result = null,
   contact,
+  clientName,
   onAction,
   recheck,
 }: {
   proposal: Proposal;
   result?: ResultView | null;
   contact?: Contact | null;
+  clientName?: string;
   onAction?: OnAction;
   recheck?: Recheck;
 }) {
@@ -273,10 +300,12 @@ export function ProposalView({
   const hasAnswered = useRef(false);
   const banner = useRef<HTMLDivElement | null>(null);
   const isBusy = sending !== null;
+  const hasRunOut = useTimeIsUp(proposal.expiresAt, isPending);
   // An answer may have counted while it is on its way or after its reply was lost. Then only the
   // server can say, so the buttons stay.
-  const isTimeUp =
-    useTimeIsUp(proposal.expiresAt, isPending) && isPending && !isBusy && error === '';
+  const isTimeUp = hasRunOut && isPending && !isBusy && error === '';
+  useRecheckOnce(isTimeUp, recheck);
+  const canBeSaved = isPending && !isTimeUp;
   const isDangerous = deletes(proposal);
   const busyLabel = proposal.actionLabel.startsWith('Delete') ? 'Deleting…' : 'Saving…';
 
@@ -304,13 +333,13 @@ export function ProposalView({
   let progress = '';
   if (sending === 'approve') progress = 'Saving. Keep this page open.';
   else if (sending === 'cancel') progress = 'Cancelling.';
-  else if (isTimeUp) progress = 'This change expired, so it can no longer be saved here.';
+  else if (isTimeUp) progress = 'The time is up, so this page can no longer save this change.';
 
   return (
     <>
-      <h1 tabIndex={-1}>{isPending && !isTimeUp ? `${proposal.actionLabel}?` : proposal.actionLabel}</h1>
+      <h1 tabIndex={-1}>{canBeSaved ? `${proposal.actionLabel}?` : proposal.actionLabel}</h1>
       <Banner words={proposalWords(proposal, result, isTimeUp)} focusRef={banner}>
-        {result?.saving && recheck && (
+        {(result?.saving || isTimeUp) && recheck && (
           <button
             type="button"
             className="mcpv-btn"
@@ -322,8 +351,13 @@ export function ProposalView({
         )}
       </Banner>
       {result && <ResultItems items={result.items} />}
-      <Preview proposal={proposal} contact={contact} isPending={isPending} />
-      <Notes title="Good to know" notes={proposal.notes} />
+      <Preview
+        proposal={proposal}
+        contact={hasRunOut ? null : contact}
+        isPending={canBeSaved}
+      />
+      {/* They say what saving will do. Afterwards the result says what happened. */}
+      {canBeSaved && <Notes title="Good to know" notes={proposal.notes} />}
       {'before' in proposal.preview && (
         <details>
           <summary>Order history</summary>
@@ -339,6 +373,11 @@ export function ProposalView({
           <p role="status">{progress}</p>
           {!isTimeUp && (
             <>
+              {clientName && (
+                <p>
+                  Prepared through “<Said>{quotable(clientName)}</Said>”
+                </p>
+              )}
               <p>Only save this if you asked for it.</p>
               <div className="mcpv-actions">
                 <button

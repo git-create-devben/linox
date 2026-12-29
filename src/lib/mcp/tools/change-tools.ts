@@ -1,6 +1,7 @@
 /**
  * Tools that change the store. Most only prepare a change; `apply_change` saves an ordinary one.
- * `approve_change` and `cancel_change` are for the card, and need what only the card is given.
+ * No tool saves a sensitive change: a person approves those on the signed-in page. `cancel_change`
+ * is for the card's button, and can only stop a change.
  */
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
@@ -14,7 +15,6 @@ import {
   cancelledResult,
   cancelProposal,
   createProposal,
-  getProposal,
 } from '@/lib/mcp/proposals';
 import type { Change, OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import type { McpContext } from '@/lib/mcp/server';
@@ -23,9 +23,6 @@ import { guardTool, quote, toolResult } from '@/lib/mcp/views';
 import { formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import { MAX_AVAILABLE_PIECES } from '@/lib/product-availability';
 import { ORDER_STAGES } from '@/types/orders';
-
-/** Where a result's `_meta` holds what only the card may see. */
-export const CARD_META = { code: 'linox/cardCode', contact: 'linox/contact' } as const;
 
 const PREPARE_LIMIT = 30;
 const PREPARE_WINDOW_MS = 10 * 60 * 1000;
@@ -113,11 +110,10 @@ const offlineInput = z.strictObject({
 });
 const proposalId = z.uuid().describe('The id of the prepared change.');
 const applyInput = z.strictObject({ id: proposalId });
-const approveInput = z.strictObject({ id: proposalId, code: z.string().max(100) });
 
 const PREPARES = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const SAVES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
-/** Hidden from the AI by apps that follow the MCP Apps rules. The code guards it in the others. */
+/** Apps that follow the MCP Apps rules hide it from the AI. Nothing may rely on that. */
 const CARD_ONLY = { ui: { visibility: ['app'] } };
 
 const ONLY_PREPARES =
@@ -204,7 +200,7 @@ function describeProposal(ctx: McpContext, view: ProposalView): string {
     ...describePreview(view.preview),
     ...view.notes,
     view.sensitive
-      ? `A person must approve this ${ctx.ui ? 'on the card or ' : ''}at ${link}. You cannot approve it.`
+      ? `A person must approve this on the signed-in LINØX page: ${link}. You cannot approve it. Give the admin this link.`
       : 'Show the admin this preview. Only if they then say yes, call apply_change with this id.',
     `Change id: ${view.id}. It expires at ${lagosDateTime(new Date(view.expiresAt))} (Lagos time).`,
   ].join('\n');
@@ -235,8 +231,7 @@ async function limitPreparing(ctx: McpContext): Promise<void> {
 
 async function propose(ctx: McpContext, change: Change): Promise<CallToolResult> {
   await limitPreparing(ctx);
-  const { view, cardCode } = await createProposal(ctx, change);
-  const contact = cardCode ? (await getProposal(view.id, ctx.grant.uid))?.contact : null;
+  const view = await createProposal(ctx, change);
   return toolResult(
     ctx,
     {
@@ -244,11 +239,7 @@ async function propose(ctx: McpContext, change: Change): Promise<CallToolResult>
       data: view,
       ...(view.sensitive ? { approveUrl: approveLink(ctx.origin, view.id) } : {}),
     },
-    describeProposal(ctx, view),
-    {
-      ...(cardCode ? { [CARD_META.code]: cardCode } : {}),
-      ...(contact ? { [CARD_META.contact]: contact } : {}),
-    }
+    describeProposal(ctx, view)
   );
 }
 
@@ -341,7 +332,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     {
       title: 'Save a prepared change',
       description:
-        'Save a change that was prepared here. Call it only after the admin has seen this preview and said yes. It refuses sensitive changes, which a person must approve on the card or the approval page. Calling it again returns the first result.',
+        'Save a change that was prepared here. Call it only after the admin has seen this preview and said yes. It refuses sensitive changes, which a person must approve on the signed-in LINØX page. Calling it again returns the first result.',
       inputSchema: applyInput,
       annotations: SAVES,
     },
@@ -353,24 +344,10 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
   if (!ctx.ui) return;
 
   server.registerTool(
-    'approve_change',
-    {
-      title: 'Approve on the card',
-      description: 'For the card only: save a sensitive change with the code the card was given.',
-      inputSchema: approveInput,
-      annotations: SAVES,
-      _meta: CARD_ONLY,
-    },
-    guard('approve_change', async ({ id, code }: z.infer<typeof approveInput>) =>
-      showResult(ctx, await applyProposal({ ...caller, id, via: 'card', cardCode: code }))
-    )
-  );
-
-  server.registerTool(
     'cancel_change',
     {
-      title: 'Cancel on the card',
-      description: 'For the card only: withdraw a prepared change. Nothing is saved.',
+      title: 'Cancel a prepared change',
+      description: 'For the button in the app’s own view: withdraw a prepared change. Nothing is saved.',
       inputSchema: applyInput,
       annotations: { ...PREPARES, idempotentHint: true },
       _meta: CARD_ONLY,

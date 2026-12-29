@@ -11,6 +11,8 @@ export type ApprovalOutcome =
 /** Without a reply nobody knows, so this never says that nothing was saved. */
 const NO_REPLY =
   'No reply came back, so this may have gone through. Press the same button again to find out. A change is never saved twice.';
+/** Longer than any save takes. */
+const GIVE_UP_AFTER_MS = 60_000;
 const OUT_OF_DATE = [401, 403, 404, 409];
 
 function readResult(reply: unknown): ResultView | null {
@@ -26,12 +28,15 @@ export async function sendApproval(
   answer: { id: string; decision: ApprovalDecision },
   send: typeof fetch
 ): Promise<ApprovalOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GIVE_UP_AFTER_MS);
   try {
     const res = await send('/api/admin/ai/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       cache: 'no-store',
+      signal: controller.signal,
       body: JSON.stringify(answer),
     });
     // A proxy's error page is not JSON, but its status still says whether to refresh.
@@ -46,5 +51,7 @@ export async function sendApproval(
     };
   } catch {
     return { status: 'failed', message: NO_REPLY, refresh: false };
+  } finally {
+    clearTimeout(timer);
   }
 }

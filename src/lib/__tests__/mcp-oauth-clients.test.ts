@@ -3,9 +3,13 @@ import type { RequestOptions } from 'node:https';
 import type { LookupAddress } from 'node:dns';
 import type { AddressInfo, LookupFunction, Server } from 'node:net';
 import net from 'node:net';
+import { constants } from 'node:os';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetMemoryFirestore } from './helpers/memory-firestore';
 import { createTestCertificate } from './helpers/test-certificate';
+
+/** Node's types leave the connection setting out of the request options. */
+type SentOptions = RequestOptions & { autoSelectFamilyAttemptTimeout?: number };
 
 const HOST = 'app.example';
 const PUBLIC = '93.184.215.14';
@@ -16,10 +20,14 @@ const wire = vi.hoisted(() => ({
   /** What each host name resolves to. */
   dns: {} as Record<string, string[] | Promise<string[]>>,
   lookups: [] as string[],
-  requests: [] as RequestOptions[],
+  requests: [] as SentOptions[],
   /** Addresses production code told Node to connect to. */
   dialled: [] as string[],
   onResponse: undefined as (() => void) | undefined,
+  /** What Node reports instead of connecting. */
+  connectError: undefined as Error | undefined,
+  /** Give Node an IPv6 address as well, as a host with both families does. */
+  dualStack: false,
 }));
 
 vi.mock('@/lib/firebase-admin', async () =>
@@ -49,7 +57,9 @@ vi.mock('node:https', async (importOriginal) => {
         const list: LookupAddress[] =
           typeof address === 'string' ? [{ address, family: 4 }] : address;
         wire.dialled.push(...list.map((entry) => entry.address));
-        if (how.all) done(err, [{ address: '127.0.0.1', family: 4 }]);
+        const target = { address: '127.0.0.1', family: 4 };
+        if (wire.connectError) done(wire.connectError, []);
+        else if (how.all) done(err, wire.dualStack ? [target, { address: '::1', family: 6 }] : [target]);
         else done(err, '127.0.0.1', 4);
       });
     };
@@ -62,7 +72,7 @@ vi.mock('node:https', async (importOriginal) => {
 });
 
 import { createServer } from 'node:https';
-import { AppTimeoutError, OAuthError } from '@/lib/mcp/errors';
+import { AppTimeoutError, AppUnreachableError, OAuthError } from '@/lib/mcp/errors';
 import {
   isRedirectAllowed,
   redirectDestination,
@@ -105,6 +115,8 @@ beforeEach(() => {
   wire.requests = [];
   wire.dialled = [];
   wire.onResponse = undefined;
+  wire.connectError = undefined;
+  wire.dualStack = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -322,6 +334,88 @@ describe('safeFetchJson', () => {
       expect(wire.lookups).toEqual([HOST, HOST]);
     });
 
+    /** The only part of Node's socket handle this file replaces. */
+    interface TcpWrap {
+      TCP: { prototype: Record<'connect' | 'connect6', (...args: unknown[]) => number> };
+    }
+
+    it('waits for a slow IPv4 connection when IPv6 has no route', async () => {
+      const { binding } = process as unknown as { binding: (name: string) => TcpWrap };
+      const handle = binding('tcp_wrap').TCP.prototype;
+      const { connect, connect6 } = handle;
+      // Longer than the 250 ms Node allows by default.
+      handle.connect = function (this: unknown, ...args) {
+        setTimeout(() => connect.apply(this, args), 600);
+        return 0;
+      };
+      handle.connect6 = () => -constants.errno.ENETUNREACH;
+      wire.dns[HOST] = [PUBLIC, '2606:2800:21f::1'];
+      wire.dualStack = true;
+      try {
+        await expect(safeFetchJson(URL_OK)).resolves.toEqual({ ok: true });
+      } finally {
+        Object.assign(handle, { connect, connect6 });
+      }
+      expect(wire.lookups).toHaveLength(1);
+    });
+
+    it('gives each address a few seconds, inside the 10-second limit', async () => {
+      await safeFetchJson(URL_OK);
+      const wait = wire.requests[0].autoSelectFamilyAttemptTimeout ?? 0;
+      expect(wait).toBeGreaterThanOrEqual(2_000);
+      expect(wait).toBeLessThanOrEqual(5_000);
+    });
+
+    const failure = (code: string) => Object.assign(new Error(`connect ${code}`), { code });
+    const together = (...codes: string[]) => new AggregateError(codes.map(failure));
+
+    it.each([
+      ['ETIMEDOUT', failure('ETIMEDOUT')],
+      ['ETIMEDOUT for one of two addresses', together('ETIMEDOUT', 'ENETUNREACH')],
+      ['ETIMEDOUT for the last address', together('ENETUNREACH', 'ETIMEDOUT')],
+    ])('a connection that ends with %s is a slow website, tried twice', async (_name, err) => {
+      wire.connectError = err;
+      await expect(safeFetchJson(URL_OK)).rejects.toBeInstanceOf(AppTimeoutError);
+      expect(wire.lookups).toHaveLength(2);
+    });
+
+    it.each(['ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ECONNRESET'])(
+      '%s means the website could not be reached, tried once',
+      async (code) => {
+        for (const err of [failure(code), together(code, code)]) {
+          wire.lookups = [];
+          wire.connectError = err;
+          const refused: unknown = await safeFetchJson(URL_OK).catch((e: unknown) => e);
+          expect(refused).toBeInstanceOf(AppUnreachableError);
+          expect(refused).not.toBeInstanceOf(AppTimeoutError);
+          expect((refused as Error).message).toContain('could not be reached');
+          expect(wire.lookups).toHaveLength(1);
+        }
+      }
+    );
+
+    it.each(['ENOTFOUND', 'EAI_AGAIN'])('so does the DNS error %s', async (code) => {
+      wire.dns[HOST] = Promise.reject(failure(code));
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow('could not be reached');
+      expect(wire.lookups).toHaveLength(1);
+    });
+
+    it('never describes a refused address or certificate as a network problem', async () => {
+      wire.dns[HOST] = [PUBLIC, '10.0.0.1'];
+      const inside: unknown = await safeFetchJson(URL_OK).catch((e: unknown) => e);
+      expect(inside).not.toBeInstanceOf(AppUnreachableError);
+      expect((inside as Error).message).toBe('The address is not public.');
+      expect(wire.lookups).toHaveLength(1);
+      expect(wire.requests).toEqual([]);
+
+      wire.dns['other.example'] = [PUBLIC];
+      const other: unknown = await safeFetchJson('https://other.example/client.json').catch(
+        (e: unknown) => e
+      );
+      expect(other).toBeInstanceOf(Error);
+      expect(other).not.toBeInstanceOf(AppUnreachableError);
+    });
+
     it('asks only once when it gets an answer it refuses', async () => {
       handler = (_req, res) => void res.writeHead(404).end();
       await expect(safeFetchJson(URL_OK)).rejects.toThrow('200');
@@ -396,7 +490,12 @@ describe('client metadata documents', () => {
     expect(await resolveClient(URL_OK)).toMatchObject({ name: HOST });
   });
 
-  it('gives null when the document cannot be fetched', async () => {
+  it('says that a website could not be reached, instead of calling the app unknown', async () => {
+    wire.dns[HOST] = Promise.reject(Object.assign(new Error('x'), { code: 'ENOTFOUND' }));
+    await expect(resolveClient(URL_OK)).rejects.toBeInstanceOf(AppUnreachableError);
+  });
+
+  it('gives null when the address is not public', async () => {
     wire.dns[HOST] = ['10.0.0.1'];
     expect(await resolveClient(URL_OK)).toBeNull();
   });

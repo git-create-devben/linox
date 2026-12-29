@@ -31,6 +31,8 @@ import {
   getStudioProducts,
   updateStudioProduct,
 } from '@/lib/studio-catalog-store';
+import { LOCAL_CATALOG } from '@/lib/catalog';
+import { photoCrop, type PhotoCrop } from '@/lib/photo-crop';
 import { normalizeStudioProduct, type StudioProduct } from '@/lib/studio-types';
 import type { HomePageConfig } from '@/types/homepage';
 
@@ -41,11 +43,15 @@ export interface ProductSummary {
   id: ProductId;
   name: string;
   imageUrl?: string;
+  /** Where the store finds the photo of a rail piece that has no image of its own. */
+  crop?: PhotoCrop;
   places: string[];
   price: number;
   discountPct: number;
   pieces?: number;
   sizes: string[];
+  /** Those of `sizes` that shoppers cannot buy. Left out when there are none. */
+  offSizes?: string[];
   soldOut: boolean;
   hidden: boolean;
   processing?: 'queued' | 'processing' | 'ready' | 'failed';
@@ -70,6 +76,7 @@ export interface ProductDiff {
   id: ProductId;
   name: string;
   imageUrl?: string;
+  crop?: PhotoCrop;
   /** Changed only because it shares a price with an edited product. */
   linked: boolean;
   before: ProductSummary;
@@ -102,7 +109,7 @@ interface Entry {
 /** A list per id, because unsaved default data can repeat a rail index. */
 type Catalog = Map<ProductId, Entry[]>;
 
-function toEntry(summary: ProductSummary, offSizes: string[]): Entry {
+function toEntry(summary: ProductSummary): Entry {
   const editable = [
     summary.name,
     summary.imageUrl ?? null,
@@ -112,7 +119,7 @@ function toEntry(summary: ProductSummary, offSizes: string[]): Entry {
     summary.soldOut,
     summary.hidden,
     summary.sizes,
-    offSizes,
+    summary.offSizes ?? [],
     summary.places,
   ];
   return {
@@ -129,42 +136,45 @@ function homeId(config: HomePageConfig, ref: ProductRef): ProductId {
   return `shelf:${ref.dept}:${config.shelfProducts[ref.dept][ref.idx].id}`;
 }
 
+/** Only pieces that the store shows this way have one. */
+function railCrop(config: HomePageConfig, { ref, image }: AdminProductRow): { crop?: PhotoCrop } {
+  if (ref.source !== 'rail' || image) return {};
+  const { spriteIndex } = config.railCategories[ref.cat].items[ref.idx];
+  return { crop: photoCrop(LOCAL_CATALOG.railSheetUrl, spriteIndex) };
+}
+
 function homeEntry(config: HomePageConfig, row: AdminProductRow): Entry {
   const sizing = getProductSizing(config, row.ref);
-  return toEntry(
-    {
-      id: homeId(config, row.ref),
-      name: row.name,
-      imageUrl: row.image,
-      places: row.spotLabels,
-      price: row.price,
-      discountPct: row.discountPct,
-      pieces: row.pieces,
-      sizes: sizing?.sizes ?? [],
-      soldOut: row.soldOut,
-      hidden: row.hidden,
-    },
-    sizing?.offSizes ?? []
-  );
+  return toEntry({
+    id: homeId(config, row.ref),
+    name: row.name,
+    imageUrl: row.image,
+    ...railCrop(config, row),
+    places: row.spotLabels,
+    price: row.price,
+    discountPct: row.discountPct,
+    pieces: row.pieces,
+    sizes: sizing?.sizes ?? [],
+    ...(sizing?.offSizes.length ? { offSizes: sizing.offSizes } : {}),
+    soldOut: row.soldOut,
+    hidden: row.hidden,
+  });
 }
 
 function studioEntry(product: StudioProduct): Entry {
-  return toEntry(
-    {
-      id: `${STUDIO_PREFIX}${product.key}`,
-      name: product.name,
-      imageUrl: product.imageUrl ?? product.assets.thumbUrl,
-      places: [STUDIO_PLACE],
-      price: product.price,
-      discountPct: product.discountPct ?? 0,
-      pieces: product.availablePieces,
-      sizes: [],
-      soldOut: product.availablePieces === 0,
-      hidden: Boolean(product.archived),
-      processing: product.processing.status,
-    },
-    []
-  );
+  return toEntry({
+    id: `${STUDIO_PREFIX}${product.key}`,
+    name: product.name,
+    imageUrl: product.imageUrl ?? product.assets.thumbUrl,
+    places: [STUDIO_PLACE],
+    price: product.price,
+    discountPct: product.discountPct ?? 0,
+    pieces: product.availablePieces,
+    sizes: [],
+    soldOut: product.availablePieces === 0,
+    hidden: Boolean(product.archived),
+    processing: product.processing.status,
+  });
 }
 
 function toCatalog(entries: Entry[]): Catalog {
@@ -374,11 +384,12 @@ const approvedBefore = (token: string | undefined) => token?.split(':')[0];
 const approvedAfter = (token: string | undefined) => token?.split(':')[1];
 
 function toDiff(before: Entry, after: Entry | undefined, linked: boolean): ProductDiff {
-  const { id, name, imageUrl } = before.summary;
+  const { id, name, imageUrl, crop } = before.summary;
   return {
     id,
     name,
     imageUrl,
+    ...(crop && { crop }),
     linked,
     before: before.summary,
     after: after?.summary ?? null,

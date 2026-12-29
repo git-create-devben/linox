@@ -21,7 +21,7 @@ const INSTRUCTIONS = [
   'Prices are in Nigerian naira (₦). Dates in text are Lagos time; times ending in Z in structured data are UTC.',
   'If several products or orders match, ask the admin which one. Do not guess.',
   'Never say a change is saved until a tool says it is.',
-  'Change tools only prepare a change. Show the admin the preview, and call apply_change only after they have seen it and said yes. Sensitive changes need a person to approve them on the card or the approval page; you cannot give that approval.',
+  'Change tools only prepare a change. Show the admin the preview, and call apply_change only after they have seen it and said yes. Sensitive changes need a person to approve them on the signed-in LINØX page: give the admin the link from the preview. You cannot give that approval.',
 ].join('\n');
 
 /** The MCP server for one request, limited to what its connection may do. */

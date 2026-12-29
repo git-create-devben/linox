@@ -18,7 +18,13 @@ export type PanelState =
   | AccessProblem
   | { kind: 'missing'; title: string; text: string }
   | { kind: 'unavailable' }
-  | { kind: 'view'; view: McpView; contact?: Contact | null; notes: string[] };
+  | {
+      kind: 'view';
+      view: McpView;
+      contact?: Contact | null;
+      clientName?: string;
+      notes: string[];
+    };
 
 /** One signed-in LINØX page around a view. */
 export function ViewPanel({ state, signInTitle }: { state: PanelState; signInTitle: string }) {
@@ -92,6 +98,7 @@ export function ViewPanel({ state, signInTitle }: { state: PanelState; signInTit
       <McpViewRenderer
         view={view}
         contact={result ? null : state.contact}
+        clientName={state.clientName}
         onAction={onAction}
         recheck={{ run: reload, busy: isChecking }}
       />

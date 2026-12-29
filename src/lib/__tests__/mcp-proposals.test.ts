@@ -33,8 +33,8 @@ const STORED = '2026-12-20T23:30:00.000Z';
 const NOW = new Date('2026-12-29T10:00:00.000Z');
 const ID = 'ord-00000000000000000001';
 const NUMBER = 'LNX-2612-123456';
-const CODE = 'linox/cardCode';
-const CONTACT = 'linox/contact';
+/** All a reply's `_meta` may hold: the name and version of this server, added by the MCP library. */
+const PROTOCOL_META = ['io.modelcontextprotocol/serverInfo'];
 const MAYBE = 'may have been saved, check before retrying';
 const PRIVATE = /ada@example\.test|08031234567|Marina|chi@example\.test|08099998888|Broad Street/i;
 
@@ -172,6 +172,8 @@ async function rpc<T>(app: App, method: string, params: Record<string, unknown>)
   const data = text.split('\n').find((line) => line.startsWith('data: {'));
   return JSON.parse(data ? data.slice(6) : text) as { result?: T; error?: { message: string } };
 }
+const instructions = async (app: App) =>
+  (await rpc<{ instructions?: string }>(app, 'server/discover', {})).result?.instructions;
 const tools = async (app: App) => (await rpc<{ tools: Tool[] }>(app, 'tools/list', {})).result!.tools;
 async function call(app: App, name: string, args: Record<string, unknown>) {
   const { result, error } = await rpc<ToolResult>(app, 'tools/call', { name, arguments: args });
@@ -271,7 +273,6 @@ describe('preparing', () => {
     const all: [string, Record<string, unknown>][] = [
       ...SENSITIVE.map(([, name, args]): [string, Record<string, unknown>] => [name, args]),
       ['apply_change', { id }],
-      ['approve_change', { id, code: 'x' }],
       ['cancel_change', { id }],
     ];
     for (const [name, args] of all) expect((await call(viewer, name, args)).isError, name).toBe(true);
@@ -287,7 +288,7 @@ describe('preparing', () => {
         runs.set(name, run),
     };
     registerChangeTools(server as unknown as McpServer, { grant, origin: ORIGIN, ui: true });
-    expect(runs.size).toBe(7);
+    expect(runs.size).toBe(6);
     for (const [name, run] of runs) {
       expect((await run({})).content[0].text, name).toContain('NOT_ALLOWED');
     }
@@ -301,17 +302,18 @@ describe('preparing', () => {
       expect(listed[name].description, name).toMatch(/only prepares/i);
     }
     expect(listed.change_products.annotations.destructiveHint).toBe(true);
-    for (const name of ['apply_change', 'approve_change']) {
-      expect(listed[name].annotations, name).toMatchObject({
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-      });
-    }
+    expect(listed.apply_change.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+    });
     expect(listed.apply_change.description).toMatch(/only after the admin has seen this preview and said yes/i);
     expect(listed.apply_change._meta?.ui).toBeUndefined();
-    for (const name of ['approve_change', 'cancel_change']) {
-      expect(listed[name]._meta?.ui?.visibility, name).toEqual(['app']);
+    expect(listed.apply_change.description).toMatch(/LINØX page/);
+    expect(listed.cancel_change._meta?.ui?.visibility).toEqual(['app']);
+    expect(await instructions(app)).toMatch(/Sensitive changes need a person to approve them on the signed-in LINØX page/);
+    for (const { name, description } of Object.values(listed)) {
+      expect(description, name).not.toMatch(/on the card|code the card/);
     }
     for (const field of ['carrier', 'trackingNumber', 'trackingUrl']) {
       expect(listed.change_order.description).toContain(field);
@@ -457,6 +459,10 @@ describe('previews', () => {
     const delay = { body: 'Sorry', kind: 'delay', newEstimatedDelivery: '2099-01-12' };
     expect((await notes(delay, 'message_customer')).text).toContain('2099-01-12');
     expect((await notes({ body: 'Hello' }, 'message_customer')).text).not.toMatch(/T-1|2099/);
+    // Without a number, the email still names the courier.
+    put({ carrier: 'GIG' });
+    const nameless = await notes({ status: 'shipped' });
+    expect(nameless.text).toMatch(/GIG.*It has no tracking number\./);
   });
 
   it('a message keeps its new delivery date, and the preview shows it', async () => {
@@ -467,7 +473,12 @@ describe('previews', () => {
     for (const fact of ['Small delay', 'Two more days.', '2099-01-12', 'delay']) expect(text).toContain(fact);
     expect(data).toMatchObject({
       sensitive: true,
-      preview: { type: 'message', before: { estimatedDelivery: '2099-01-10' }, after: { estimatedDelivery: '2099-01-12' } },
+      preview: {
+        type: 'message',
+        before: { estimatedDelivery: '2099-01-10' },
+        after: { estimatedDelivery: '2099-01-12' },
+        emailDelivery: 'New estimated delivery: 2099-01-12',
+      },
     });
     expect(await page(id)).toMatchObject({ status: 'applied', email: 'sent' });
     expect(storedOrder()).toMatchObject({ estimatedDelivery: '2099-01-12', messages: [{ body: 'Two more days.' }] });
@@ -481,7 +492,10 @@ describe('previews', () => {
     expect(text).toMatch(/email, phone and address/i);
     expect(text).toContain('2027-01-03'); // five Lagos days ahead
     expect(data).toMatchObject({ preview: { type: 'offline-order', total: 10000 }, customerText: { name: 'Chi Eze' } });
-    expect(meta[CONTACT]).toEqual({ email: 'chi@example.test', phone: '08099998888', address: '2 Broad Street' });
+    expect(JSON.stringify(meta)).not.toMatch(PRIVATE);
+    expect((await getProposal(id, 'u1'))?.contact).toEqual({
+      email: 'chi@example.test', phone: '08099998888', address: '2 Broad Street',
+    });
     vi.advanceTimersByTime(10 * 60 * 1000);
     const done = await page(id);
     expect(done).toMatchObject({ status: 'applied', email: 'not_needed' });
@@ -600,10 +614,11 @@ describe('who may approve', () => {
     const app = await connect();
     const { id } = await ship(app);
     const before = store();
-    const via = 'elsewhere' as 'page';
-    await expect(
-      applyProposal({ id, uid: 'u1', via, grantId: app.grant.id, origin: ORIGIN })
-    ).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    for (const via of ['elsewhere', 'card'] as unknown as 'page'[]) {
+      await expect(
+        applyProposal({ id, uid: 'u1', via, grantId: app.grant.id, origin: ORIGIN })
+      ).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    }
     expect(store()).toBe(before);
     expect(proposal(id)).toMatchObject({ status: 'pending' });
   });
@@ -619,77 +634,86 @@ describe('who may approve', () => {
     expect((await call(app, 'change_products', ten)).data.sensitive).toBe(true);
   });
 
-  it('approve_change needs the matching one-time card code', async () => {
-    const app = await connect({ ui: true });
-    const { id, meta } = await ship(app);
-    const other = await ship(app);
+  it('an app gets nothing that approves a sensitive change, whether or not it shows cards', async () => {
     const before = store();
-    for (const code of ['', 'x', other.meta[CODE], createHash('sha256').update(String(meta[CODE])).digest('hex')]) {
-      const refused = await call(app, 'approve_change', { id, code });
-      expect(refused.isError).toBe(true);
+    for (const ui of [true, false]) {
+      const app = await connect({ ui });
+      const names = (await tools(app)).map((tool) => tool.name);
+      expect(names).toContain('apply_change');
+      expect(names).not.toContain('approve_change');
+      expect(names.includes('cancel_change')).toBe(ui);
+      for (const [label, name, args] of SENSITIVE) {
+        const { id, data, meta, text, wire } = await call(app, name, args);
+        const link = `${ORIGIN}/admin/ai/approve/${id}`;
+        expect(Object.keys(meta), label).toEqual(PROTOCOL_META);
+        expect(wire, label).not.toMatch(PRIVATE);
+        expect(data, label).toMatchObject({ sensitive: true, approveUrl: link });
+        expect(text, label).toContain(`A person must approve this on the signed-in LINØX page: ${link}`);
+        expect(text, label).not.toMatch(/\bcard\b/);
+        // No secret is stored either, so there is none to leak or guess.
+        expect(JSON.stringify(proposal(id)), label).not.toMatch(/code/i);
+
+        const tries: [string, Record<string, unknown>][] = [
+          ['apply_change', { id }],
+          ['apply_change', { id, via: 'page' }],
+          ['apply_change', { id, approved: true, sensitive: false }],
+          ['apply_change', { id, code: 'x', cardCode: 'x' }],
+          ['approve_change', { id }],
+          ['approve_change', { id, code: 'x' }],
+          [name, { ...args, sensitive: false }],
+        ];
+        for (const [tool, given] of tries) {
+          const refused = await call(app, tool, given);
+          expect(refused.isError, `${label}: ${tool} ${JSON.stringify(given)}`).toBe(true);
+          expect(PROTOCOL_META).toEqual(expect.arrayContaining(Object.keys(refused.meta)));
+        }
+        expect(proposal(id), label).toMatchObject({ status: 'pending' });
+        expect(store(), label).toBe(before);
+      }
     }
-    expect((await call(app, 'approve_change', { id })).isError).toBe(true);
-    expect(store()).toBe(before);
-    const approved = await call(app, 'approve_change', { id, code: meta[CODE] });
-    expect(approved.data).toMatchObject({ status: 'applied', email: 'sent' });
-    expect(storedOrder().status).toBe('shipped');
-    expect(emails()).toBe(1);
+    expect(emails()).toBe(0);
+    expect(await listActivity(10)).toEqual([]);
   });
 
-  it('an ordinary change has no code, and the card path cannot apply it', async () => {
-    const app = await connect({ ui: true });
-    const { id, meta } = await priceChange(app);
-    expect(meta[CODE]).toBeUndefined();
-    expect(proposal(id)).toMatchObject({ codeHash: null });
-    expect((await call(app, 'approve_change', { id, code: '' })).isError).toBe(true);
-    expect((await call(app, 'approve_change', { id, code: 'null' })).isError).toBe(true);
-    expect(priceOf(1)).toBe('₦40,000');
-  });
-
-  it('the card code appears only in result _meta, never in content or structuredContent', async () => {
+  it('the page approves each sensitive change that an app could not', async () => {
     const app = await connect({ ui: true });
     for (const [label, name, args] of SENSITIVE) {
-      const prepared = await call(app, name, args);
-      const code = String(prepared.meta[CODE]);
-      expect(code, label).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      expect(prepared.wire, label).not.toContain(code);
-      expect(prepared.wire, label).not.toMatch(/codeHash/);
-      expect(JSON.stringify([...db.docs]), label).not.toContain(code);
-      const refused = await call(app, 'apply_change', { id: prepared.id });
-      expect(refused.wire + JSON.stringify(refused.meta)).not.toContain(code);
-      const settled = await call(app, 'approve_change', { id: prepared.id, code });
-      expect(settled.data.status, label).toBe('applied');
-      expect(settled.wire + JSON.stringify(settled.meta)).not.toContain(code);
+      const { id } = await call(app, name, args);
+      expect((await call(app, 'apply_change', { id })).isError, label).toBe(true);
+      expect(await page(id), label).toMatchObject({ status: 'applied' });
       put();
       putShirts();
     }
-    expect(JSON.stringify(logged.mock.calls)).toBe('[]');
   });
 
-  it('approve_change and the code are absent when the app has no card support', async () => {
-    const app = await connect();
-    const names = (await tools(app)).map((tool) => tool.name);
-    expect(names).toContain('apply_change');
-    expect(names).not.toContain('approve_change');
-    expect(names).not.toContain('cancel_change');
-    for (const [label, name, args] of SENSITIVE) {
-      const prepared = await call(app, name, args);
-      expect(prepared.meta[CODE], label).toBeUndefined();
-      expect(prepared.meta[CONTACT], label).toBeUndefined();
-      expect(proposal(prepared.id)).toMatchObject({ codeHash: null });
-      expect((await call(app, 'approve_change', { id: prepared.id, code: 'x' })).isError).toBe(true);
+  it('a change stored with a card code before codes were removed still needs the page', async () => {
+    const app = await connect({ ui: true });
+    const code = 'c'.repeat(43);
+    const { id } = await ship(app);
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    db.docs.set(`mcp_proposals/${id}`, { ...(proposal(id) as object), codeHash });
+    const before = store();
+    for (const tool of ['approve_change', 'apply_change']) {
+      expect((await call(app, tool, { id, code })).isError, tool).toBe(true);
     }
+    expect((await call(app, 'apply_change', { id })).isError).toBe(true);
+    const old = { id, uid: 'u1', via: 'card', grantId: app.grant.id, cardCode: code, origin: ORIGIN };
+    await expect(applyProposal(old as unknown as Parameters<typeof applyProposal>[0])).rejects.toMatchObject({
+      code: 'NOT_ALLOWED',
+    });
+    expect(store()).toBe(before);
+    expect(proposal(id)).toMatchObject({ status: 'pending' });
+    expect(await page(id)).toMatchObject({ status: 'applied', email: 'sent' });
   });
 
   it('another connection of the same admin sees no such proposal, but the page works', async () => {
     const app = await connect({ ui: true });
     const second = await connect({ ui: true });
-    const { id, meta } = await ship(app);
+    const { id } = await ship(app);
     const ordinary = await priceChange(app);
     const unknown = await call(second, 'apply_change', { id: '00000000-0000-4000-8000-000000000000' });
     for (const [name, args] of [
       ['apply_change', { id: ordinary.id }],
-      ['approve_change', { id, code: meta[CODE] }],
       ['cancel_change', { id }],
     ] as const) {
       expect(await call(second, name, args), name).toEqual(unknown);
@@ -732,10 +756,8 @@ describe('who may approve', () => {
 
 describe('saving once', () => {
   it('two approvals at the same moment apply once and email once', async () => {
-    const app = await connect({ ui: true });
-    const { id, meta } = await ship(app);
-    const card = { id, uid: 'u1', via: 'card', grantId: app.grant.id, cardCode: String(meta[CODE]), origin: ORIGIN } as const;
-    const both = await Promise.all([page(id), applyProposal(card)]);
+    const { id } = await ship(await connect());
+    const both = await Promise.all([page(id), page(id)]);
     expect(both.map((result) => result.status).sort()).toEqual(['applied', 'applying']);
     expect(JSON.stringify(both)).toMatch(/still being saved/i);
     expect(emails()).toBe(1);
@@ -744,12 +766,14 @@ describe('saving once', () => {
   });
 
   it('a repeated approval returns the first result', async () => {
-    const app = await connect({ ui: true });
-    const { id, meta } = await ship(app);
-    const first = await call(app, 'approve_change', { id, code: meta[CODE] });
+    const app = await connect();
+    const { id } = await ship(app);
+    const first = await page(id);
+    expect(first).toMatchObject({ status: 'applied', email: 'sent' });
     vi.advanceTimersByTime(20 * 60 * 1000);
-    expect(await call(app, 'approve_change', { id, code: meta[CODE] })).toEqual(first);
-    expect(await page(id)).toMatchObject({ status: 'applied', email: 'sent' });
+    expect(await page(id)).toEqual(first);
+    // Once a person has approved, the app may read the result, and saves nothing.
+    expect((await call(app, 'apply_change', { id })).data).toMatchObject({ status: 'applied', email: 'sent' });
     expect((await getProposal(id, 'u1'))?.result).toMatchObject({ status: 'applied' });
     expect(emails()).toBe(1);
   });
@@ -1036,7 +1060,7 @@ describe('what is kept', () => {
     });
     const app = await connect({ ui: true });
     const shipped = await ship(app, { statusNote: 'Rider will call 0803 123 4567', estimatedDelivery: '2099-01-12' });
-    await call(app, 'approve_change', { id: shipped.id, code: shipped.meta[CODE] });
+    await page(shipped.id);
     const [entry] = await listActivity(5);
     expect(entry).toMatchObject({
       id: shipped.id,
@@ -1066,8 +1090,7 @@ describe('what is kept', () => {
     expect(history[0]).toMatchObject({ before: [{ price: 40000 }], after: [{ price: 45000 }] });
     const kept = JSON.stringify([...db.docs].filter(([path]) => path.startsWith('mcp_activity/')));
     expect(kept).not.toMatch(PRIVATE);
-    expect(kept).not.toMatch(/0803 123|OLD-MESSAGE|codeHash/);
-    expect(kept).not.toContain(String(shipped.meta[CODE]));
+    expect(kept).not.toMatch(/0803 123|OLD-MESSAGE/);
   });
 
   it('the history entry is stored together with the claim', async () => {
@@ -1075,10 +1098,10 @@ describe('what is kept', () => {
     const seen: unknown[] = [];
     atCommit(2, () => seen.push(db.docs.get(`mcp_activity/${id}`), proposal(id)));
     await page(id);
-    // The claim already drops the change and the code, so a crash leaves neither behind.
+    // The claim already drops the change, so a crash does not leave it behind.
     expect(seen).toMatchObject([
       { id, status: 'applying' },
-      { status: 'applying', change: null, codeHash: null },
+      { status: 'applying', change: null },
     ]);
     expect((await listActivity(1))[0].status).toBe('applied');
   });
@@ -1128,7 +1151,7 @@ describe('what is kept', () => {
       const { id } = await call(app, 'log_order', OFFLINE);
       expect(JSON.stringify(proposal(id))).toMatch(PRIVATE);
       await run(id);
-      expect(proposal(id), status).toMatchObject({ status, codeHash: null });
+      expect(proposal(id), status).toMatchObject({ status, change: null });
       expect(JSON.stringify(proposal(id)), status).not.toMatch(PRIVATE);
       expect((await getProposal(id, 'u1'))?.contact, status).toBeNull();
     }

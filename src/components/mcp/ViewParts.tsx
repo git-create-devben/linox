@@ -1,19 +1,52 @@
 /** Small pieces shared by the views. */
 import React, { useEffect, useRef, useState } from 'react';
-import { showTime, stageLabel } from '@/components/mcp/view-words';
+import { holdsHiddenCharacters, showTime, stageLabel } from '@/components/mcp/view-words';
 import type { Change, Tone, Words } from '@/components/mcp/view-words';
-import type { OrderItem, OrderTimelineEvent } from '@/types/orders';
+import type { ShownItem } from '@/lib/admin-actions/orders';
 import { formatMoney } from '@/lib/money';
-
-/** Text the server did not write. It stays plain text and cannot reorder the words around it. */
-export const Said = ({ children }: { children: string }) => <bdi>{children}</bdi>;
+import { cropStyle } from '@/lib/photo-crop';
+import type { PhotoCrop } from '@/lib/photo-crop';
+import type { OrderTimelineEvent } from '@/types/orders';
 
 export const Tag = ({ tone = 'plain', children }: { tone?: Tone; children: React.ReactNode }) => (
   <span className={`mcpv-tag mcpv-tag--${tone}`}>{children}</span>
 );
 
+/**
+ * Text the server did not write. It stays plain text and cannot reorder the words around it. What
+ * cannot be seen in it is said beside it.
+ */
+export const Said = ({ children }: { children: string }) => (
+  <>
+    <bdi>{children}</bdi>
+    {holdsHiddenCharacters(children) && (
+      <>
+        {' '}
+        <Tag tone="warn">Holds invisible characters</Tag>
+      </>
+    )}
+  </>
+);
+
+/** A name can be typed to read like a sentence of the page, so it never stands inside one. */
+export const Customer = ({ name }: { name: string }) => (
+  <p>
+    <span className="mcpv-mute">Customer:</span> <Said>{name}</Said>
+  </p>
+);
+
 /** A photo in a fixed tile. The tile stays, with words, when there is no photo or it is broken. */
-export function Photo({ src, name }: { src?: string; name: string }) {
+export function Photo({
+  imageUrl,
+  crop,
+  name,
+}: {
+  imageUrl?: string;
+  /** Used when there is no image. */
+  crop?: PhotoCrop;
+  name: string;
+}) {
+  const src = imageUrl || crop?.sheet;
   const image = useRef<HTMLImageElement | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
   useEffect(() => {
@@ -22,17 +55,21 @@ export function Photo({ src, name }: { src?: string; name: string }) {
     if (src && current?.complete && current.naturalWidth === 0) setBroken(src);
   }, [src]);
   if (!src || broken === src) return <span className="mcpv-photo">No photo</span>;
+  const photo = (
+    <img
+      ref={image}
+      src={src}
+      alt={`Photo of ${name}`}
+      width={72}
+      height={90}
+      style={!imageUrl && crop ? cropStyle(crop.index) : undefined}
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(src)}
+    />
+  );
   return (
     <span className="mcpv-photo">
-      <img
-        ref={image}
-        src={src}
-        alt={`Photo of ${name}`}
-        width={72}
-        height={90}
-        referrerPolicy="no-referrer"
-        onError={() => setBroken(src)}
-      />
+      {imageUrl ? photo : <span className="mcpv-crop">{photo}</span>}
     </span>
   );
 }
@@ -97,12 +134,12 @@ export function Notes({ title, notes }: { title?: string; notes: string[] }) {
 }
 
 /** Bag ids name the colour. Settled previews have none, so nothing here relies on them. */
-export function Items({ items }: { items: OrderItem[] }) {
+export function Items({ items }: { items: ShownItem[] }) {
   return (
     <ul className="mcpv-list">
       {items.map((item, i) => (
         <li key={i} className="mcpv-row">
-          <Photo src={item.imageUrl} name={item.name} />
+          <Photo imageUrl={item.imageUrl} crop={item.crop} name={item.name} />
           <div>
             <h3>
               <Said>{item.name}</Said>

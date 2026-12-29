@@ -1,6 +1,6 @@
 import React from 'react';
 import { count, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
-import { Said, Tag } from '@/components/mcp/ViewParts';
+import { Customer, Tag } from '@/components/mcp/ViewParts';
 import type { OrderSummary } from '@/lib/admin-actions/orders';
 import { formatMoney } from '@/lib/money';
 
@@ -38,9 +38,7 @@ export function OrdersView({
               </Tag>
               {order.late && <Tag tone="bad">Late</Tag>}
             </p>
-            <p>
-              <Said>{order.customerName}</Said>
-            </p>
+            <Customer name={order.customerName} />
             <p>
               <strong>{formatMoney(order.total)}</strong>, {count(order.itemCount, 'piece')}
             </p>

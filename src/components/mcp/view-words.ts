@@ -59,9 +59,10 @@ export function resultWords(result: ResultView): Words {
   }
 }
 
-const ASK_AGAIN = 'If you still want it, ask for it again in the chat.';
-
-/** `timeIsUp` means that it expired while on screen, which only the clock here says. */
+/**
+ * `timeIsUp` means that the time ran out while on screen. Only the clock here says so, and the
+ * change may have been approved elsewhere, so this never advises asking for it again.
+ */
 export function proposalWords(
   proposal: Pick<ProposalView, 'status' | 'expiresAt'>,
   result: ResultView | null,
@@ -72,9 +73,9 @@ export function proposalWords(
     case 'pending':
       return timeIsUp
         ? {
-            tone: 'plain',
-            title: 'Expired',
-            text: `The time to save this change is over. ${ASK_AGAIN}`,
+            tone: 'warn',
+            title: 'The time is up',
+            text: 'This page can no longer save this change. It may already be saved, so check the history or the order before you ask for it again.',
           }
         : {
             tone: 'plain',
@@ -85,7 +86,7 @@ export function proposalWords(
       return {
         tone: 'plain',
         title: 'Expired',
-        text: `This change was not saved in time. Nothing was saved. ${ASK_AGAIN}`,
+        text: 'This change was not saved in time. Nothing was saved. If you still want it, ask for it again in the chat.',
       };
     case 'cancelled':
       return { tone: 'plain', title: 'Cancelled', text: 'Nothing was saved.' };
@@ -129,6 +130,7 @@ const PRODUCT_FIELDS: Field<ProductSummary>[] = [
   ['Discount', (product) => (product.discountPct > 0 ? `${product.discountPct}%` : 'None')],
   ['Stock', stockWords],
   ['Sizes', (product) => product.sizes.join(', ') || 'None'],
+  ['Sizes turned off', (product) => product.offSizes?.join(', ') || 'None'],
   ['Sold out', (product) => yesNo(product.soldOut)],
   ['Hidden from shoppers', (product) => yesNo(product.hidden)],
   ['Shown in', (product) => product.places.join(', ') || 'Nowhere'],
@@ -141,6 +143,12 @@ export function productChanges(before: ProductSummary, after: ProductSummary): C
     ? [...changes, ...changed([['Shoppers pay', shopperPrice]], before, after)]
     : changes;
 }
+
+/** For a change that none of the values above show. */
+export const unseenChange = (before: ProductSummary, after: ProductSummary) =>
+  before.imageUrl === after.imageUrl
+    ? 'This changes details that this page does not show.'
+    : 'The photo changes.';
 
 const ORDER_FIELDS: Field<OrderPreview>[] = [
   ['Stage', (order) => stageLabel(order.status)],
@@ -159,6 +167,28 @@ const ORDER_FIELDS: Field<OrderPreview>[] = [
 
 export const orderChanges = (before: OrderPreview, after: OrderPreview) =>
   changed(ORDER_FIELDS, before, after);
+
+/**
+ * The flags of England, Scotland and Wales: a black flag, the region in invisible tag characters,
+ * and an end tag. Only these three, since any other text in tags would be hidden text.
+ */
+const REGION_FLAG_RE = new RegExp(
+  `\u{1f3f4}(?:${['gbeng', 'gbsct', 'gbwls']
+    .map((region) =>
+      [...region].map((char) => String.fromCodePoint(0xe0000 + char.charCodeAt(0))).join('')
+    )
+    .join('|')})\u{e007f}`,
+  'gu'
+);
+
+/**
+ * Characters that cannot be seen or that turn the direction of text, as `plainText` drops them. The
+ * joiner and the variation selectors that ordinary emoji are made with do not count.
+ */
+export const holdsHiddenCharacters = (text: string) =>
+  /(?![\u200d\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/u.test(
+    text.replace(REGION_FLAG_RE, ' ')
+  );
 
 /** Deletions come first, so that none can hide in a long list. */
 export const deletionsFirst = (diffs: ProductDiff[]) => [

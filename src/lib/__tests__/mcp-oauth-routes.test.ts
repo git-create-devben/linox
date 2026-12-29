@@ -48,7 +48,7 @@ import * as consentRoute from '@/app/api/admin/ai/consent/route';
 import AuthorizePage, { metadata as pageMetadata } from '@/app/oauth/authorize/page';
 import * as registerRoute from '@/app/oauth/register/route';
 import * as tokenRoute from '@/app/oauth/token/route';
-import { AppTimeoutError } from '@/lib/mcp/errors';
+import { AppTimeoutError, AppUnreachableError } from '@/lib/mcp/errors';
 import nextConfig from '../../../next.config';
 
 const ORIGIN = 'https://linox.test';
@@ -395,17 +395,21 @@ describe('the consent page', () => {
     expect(sent.get('X-Frame-Options')).toBe('DENY');
   });
 
-  it("offers another try when the app's website is too slow", async () => {
+  it.each([
+    ['is too slow', () => new AppTimeoutError(), 'website did not answer in time'],
+    ['cannot be reached', () => new AppUnreachableError(), 'website could not be reached'],
+  ])("offers another try when the app's website %s", async (_name, failure, words) => {
     signIn();
-    mocks.fetchJson.mockRejectedValue(new AppTimeoutError());
+    mocks.fetchJson.mockRejectedValue(failure());
     const html = await showPage();
-    expect(html).toContain('website did not answer in time');
+    expect(html).toContain(words);
     expect(html).toContain('Try again');
     expect(html).not.toContain('This app can’t be connected');
+    expect(html).not.toContain('could not confirm which app');
     const res = await allow();
     expect(res.status).toBe(503);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body.message).toContain('website did not answer in time');
+    expect(body.message).toContain(words);
     expect(body).not.toHaveProperty('redirectTo');
     expect(stored('mcp_codes')).toEqual([]);
   });

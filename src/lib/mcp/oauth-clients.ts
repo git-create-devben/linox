@@ -22,38 +22,25 @@ export interface OAuthClient {
 
 type Metadata = Record<string, unknown>;
 
-/** Links that run code, open local content, or reach a network or system handler, not an app. */
-const REFUSED_SCHEMES = new Set([
-  'javascript:',
-  'data:',
-  'file:',
-  'blob:',
-  'about:',
-  'vbscript:',
-  'view-source:',
-  'filesystem:',
-  'jar:',
-  'chrome:',
-  'ftp:',
-  'ftps:',
-  'sftp:',
-  'smb:',
-  'ws:',
-  'wss:',
-  'ldap:',
-  'ldaps:',
-  'ssh:',
-  'telnet:',
-  'feed:',
-  'intent:',
-  'shell:',
-  'search:',
-  'search-ms:',
-  'ms-msdt:',
-  'mailto:',
-  'tel:',
-  'sms:',
+/** AI and coding apps whose link scheme has no dot. Add one only with its own documentation. */
+const KNOWN_APP_SCHEMES = new Set([
+  'cursor:',
+  'vscode:',
+  'vscode-insiders:',
+  'claude:',
+  'windsurf:',
 ]);
+
+/**
+ * Any scheme can look like an app and still open a website (`googlechrome:`) or a system panel, so
+ * only known apps and reverse-domain schemes such as `com.example.app:` (RFC 8252, section 7.1)
+ * are accepted. `x-` and `ms-` schemes belong to systems even when they contain a dot.
+ */
+function isAppScheme(protocol: string): boolean {
+  if (KNOWN_APP_SCHEMES.has(protocol)) return true;
+  return /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:$/.test(protocol) && !/^(x|ms)-/.test(protocol);
+}
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 function isSafeRedirect(uri: unknown): uri is string {
@@ -62,9 +49,9 @@ function isSafeRedirect(uri: unknown): uri is string {
   if (!/^[\x21-\x7e]+$/.test(uri) || uri.includes('\\') || uri.includes('#')) return false;
   if (!URL.canParse(uri)) return false;
   const { protocol, hostname } = new URL(uri);
-  if (REFUSED_SCHEMES.has(protocol)) return false;
-  // App links may be `com.example.app:/callback`; web links always name a host.
   const isWeb = protocol === 'https:' || protocol === 'http:';
+  if (!isWeb && !isAppScheme(protocol)) return false;
+  // App links may be `com.example.app:/callback`; web links always name a host.
   if (!(isWeb ? /^https?:\/\/[^/]/i : /^[^:]+:\//).test(uri)) return false;
   if (/^[^:]+:\/\/[^/?]*@/.test(uri)) return false;
   return protocol !== 'http:' || LOOPBACK_HOSTS.has(hostname);
@@ -95,7 +82,11 @@ function readClient(clientId: string, metadata: Metadata, host: string | null): 
     redirectUris.length > MAX_REDIRECTS ||
     !redirectUris.every(isSafeRedirect)
   ) {
-    throw new OAuthError('invalid_client_metadata', 'A redirect address is missing or not allowed.');
+    throw new OAuthError(
+      'invalid_client_metadata',
+      'A redirect address is missing or not allowed. Use https, a reverse-domain app link such as ' +
+        'com.example.app:/callback, or a loopback address such as http://127.0.0.1/callback.'
+    );
   }
   if (clientName !== undefined && !isPlainName(clientName)) {
     throw new OAuthError(

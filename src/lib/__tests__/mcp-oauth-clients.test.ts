@@ -435,7 +435,11 @@ describe('registration', () => {
       'vscode://vscode.github-authentication/did-authenticate',
       'vscode-insiders://vscode.github-authentication/did-authenticate',
       'claude://oauth/callback',
+      'windsurf://codeium.windsurf/callback',
       'com.example.app:/callback',
+      'com.example.my-app2://callback',
+      'CURSOR://anysphere.cursor-mcp/oauth/callback',
+      'Com.Example.App:/callback',
     ];
     for (const uri of links) {
       const client = await registerClient(registration({ redirect_uris: [uri] }));
@@ -443,17 +447,26 @@ describe('registration', () => {
     }
   });
 
-  it('refuses links that open a network or system handler instead of an app', async () => {
+  it('refuses every scheme that is not a known app or reverse-domain style', async () => {
     const schemes = [
       'ftp', 'ftps', 'sftp', 'smb', 'ws', 'wss', 'ms-msdt', 'search-ms', 'search', 'shell',
       'intent', 'feed', 'filesystem', 'jar', 'chrome', 'ldap', 'ssh', 'telnet', 'mailto', 'tel',
-      'sms',
+      'sms', 'ldaps', 'javascript', 'data', 'file', 'blob', 'about', 'vbscript', 'view-source',
+      // These open a website or a system panel while looking like an app.
+      'googlechrome', 'googlechromes', 'microsoft-edge', 'x-safari-https', 'ms-settings', 'afp',
+      'vnc', 'x-apple.systempreferences', 'ms-example.app', 'X-Apple.SystemPreferences',
+      'GoogleChrome', 'SMB', 'myapp', 'httpss', 'cursor2', 'com.', 'com..app',
     ];
-    for (const scheme of [...schemes, 'SMB']) {
+    for (const scheme of schemes) {
       for (const slashes of ['/', '//']) {
         await refuses({ redirect_uris: [`${scheme}:${slashes}desk.example/cb`] });
       }
     }
+  });
+
+  it('tells the developer of a refused app what to use instead', async () => {
+    const refused = registerClient(registration({ redirect_uris: ['myapp://callback'] }));
+    await expect(refused).rejects.toThrow('http://127.0.0.1');
   });
 
   it('never names an app after an address nobody verified', async () => {

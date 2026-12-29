@@ -561,12 +561,34 @@ Rules:
 
 **Files:**
 - Create: `src/mcp-card/main.tsx`, `scripts/build-mcp-card.mjs`, `src/lib/mcp/card-resource.ts`
-- Modify: `package.json` (`"build:mcp-card"`, run by `dev`, `prebuild` and `test`; `esbuild` dev dependency), `.gitignore` (`src/lib/mcp/card.generated.ts`)
+- Modify: `package.json` (`"build:mcp-card"`, run by `dev`, `prebuild`, `lint` and `test`; `esbuild` dev dependency), `.gitignore` (`src/lib/mcp/card.generated.ts`)
 - Test: `src/lib/__tests__/mcp-card.test.ts`
 
 **Interfaces:**
 - Consumes: `McpViewRenderer`; `useApp` from `@modelcontextprotocol/ext-apps/react`; `registerAppTool`, `registerAppResource` from `@modelcontextprotocol/ext-apps/server`.
 - Produces: resource `ui://linox/card-v1.html`, linked from every visual tool.
+
+Rules:
+
+*Build*
+- `scripts/build-mcp-card.mjs` bundles with esbuild for browsers, minified, in production mode, JSX automatic, with the `@/` paths. It writes `src/lib/mcp/card.generated.ts`, which exports one HTML string. The script and styles are inline: `</script`, `<!--` and `</style` inside them are escaped. No source map, no outside address. It takes a few seconds at most, fails loudly, and leaves the file untouched when nothing changed.
+- `lint` also runs it, because a fresh copy has no generated file. `next/*`, `firebase*`, Node modules or `process.env` in the bundle make the build fail.
+
+*Resource and tools*
+- The resource is served with `text/html;profile=mcp-app` to signed-in connections. `_meta.ui.csp` allows images from the LINØX address only, and no connections or frames. No permissions are requested.
+- The LINØX address comes from the request's `origin`, written into the HTML as escaped JSON, never taken from a header unchecked.
+- `overview`, `products`, `orders`, `order`, prepared changes and results name the resource. Card-only tools keep `visibility: ['app']`. What the AI sees in text and `structuredContent` stays as it is.
+- One function turns `structuredContent` back into `McpView`. It lives beside the function that splits it, with no server imports, and a test covers every view and every kind of prepared change, both ways. Data of an unknown shape gives null, and the card then says in words that it cannot show this and to read the reply.
+- A new card-only tool, `check_change { id }`, returns the present proposal view with its result, for the connection that prepared it. It returns no contact details.
+
+*Card behaviour*
+- The same `McpViewRenderer`. An ordinary change has a Save button that calls `apply_change`. A sensitive change never has one: nothing sent to an app may be enough to approve it. The card shows the whole preview and one main button, "Review and approve on LINØX", which opens `approveUrl` through `openLink`. If the app refuses, the address is shown as text. "Don't save" calls `cancel_change` for both kinds.
+- After the page was opened, the card asks `check_change` when it is looked at again, and offers "Check again", so that it shows the outcome.
+- A card can be opened again from an old chat. A pending change is checked with `check_change` before its buttons work, and again when its time runs out. If that check fails, say so and offer "Check again".
+- A lost or failed reply never reads as "not saved". Use the page's words, and allow the same press again.
+- After a save or cancel, the card tells the AI in one line through `updateModelContext`, when the app supports it: the action label and the outcome, with no customer text, names or contact details. A failure there is ignored.
+- Theme follows the app's light or dark setting through `data-theme`, and changes live. Safe areas are respected. Height follows the content. System fonts only. While waiting for data, show one plain line of text; if none comes, say so after 20 seconds.
+- Photos: only addresses on the LINØX site load. Relative ones are made full. Others show "No photo".
 
 - [ ] **Step 1: Write failing tests** named:
   - `the card resource is text/html;profile=mcp-app with all code inline`

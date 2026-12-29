@@ -268,7 +268,7 @@ Rules:
 - `lastUsedAt` is written at most once every 5 minutes. Expiry is always checked in code. Clean-up follows decision 4 below.
 - PKCE: the challenge is 43 base64url characters, the verifier 43 to 128 allowed characters, compared in constant time.
 - A metadata client id is an https URL with a path, and no credentials, fragment or dot segments. Registered ids are random with a fixed prefix. Every client is a public client. At most 10 redirects, each up to 2,048 characters; names are plain text up to 80 characters.
-- Redirects: https; http on loopback only; or an app link such as `cursor://`, which desktop AI apps need. Refuse `javascript`, `data`, `file`, `blob`, `about`, `vbscript` and `view-source`, and any fragment or credentials.
+- Redirects: https; http on loopback only; or an app link whose scheme is reverse-domain (`com.example.app`) or one of the named apps in `oauth-clients.ts`. No fragment or credentials.
 - `safeFetchJson` refuses every non-public range, including shared, link-local, multicast, reserved, IPv4-mapped, NAT64 and 6to4 addresses. Https on port 443 only. The 5 seconds cover the whole request, DNS included.
 
 Decisions made while building:
@@ -280,6 +280,7 @@ Decisions made while building:
 5. Tokens, grant id and an attempt id are made once per call. A callback that finds its own attempt id returns the same result.
 6. `OAuthClient.host` is null for registered clients, and an unnamed one is "Unnamed app". `redirectDestination(uri)` describes the redirect of the current request.
 7. A wrong resource gives `invalid_grant`. `listGrants` leaves out ended connections.
+8. Unless the live `admin` claim is set, the account's current email must equal the email at approval.
 
 - [ ] **Step 1: Write failing tests.** Clients:
   - `accepts a metadata document whose client_id equals its URL`
@@ -332,7 +333,7 @@ Rules:
 - Rate limits use `checkDurableRateLimit` and the site's existing way of reading the visitor address. A limited call gives 429 with `Retry-After`. Fetching a client's metadata during authorization is limited too, at 30 an hour per admin, and happens only for a signed-in admin.
 - An unexpected failure gives `server_error` with no detail, and logs no token, code or contact detail.
 - The register reply gives the values that were stored, including `token_endpoint_auth_method: none`, whatever the app asked for. A token call without `redirect_uri` is allowed; PKCE carries that check.
-- For an app link such as `cursor://`, the page shows the whole link up to its query, because the host part of an app link proves nothing.
+- The page shows the whole of `redirectDestination`, wrapped and never cut.
 - The page shows `redirectDestination(redirect_uri)` for the redirect in this request. `client.host` is null for a registered app; only then show the "not verified" label. Test: an app with a trusted first redirect and a different second one shows the second.
 
 - [ ] **Step 1: Write failing tests** named:

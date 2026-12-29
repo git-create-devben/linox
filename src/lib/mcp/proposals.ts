@@ -1,8 +1,10 @@
 /**
  * Changes an AI app has prepared, and their approval by a person. Preparing saves nothing to the
  * store. Each proposal belongs to one admin and one connection, lasts 15 minutes and is saved once.
+ * A sensitive one is approved only on the signed-in page: an app, and an AI that can use its
+ * connection, sees everything it is sent, so nothing sent to an app may be enough to approve one.
  */
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { Transaction } from 'firebase-admin/firestore';
 import { AdminActionError } from '@/lib/admin-actions/errors';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
@@ -97,7 +99,6 @@ interface ProposalRecord {
   view: Omit<ProposalView, 'status' | 'expiresAt'>;
   /** Removed when someone approves or the proposal ends: it can hold contact details. */
   change: Change | null;
-  codeHash: string | null;
   /** What replaces the preview at that moment, without contact details. */
   kept: KeptPreview | null;
   expiresAt: number;
@@ -114,9 +115,8 @@ const PROPOSAL_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // Server-only: the Firestore catch-all rule denies clients.
 const proposalRef = (id: string) => getFirebaseAdminDb().collection('mcp_proposals').doc(id);
-const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 
-/** Where a person approves without a card. The link holds the id only. */
+/** Where a person approves. The link holds the id only, and opening it still needs their sign-in. */
 export const approveLink = (origin: string, id: string) => `${origin}/admin/ai/approve/${id}`;
 
 const notFound = () =>
@@ -186,21 +186,17 @@ function resultOf(id: string, record: ProposalRecord): ResultView | null {
       };
 }
 
-/** A proposal that can no longer be approved, without its change, code and contact details. */
+/** A proposal that can no longer be approved, without its change and contact details. */
 const closed = (record: ProposalRecord, status: ProposalStatus): ProposalRecord => ({
   ...record,
   status,
   view: { ...record.view, ...record.kept },
   change: null,
-  codeHash: null,
   kept: null,
 });
 
-/** Store a change for approval. `cardCode` goes to the card only, never to the AI. */
-export async function createProposal(
-  ctx: McpContext,
-  asked: Change
-): Promise<{ view: ProposalView; cardCode: string | null }> {
+/** Store a change for approval. */
+export async function createProposal(ctx: McpContext, asked: Change): Promise<ProposalView> {
   const prepared = await prepareChange(asked);
   const { change, emailsCustomer, preview, actionLabel, notes, summary, kept } = prepared;
   const sensitive = isSensitive(
@@ -208,7 +204,6 @@ export async function createProposal(
     emailsCustomer,
     preview.type === 'order' ? preview.before : undefined
   );
-  const cardCode = sensitive && ctx.ui ? randomBytes(32).toString('base64url') : null;
   const id = randomUUID();
   const expiresAt = Date.now() + PROPOSAL_LIFETIME_MS;
   const record: ProposalRecord = {
@@ -218,7 +213,6 @@ export async function createProposal(
     status: 'pending',
     view: { id, sensitive, emailsCustomer, actionLabel, notes, preview },
     change,
-    codeHash: cardCode && hash(cardCode),
     kept,
     expiresAt,
     deleteAfter: expiresAt + EXPIRED_PROPOSAL_KEPT_MS,
@@ -228,7 +222,7 @@ export async function createProposal(
   await proposalRef(id).create(record);
   await deleteExpired('mcp_proposals', Date.now());
   await deleteExpired('save_receipts', Date.now());
-  return { view: toView(record), cardCode };
+  return toView(record);
 }
 
 /** The proposal, if this admin and, where one is named, this connection made it. */
@@ -244,18 +238,12 @@ async function readOwn(
   return grantId === undefined || record.grantId === grantId ? record : null;
 }
 
-function matchesCode(code: string | undefined, codeHash: string | null): boolean {
-  if (typeof code !== 'string' || !codeHash) return false;
-  return timingSafeEqual(Buffer.from(hash(code)), Buffer.from(codeHash));
-}
-
 interface ApplyInput {
   id: string;
   uid: string;
-  via: 'assistant' | 'card' | 'page';
+  via: 'assistant' | 'page';
   /** The calling connection. Required unless the admin approves on the page. */
   grantId?: string;
-  cardCode?: string;
   origin: string;
 }
 
@@ -268,13 +256,9 @@ function refusal(input: ApplyInput, record: ProposalRecord): AdminActionError | 
       return record.view.sensitive
         ? new AdminActionError(
             'NEEDS_PERSON',
-            `A person must approve this change on the card or at ${approveLink(input.origin, input.id)}. Nothing was saved.`
+            `A person must approve this change on the signed-in LINØX page: ${approveLink(input.origin, input.id)}. Nothing was saved.`
           )
         : null;
-    case 'card':
-      return matchesCode(input.cardCode, record.codeHash)
-        ? null
-        : new AdminActionError('WRONG_CODE', 'This approval is not valid. Nothing was saved.');
     default:
       return new AdminActionError('NOT_ALLOWED', 'This approval is not valid. Nothing was saved.');
   }
@@ -428,7 +412,7 @@ export const cancelledResult = (id: string): ResultView => ({
   items: [],
 });
 
-/** What the approval page shows. `contact` is for a signed-in page or a card only. */
+/** What the approval page shows. `contact` is for that page only, never for an app. */
 interface OwnProposal {
   view: ProposalView;
   result: ResultView | null;

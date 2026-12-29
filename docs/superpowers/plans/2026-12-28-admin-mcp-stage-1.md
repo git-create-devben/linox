@@ -441,34 +441,34 @@ interface ResultView { proposalId: string; status: ProposalStatus; summary: stri
 interface ActivityEntry { id: string; at: string; adminEmail: string; clientName: string;
   type: Change['type']; summary: string; before: unknown; after: unknown; status: ProposalStatus; expiresAt: string }
 isSensitive(change: Change, emailsCustomer: boolean): boolean
-createProposal(ctx: McpContext, change: Change): Promise<{ view: ProposalView; cardCode: string | null }>
-applyProposal(input: { id: string; uid: string; via: 'assistant' | 'card' | 'page'; grantId?: string; cardCode?: string; origin: string }): Promise<ResultView>
+createProposal(ctx: McpContext, change: Change): Promise<ProposalView>
+applyProposal(input: { id: string; uid: string; via: 'assistant' | 'page'; grantId?: string; origin: string }): Promise<ResultView>
 cancelProposal(id: string, uid: string, grantId?: string): Promise<void>
 recordActivity(entry: ActivityEntry): Promise<void>
 listActivity(limit: number): Promise<ActivityEntry[]>
 ```
 
-Tools: `change_products`, `change_order`, `message_customer`, `log_order`, `apply_change`, plus card-only `approve_change` and `cancel_change`.
+Tools: `change_products`, `change_order`, `message_customer`, `log_order`, `apply_change`, plus `cancel_change` for the card's button.
 
 Rules:
 
 *Who may approve*
-- A proposal belongs to one admin and one connection. `apply_change`, `approve_change` and `cancel_change` work only from the connection that made it, with `admin:write`. The page (Task 8) works for the same admin's own session, whichever browser. For anyone else a proposal looks like one that does not exist.
-- `applyProposal` therefore also takes `grantId` when `via` is `assistant` or `card`. `via: 'page'` reads the connection and refuses if it was disconnected.
+- A proposal belongs to one admin and one connection. `apply_change` and `cancel_change` work only from the connection that made it, with `admin:write`. The page (Task 8) works for the same admin's own session, whichever browser. For anyone else a proposal looks like one that does not exist.
+- `applyProposal` therefore also takes `grantId` when `via` is `assistant`. `via: 'page'` reads the connection and refuses if it was disconnected.
 - The server decides `sensitive` when the proposal is made, from the change and its preview, and stores it. No tool input can set or lower it. Always sensitive: any deletion, `emailsCustomer`, every `message` and `offline-order`, and more than 10 products counting the linked ones.
-- `assistant` can never apply a sensitive proposal. `card` needs the matching code. `page` needs neither. A wrong code changes nothing and does not use up the proposal.
-- Only a sensitive proposal made by an app that shows cards gets a code: 32 random bytes, stored as a hash, compared in constant time, and sent only in the result's `_meta`. `approve_change` and `cancel_change` are registered only when `ctx.ui` is true, with `_meta.ui.visibility: ["app"]`.
-- Every sensitive result also gives the link `<origin>/admin/ai/approve/<id>` and says a person must approve there or on the card. The link holds the id only.
+- `assistant` can never apply a sensitive proposal. Only `page` can: the admin's own signed-in session on LINØX. Any other `via` is refused.
+- Nothing sent to an app may be enough to approve a sensitive change. An app, or an AI that can use its token, sees everything in a reply: `_meta` and `visibility: ["app"]` only ask it to hide things. So there is no approval code and no approval tool. `cancel_change` can only stop a change; it is registered when `ctx.ui` is true, with `_meta.ui.visibility: ["app"]`.
+- Every sensitive result gives `approveUrl`, the link `<origin>/admin/ai/approve/<id>`, with and without cards, and says a person must approve there. The link holds the id only.
 
 *What is shown is what is saved*
 - Previews come from `previewProductEdits`, `previewOrderChange` and `previewOrderMessage`. Add `previewOfflineOrder(input)`, which runs the same checks and total as the save, and use it. `Change` for a message holds the whole `OrderMessageInput`, so a new delivery date is kept, and its preview shows the order before and after.
 - `expected` and `expectedUpdatedAt` come from the server's own preview, never from the AI.
 - `notifyCustomerOnExtend` is not offered. `trackingUrl`, `carrier` and `trackingNumber` are cleared only by `null`; say so in the description. A text the customer will see on the site, such as a status note, appears in the preview.
-- An offline order holds an email, phone and address that a person must be able to check. They are never in `content`, `structuredContent` or history. They go to the card in `_meta`, beside the code, and to the page through `getProposal`. The preview says which of them were given. They are removed from the stored proposal once it is applied, cancelled or failed, and expired proposals are deleted by the same clean-up method as sign-in records.
+- An offline order holds an email, phone and address that a person must be able to check. They are never in any part of a tool's result, `_meta` included, or in history. The approver reads them on the page, which gets them through `getProposal`. The preview says which of them were given. They are removed from the stored proposal once it is applied, cancelled or failed, and expired proposals are deleted by the same clean-up method as sign-in records.
 - Customer names, bag ids and sizes taken from an order go under `customerText`, as in the read tools.
 
 *Saving once*
-- `pending` to `applying` happens in a transaction that checks owner, connection, expiry and code. The history entry (id = proposal id) is written in that same transaction with status `applying`, so no save is without a trace. The result and the history are updated after the save.
+- `pending` to `applying` happens in a transaction that checks owner, connection, expiry and who may approve. The history entry (id = proposal id) is written in that same transaction with status `applying`, so no save is without a trace. The result and the history are updated after the save.
 - A repeated approval returns the stored result. While another is still saving, say so and save nothing. An `applying` proposal older than 2 minutes is reported as "may have been saved, check before retrying", and is never run again.
 - An `AdminActionError` means nothing was saved: status `failed`, with its message. Any other error during an order, message or offline-order save may have been saved, and says so. For products, use the result of each one: `applied` if any was saved, and the summary counts both. Never say "saved" for one that was not.
 - If the save worked but the email failed, the status is `applied` and the summary says the customer was not emailed.
@@ -477,7 +477,7 @@ Rules:
 *Tools*
 - Inputs are strict, with types and lengths matching the actions. 1 to 50 products in one change. Orders are given as in `show_order`, sharing its lookup. `log_order` items have name, quantity, price, and optional size and category.
 - Descriptions say the tool only prepares a change. `apply_change` says to call it only after the admin has seen this preview and said yes. The server instructions gain one line saying the same, and that sensitive changes need a person's approval, which the AI cannot give.
-- `change_products` is marked destructive. `apply_change` and `approve_change` are marked `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`. The prepare-only tools are `readOnlyHint: false`.
+- `change_products` is marked destructive. `apply_change` is marked `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: true`. The prepare-only tools are `readOnlyHint: false`.
 - Without `admin:write`, none of these tools is registered.
 - Produces also: `getProposal(id: string, uid: string): Promise<{ view: ProposalView; result: ResultView | null; contact: { email: string; phone?: string; address: string } | null } | null>`, for Task 8.
 
@@ -491,9 +491,9 @@ Rules:
   - `change tools save nothing to the store`
   - `apply_change saves an ordinary price change once`
   - `apply_change refuses each sensitive change` (deletion, shipped order, customer message, offline order, 11 products)
-  - `approve_change needs the matching one-time card code`
-  - `the card code appears only in result _meta, never in content or structuredContent`
-  - `approve_change and the code are absent when the app has no card support`
+  - `an app gets nothing that approves a sensitive change, whether or not it shows cards`
+  - `the page approves each sensitive change that an app could not`
+  - `a change stored with a card code before codes were removed still needs the page`
   - `two approvals at the same moment apply once and email once`
   - `a repeated approval returns the first result`
   - `refuses after 15 minutes, for another admin, after cancel, and when the item changed`
@@ -504,7 +504,7 @@ Rules:
   - `an interrupted save is reported as "may have been saved, check before retrying"`
   - `an offline order preview says stock will not be reduced`
 - [ ] **Step 2:** Run the file. Expected: FAIL.
-- [ ] **Step 3:** Implement. Move `pending` to `applying` in a transaction before touching the store; only the winner continues. Store the card code as a hash. Use `_meta.ui.visibility: ["app"]` on `approve_change` and `cancel_change`. Mark `apply_change` as not read-only and `change_products` as destructive. After a homepage product save, call `revalidatePath('/')`. History keeps an `expiresAt` 12 months ahead.
+- [ ] **Step 3:** Implement. Move `pending` to `applying` in a transaction before touching the store; only the winner continues. Use `_meta.ui.visibility: ["app"]` on `cancel_change`. Mark `apply_change` as not read-only and `change_products` as destructive. After a homepage product save, call `revalidatePath('/')`. History keeps an `expiresAt` 12 months ahead.
 - [ ] **Step 4:** Run the file, lint and full tests. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(mcp): add approved changes and history`.
 
@@ -532,7 +532,7 @@ Rules:
 *What a proposal shows*
 - Everything that will be saved or sent: every product, with linked ones marked "Also changes, because it shares this price"; the notes; the message as the customer will read it, with "The customer will be emailed" when true; and the courier line the email carries.
 - The approve button uses the server's `actionLabel`. A deletion is worded and coloured as one. The second button is "Don't save". While one is being sent both are disabled and the first says so; a double press sends one request. Errors appear in words beside the buttons and are announced.
-- `pending` shows the buttons and when it expires. When the time passes with the page open, the buttons go and the page says it expired. `applied`, `failed`, `cancelled`, `expired` and `applying` each have their own words. When there is a result, show its `summary` whatever the status is; "may have been saved" is a warning, never a success or a spinner. While another approval is still saving, offer "Check again".
+- `pending` shows the buttons and when it expires. When the time passes with the page open, the buttons go and the page asks the server once. Until the server says that it expired, the page only says that it can no longer save the change, and never advises asking for it again. `applied`, `failed`, `cancelled`, `expired` and `applying` each have their own words. When there is a result, show its `summary` whatever the status is; "may have been saved" is a warning, never a success or a spinner. While another approval is still saving, offer "Check again".
 
 *Pages*
 - `/admin/ai/approve/[id]` and `/admin/ai/view/[kind]/[[...id]]` answer 404 while the MCP is off, are never cached or indexed, and send no referrer to other sites. Both need an admin's cookie session, checked before anything is loaded. Signed out and not-an-admin states match `/oauth/authorize`; share that code instead of copying it.
@@ -575,7 +575,7 @@ Rules:
   - `structuredContent matches McpView for every visual tool`
   - `relative photo addresses become full LINØX addresses, and other hosts are dropped`
 - [ ] **Step 2:** Run the file. Expected: FAIL.
-- [ ] **Step 3:** Implement. The build script bundles the entry and its CSS into one HTML string. The card reads `structuredContent`, takes the code from `_meta`, and calls `approve_change`, `apply_change` or `cancel_change`. Disable the buttons while saving, then show the returned result view.
+- [ ] **Step 3:** Implement. The build script bundles the entry and its CSS into one HTML string. The card reads `structuredContent` and calls `apply_change` or `cancel_change`. For a sensitive change it has no approve button: it opens `approveUrl`, where the admin signs in and approves. Disable the buttons while saving, then show the returned result view.
 - [ ] **Step 4:** Run the file, lint, full tests and `pnpm build`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(mcp): show clickable cards in AI apps`.
 

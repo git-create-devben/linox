@@ -104,11 +104,9 @@ Preparing a change stores a proposal: the exact edit, the before and after, who 
 - Jobs that use paid AI credits
 - Changing more than 10 products at once
 
-These are approved in one of two ways:
-- **Card button.** It calls a tool hidden from the AI, using a one-time code sent only to the card.
-- **LINØX approval page.** Used where cards are missing. The admin opens a link, signs in, sees the same preview and approves.
+These are approved in one place only: the **LINØX approval page**. The admin opens a link from the card or the chat, signs in, sees the same preview and approves.
 
-Hiding the tool and code from the AI relies on the AI app following the MCP Apps rules. If the server cannot confirm that an app supports cards, it does not offer the hidden tool and uses the approval page. For 2025-era clients, card support is recorded against the connection when they connect.
+An app, or an AI that can use its connection, sees everything the server sends it. Hiding a tool or a code only asks the app to behave, so nothing sent to an app is ever enough to approve a sensitive change. For 2025-era clients, card support is recorded against the connection when they connect.
 
 ## Visuals
 

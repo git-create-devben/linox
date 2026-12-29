@@ -155,7 +155,7 @@ const OFFLINE: Change = {
 };
 async function prepare(change: Change = SHIP, uid = 'u1') {
   const grant = await connect(uid);
-  const { view } = await createProposal({ grant, origin: ORIGIN, ui: false }, change);
+  const view = await createProposal({ grant, origin: ORIGIN, ui: false }, change);
   return { id: view.id, grant };
 }
 const proposal = (id: string) => db.docs.get(`mcp_proposals/${id}`) as Record<string, unknown>;

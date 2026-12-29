@@ -92,14 +92,21 @@ export async function updateStudioProduct(
   return next?.product ?? null;
 }
 
-/** Delete any product. Admin uploads are hard-deleted; built-ins are tombstoned so they do not re-seed. */
-export async function deleteStudioProduct(key: string): Promise<boolean> {
+/**
+ * Delete any product. Admin uploads are hard-deleted; built-ins are tombstoned so they do not re-seed.
+ * `guard` sees the stored product inside the transaction and throws to refuse the delete.
+ */
+export async function deleteStudioProduct(
+  key: string,
+  guard?: (product: StudioProduct) => void
+): Promise<boolean> {
   await loadCatalog();
   const ref = productRef(key);
   const outcome = await getFirebaseAdminDb().runTransaction<'hard' | 'tombstone' | null>(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
     const doc = snap.data() as StoredStudioProduct;
+    guard?.(doc.product);
     if (doc.product.source === 'admin') {
       tx.delete(ref);
       return 'hard';

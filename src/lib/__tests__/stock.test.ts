@@ -1,54 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { db, resetMemoryFirestore } from './helpers/memory-firestore';
 
-/** In-memory Firestore whose transactions conflict and retry, so races behave like the real one. */
-const db = vi.hoisted(() => ({
-  docs: new Map<string, unknown>(),
-  versions: new Map<string, number>(),
-  failNextCommit: false,
-}));
-
-vi.mock('@/lib/firebase-admin', () => {
-  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-  const read = (path: string) => {
-    const value = structuredClone(db.docs.get(path));
-    return { exists: value !== undefined, data: () => value };
-  };
-  const write = (path: string, value: unknown) => {
-    db.docs.set(path, JSON.parse(JSON.stringify(value)));
-    db.versions.set(path, (db.versions.get(path) ?? 0) + 1);
-  };
-  const doc = (path: string) => ({ path, get: async () => read(path) });
-  type Ref = ReturnType<typeof doc>;
-  return {
-    getFirebaseAdminDb: () => ({
-      doc,
-      runTransaction: async <T,>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
-        for (;;) {
-          const seen = new Map<string, number>();
-          const writes: [string, unknown][] = [];
-          const result = await fn({
-            get: async (ref: Ref) => {
-              if (writes.length > 0) throw new Error('Firestore requires all reads before writes');
-              seen.set(ref.path, db.versions.get(ref.path) ?? 0);
-              const snap = read(ref.path);
-              await tick();
-              return snap;
-            },
-            set: (ref: Ref, value: unknown) => void writes.push([ref.path, value]),
-          });
-          await tick();
-          if ([...seen].some(([path, version]) => (db.versions.get(path) ?? 0) !== version)) continue;
-          if (db.failNextCommit) {
-            db.failNextCommit = false;
-            throw new Error('commit failed');
-          }
-          for (const [path, value] of writes) write(path, value);
-          return result;
-        }
-      },
-    }),
-  };
-});
+vi.mock('@/lib/firebase-admin', async () =>
+  (await import('./helpers/memory-firestore')).memoryFirebaseAdmin()
+);
 
 import { getHomePageConfig, HOMEPAGE_DOC_PATH, saveHomePageConfig } from '@/lib/homepage-store';
 import { filterPublicHomePageConfig } from '@/lib/product-availability';
@@ -96,9 +51,7 @@ const holds = () =>
   Object.keys((db.docs.get(STOCK_HOLDS_DOC_PATH) as { holds: object } | undefined)?.holds ?? {});
 
 beforeEach(() => {
-  db.docs.clear();
-  db.versions.clear();
-  db.failNextCommit = false;
+  resetMemoryFirestore();
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 

@@ -1,10 +1,19 @@
 import { ORDER_STAGES, type LinoxOrder, type OrderStatus } from '@/types/orders';
-import type { ShelfProduct } from '@/components/rail/rail-store-data';
+import { SHELF_DEPT_SIZES, type ShelfProduct } from '@/components/rail/rail-store-data';
 import { parseNairaPrice } from '@/lib/catalog-price-sync';
 import { clampDiscountPct, formatMoney } from '@/lib/money';
 import { ADMIN_PIECE_TYPE, arrivalProductId, NEW_ARRIVALS } from '@/lib/new-arrivals';
 import { isItemSoldOut } from '@/lib/product-availability';
 import { DEFAULT_PLACEMENTS, PLACEMENT_GROUPS } from '@/lib/product-placement';
+import {
+  applyStock,
+  buildVariants,
+  DEFAULT_CLOTHING_SIZES,
+  offSizesOf,
+  soldSizes,
+  withAvailableSizes,
+  type StockMode,
+} from '@/lib/product-editing';
 import type { RailCategoryKey, RailItem, RunwayProduct } from '@/types/catalog';
 import type { HomePageConfig } from '@/types/homepage';
 
@@ -146,7 +155,10 @@ export function inSpot(row: AdminProductRow, spot: string): boolean {
   return row.spots.includes(spot);
 }
 
-export function matchesStatus(row: AdminProductRow, status: ProductStatusFilter): boolean {
+export function matchesStatus(
+  row: Pick<AdminProductRow, 'price' | 'discountPct' | 'pieces' | 'soldOut' | 'hidden'>,
+  status: ProductStatusFilter
+): boolean {
   if (status === 'all') return true;
   if (status === 'hidden') return row.hidden;
   if (row.hidden) return false;
@@ -217,6 +229,90 @@ export function setProductHidden(
     if (hidden) next.archived = true;
     else delete next.archived;
     return next;
+  });
+}
+
+export function setProductDiscount(
+  config: HomePageConfig,
+  ref: ProductRef,
+  discountPct: number
+): HomePageConfig {
+  const pct = clampDiscountPct(discountPct);
+  return mapProduct(config, ref, (item) => {
+    const next = { ...item };
+    if (pct > 0) next.discountPct = pct;
+    else delete next.discountPct;
+    return next;
+  });
+}
+
+/** The saved product a ref points at, with the sizes it is sold in and those turned off. */
+export function getProductSizing(config: HomePageConfig, ref: ProductRef) {
+  const item: AnyProduct | undefined =
+    ref.source === 'runway'
+      ? config.runwayProducts[ref.id]
+      : ref.source === 'rail'
+        ? config.railCategories[ref.cat].items[ref.idx]
+        : config.shelfProducts[ref.dept][ref.idx];
+  if (!item) return null;
+  const sizes = soldSizes(
+    item,
+    ref.source === 'shelf' ? SHELF_DEPT_SIZES[ref.dept] : DEFAULT_CLOTHING_SIZES
+  );
+  return { item, sizes, offSizes: offSizesOf(item, sizes, ref.source === 'runway') };
+}
+
+/** Change the stock fields the way the editor does; all sizes off still means sold out. */
+function setStock(
+  config: HomePageConfig,
+  ref: ProductRef,
+  stock: StockMode,
+  pieces: number | ''
+): HomePageConfig {
+  const sizing = getProductSizing(config, ref);
+  if (!sizing) return config;
+  const allSizesOff = sizing.sizes.every((size) => sizing.offSizes.includes(size));
+  return mapProduct(config, ref, (item) => applyStock(item, stock, pieces, allSizesOff));
+}
+
+/** `null` removes the count (unlimited); 0 means sold out. */
+export function setProductPieces(
+  config: HomePageConfig,
+  ref: ProductRef,
+  pieces: number | null
+): HomePageConfig {
+  if (pieces === null) return setStock(config, ref, 'in', '');
+  return setStock(config, ref, pieces === 0 ? 'out' : 'count', pieces);
+}
+
+export function setProductSoldOut(
+  config: HomePageConfig,
+  ref: ProductRef,
+  soldOut: boolean
+): HomePageConfig {
+  if (soldOut) return setStock(config, ref, 'out', '');
+  const pieces = getProductSizing(config, ref)?.item.availablePieces;
+  return setStock(config, ref, pieces === undefined ? 'in' : 'count', pieces ?? '');
+}
+
+/** Sizes that remain keep their off setting and runway variant id. */
+export function setProductSizes(
+  config: HomePageConfig,
+  ref: ProductRef,
+  sizes: string[]
+): HomePageConfig {
+  const sizing = getProductSizing(config, ref);
+  if (!sizing) return config;
+  const offSizes = sizing.offSizes.filter((size) => sizes.includes(size));
+  const allSizesOff = sizes.every((size) => offSizes.includes(size));
+  return mapProduct(config, ref, (item) => {
+    const next = { ...item, sizes: [...sizes] };
+    if (allSizesOff) next.soldOut = true;
+    if (ref.source === 'runway') {
+      const { variants } = item as RunwayProduct;
+      return { ...next, variants: buildVariants(sizes, offSizes, variants) };
+    }
+    return withAvailableSizes(next as typeof next & { availableSizes?: string[] }, sizes, offSizes);
   });
 }
 

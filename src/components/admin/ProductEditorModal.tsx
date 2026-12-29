@@ -15,7 +15,6 @@ import {
   DISCOUNT_PRESETS,
   MAX_AVAILABLE_PIECES,
   normalizeAvailablePieces,
-  normalizeAvailableSizes,
   normalizeCustomSizeToken,
   QUICK_ADD_SIZES,
   SIZE_SCALE_PRESETS,
@@ -27,6 +26,15 @@ import {
   placementUrl,
   togglePlacement,
 } from '@/lib/product-placement';
+import {
+  applyStock,
+  buildVariants,
+  DEFAULT_CLOTHING_SIZES,
+  offSizesOf,
+  soldSizes,
+  withAvailableSizes,
+  type StockMode,
+} from '@/lib/product-editing';
 import { isUploadedPhoto } from '@/lib/rail-hanger';
 import type { ProductPlacement, RailCategoryKey, RailItem, RunwayProduct } from '@/types/catalog';
 import type { Notify } from './use-image-upload';
@@ -80,8 +88,6 @@ interface ProductEditorModalProps {
   onNotify: Notify;
 }
 
-type StockMode = 'in' | 'count' | 'out';
-
 interface ProductForm {
   name: string;
   price: string;
@@ -119,7 +125,7 @@ function sizeChoicesFor(sizes: readonly string[]): string[] {
 function defaultSizesFor(places: readonly ProductPlacement[]): string[] {
   const wearable = places.filter((place) => place !== 'new-arrivals');
   const isCap = wearable.length > 0 && wearable.every((place) => place.startsWith('caps:'));
-  return isCap ? [...SHELF_DEPT_SIZES.caps] : ['S', 'M', 'L', 'XL'];
+  return isCap ? [...SHELF_DEPT_SIZES.caps] : [...DEFAULT_CLOTHING_SIZES];
 }
 
 function shelfSubCats(dept: ShelfDept) {
@@ -165,12 +171,9 @@ function initialForm(target: ProductEditorTarget): ProductForm {
 
   const saved = target.source === 'runway' ? target.product : target.item;
   const fallbackSizes =
-    target.source === 'shelf' ? SHELF_DEPT_SIZES[target.dept] : ['S', 'M', 'L', 'XL'];
-  const sizes = saved.sizes?.length ? [...saved.sizes] : [...fallbackSizes];
-  const offSizes =
-    target.source === 'runway'
-      ? sizes.filter((size) => target.product.variants.some((v) => v.o[0] === size && !v.a))
-      : sizes.filter((size) => target.item.availableSizes?.includes(size) === false);
+    target.source === 'shelf' ? SHELF_DEPT_SIZES[target.dept] : DEFAULT_CLOTHING_SIZES;
+  const sizes = soldSizes(saved, fallbackSizes);
+  const offSizes = offSizesOf(saved, sizes, target.source === 'runway');
   const pieces = saved.availablePieces;
 
   const shared = {
@@ -233,25 +236,6 @@ function makeUniqueRunwayId(name: string, existing: Record<string, RunwayProduct
   return candidate;
 }
 
-/** Keep saved variant ids, since bags and orders refer to them. */
-function buildVariants(
-  sizes: string[],
-  offSizes: string[],
-  existing: RunwayProduct['variants'] = []
-): RunwayProduct['variants'] {
-  const bySize = new Map(existing.map((variant) => [variant.o[0], variant]));
-  const usedIds = new Set(existing.map((variant) => variant.id));
-  let nextId = Date.now() * 100;
-  return sizes.map((size) => {
-    const a = !offSizes.includes(size);
-    const saved = bySize.get(size);
-    if (saved) return { ...saved, a };
-    while (usedIds.has(nextId)) nextId += 1;
-    usedIds.add(nextId);
-    return { id: nextId, a, o: [size] };
-  });
-}
-
 /** Fields every kind of product stores the same way. Off values are removed, not saved as false. */
 function applyShared<T extends RailItem | ShelfProduct | RunwayProduct>(
   item: T,
@@ -267,23 +251,7 @@ function applyShared<T extends RailItem | ShelfProduct | RunwayProduct>(
   const discount = clampDiscountPct(form.discountPct);
   if (discount > 0) next.discountPct = discount;
   else delete next.discountPct;
-  if (form.stock === 'out' || allSizesOff) next.soldOut = true;
-  else delete next.soldOut;
-  if (form.stock === 'out') next.availablePieces = 0;
-  else if (form.stock === 'count') next.availablePieces = normalizeAvailablePieces(form.pieces);
-  else delete next.availablePieces;
-  return next;
-}
-
-function applyAvailableSizes<T extends RailItem | ShelfProduct>(item: T, form: ProductForm): T {
-  const next: T = { ...item };
-  const available = normalizeAvailableSizes(
-    form.sizes.filter((size) => !form.offSizes.includes(size)),
-    form.sizes
-  );
-  if (available) next.availableSizes = available;
-  else delete next.availableSizes;
-  return next;
+  return applyStock(next, form.stock, form.pieces, allSizesOff);
 }
 
 export function ProductEditorModal({
@@ -479,7 +447,7 @@ export function ProductEditorModal({
       else item.photoHasHanger = true;
       onSaveRail(
         form.railCat,
-        applyAvailableSizes(item, form),
+        withAvailableSizes(item, form.sizes, form.offSizes),
         { origCat: target.origCat, idx: target.idx },
         publish
       );
@@ -503,7 +471,7 @@ export function ProductEditorModal({
       );
       onSaveShelf(
         target.dept,
-        applyAvailableSizes(item, form),
+        withAvailableSizes(item, form.sizes, form.offSizes),
         target.mode === 'edit' ? target.idx : undefined,
         publish
       );

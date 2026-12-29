@@ -76,6 +76,8 @@ export interface ResultView {
   summary: string;
   items: { name: string; ok: boolean; error?: string }[];
   email?: 'sent' | 'failed' | 'not_needed';
+  /** Another approval is still at work. Not set once a save has broken off. */
+  saving?: true;
 }
 
 interface ProposalRecord {
@@ -164,14 +166,14 @@ const toView = (record: ProposalRecord): ProposalView => ({
 function resultOf(id: string, record: ProposalRecord): ResultView | null {
   if (record.result) return record.result;
   if (record.status !== 'applying') return null;
-  return {
-    proposalId: id,
-    status: 'applying',
-    summary: isStaleSave(record.applyingAt ?? 0)
-      ? `This change ${MAY_BE_SAVED}.`
-      : 'This change is still being saved. Nothing more was saved. Ask again in a moment.',
-    items: [],
-  };
+  const unfinished = { proposalId: id, status: record.status, items: [] };
+  return isStaleSave(record.applyingAt ?? 0)
+    ? { ...unfinished, summary: `This change ${MAY_BE_SAVED}.` }
+    : {
+        ...unfinished,
+        summary: 'This change is still being saved. Nothing more was saved. Ask again in a moment.',
+        saving: true,
+      };
 }
 
 /** A proposal that can no longer be approved, without its change, code and contact details. */
@@ -406,6 +408,14 @@ export async function cancelProposal(id: string, uid: string, grantId?: string):
   });
   if (error) throw error;
 }
+
+/** What to show after `cancelProposal`. */
+export const cancelledResult = (id: string): ResultView => ({
+  proposalId: id,
+  status: 'cancelled',
+  summary: 'Cancelled. Nothing was saved.',
+  items: [],
+});
 
 /** A proposal for the admin who owns it. `contact` is for a signed-in page or a card only. */
 export async function getProposal(

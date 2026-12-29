@@ -2,6 +2,8 @@
 export const db = {
   docs: new Map<string, unknown>(),
   versions: new Map<string, number>(),
+  /** Calls that read outside a transaction. One call may bring back many documents. */
+  reads: 0,
   failNextCommit: false,
   failNextQuery: false,
   /** The next commit is saved, but its reply is lost, so the callback runs again. */
@@ -15,6 +17,7 @@ export const db = {
 export function resetMemoryFirestore(): void {
   db.docs.clear();
   db.versions.clear();
+  db.reads = 0;
   db.failNextCommit = false;
   db.failNextQuery = false;
   db.loseNextCommitReply = false;
@@ -38,7 +41,10 @@ const remove = (path: string) => {
 };
 const doc = (path: string) => ({
   path,
-  get: async () => read(path),
+  get: async () => {
+    db.reads += 1;
+    return read(path);
+  },
   create: async (value: unknown) => {
     if (db.docs.has(path)) throw new Error('already exists');
     write(path, value);
@@ -69,6 +75,7 @@ const query = (name: string, shape: QueryShape) => ({
     query(name, { ...shape, order: [field, direction] }),
   limit: (max: number) => query(name, { ...shape, max }),
   get: async () => {
+    db.reads += 1;
     if (db.failNextQuery) {
       db.failNextQuery = false;
       throw new Error('query failed');
@@ -158,7 +165,12 @@ async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
   }
 }
 
+const getAll = async (...refs: Ref[]) => {
+  db.reads += 1;
+  return refs.map((ref) => read(ref.path));
+};
+
 /** Stand-in for `@/lib/firebase-admin`; use from a `vi.mock` factory. */
 export function memoryFirebaseAdmin() {
-  return { getFirebaseAdminDb: () => ({ doc, collection, batch, runTransaction }) };
+  return { getFirebaseAdminDb: () => ({ doc, collection, batch, getAll, runTransaction }) };
 }

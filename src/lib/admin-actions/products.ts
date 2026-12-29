@@ -329,14 +329,20 @@ async function loadStudio(needed: boolean): Promise<StudioProduct[]> {
 }
 
 export async function findProducts(input: {
+  /** Only these products, in this order. */
+  ids?: ProductId[];
   query?: string;
   status?: ProductStatusFilter;
   limit?: number;
 }): Promise<{ products: ProductSummary[]; total: number }> {
   const [config, studio] = await Promise.all([getHomePageForEdit(), loadStudio(true)]);
   const query = input.query?.trim().toLowerCase() ?? '';
-  const matches = [...[...homeCatalog(config).values()].flat(), ...studio.map(studioEntry)]
-    .map((entry) => entry.summary)
+  const { ids } = input;
+  const all = [...[...homeCatalog(config).values()].flat(), ...studio.map(studioEntry)].map(
+    (entry) => entry.summary
+  );
+  const chosen = ids ? ids.flatMap((id) => all.filter((summary) => summary.id === id)) : all;
+  const matches = chosen
     .filter(
       (summary) =>
         summary.name.toLowerCase().includes(query) && matchesStatus(summary, input.status ?? 'all')

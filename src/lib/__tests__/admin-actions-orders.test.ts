@@ -19,11 +19,17 @@ import {
   findOrders,
   getOrderDetail,
   previewOrderChange,
+  previewOrderMessage,
 } from '@/lib/admin-actions/orders';
+import type { OrderDetail } from '@/lib/admin-actions/orders';
 import { sendEmail } from '@/lib/email/send-email';
 import { MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
-import type { CreateOrderInput, UpdateOrderTrackingInput } from '@/lib/orders-store';
-import type { LinoxOrder, OrderStatus } from '@/types/orders';
+import type {
+  CreateOrderInput,
+  OrderMessageInput,
+  UpdateOrderTrackingInput,
+} from '@/lib/orders-store';
+import type { LinoxOrder, OrderMessage, OrderStatus } from '@/types/orders';
 
 const ORIGIN = 'https://linox.test';
 const STORED = '2026-01-01T00:00:00.000Z';
@@ -91,6 +97,14 @@ beforeEach(() => {
   );
 });
 
+/** A detail without the ids and times that are made at the moment of saving. */
+const comparable = (detail: OrderDetail) => ({
+  ...detail,
+  updatedAt: '',
+  timeline: detail.timeline.map((e) => ({ ...e, id: '', at: '' })),
+  messages: detail.messages.map((m) => ({ ...m, id: '', createdAt: '' })),
+});
+
 const ids = async (input: Parameters<typeof findOrders>[0]) =>
   (await findOrders(input)).orders.map((o) => o.id);
 
@@ -100,6 +114,14 @@ describe('finding orders', () => {
     expect(await ids({ query: '123456' })).toEqual([ID]);
     expect((await ids({ query: '3456' })).sort()).toEqual([ID, SECOND]);
     expect(await ids({ query: 'bOlA' })).toEqual([SECOND]);
+  });
+
+  it('applies the stage and late filters to a complete order number', async () => {
+    const query = 'LNX-2612-773456';
+    expect(await ids({ query, status: 'shipped', late: true })).toEqual([SECOND]);
+    for (const filter of [{ status: 'confirmed' as const }, { late: false }]) {
+      expect(await findOrders({ query, ...filter })).toEqual({ orders: [], total: 0, partial: false });
+    }
   });
 
   it('returns all orders when a short number matches several', async () => {
@@ -183,6 +205,7 @@ describe('finding orders', () => {
       await expect(applyOrderMessage(id, { body: 'Hi' }, STORED, ORIGIN)).rejects.toMatchObject(
         notFound
       );
+      await expect(previewOrderMessage(id, { body: 'Hi' })).rejects.toMatchObject(notFound);
     }
     expect(snapshot()).toBe(before);
     expect(emails()).toBe(0);
@@ -221,17 +244,132 @@ describe('previewing and applying a change', () => {
     };
     const { after } = await previewOrderChange(ID, patch);
     const applied = await applyOrderChange(ID, patch, STORED, ORIGIN);
-    const comparable = (detail: typeof after) => ({
-      ...detail,
-      updatedAt: '',
-      timeline: detail.timeline.map((e) => ({ ...e, id: '', at: '' })),
-      messages: detail.messages.map((m) => ({ ...m, id: '', createdAt: '' })),
-    });
     expect(comparable(applied.order)).toEqual(comparable(after));
     expect(applied.email).toBe('sent');
     expect(emails()).toBe(1);
     expect(stored().status).toBe('shipped');
     expect(applied.order.updatedAt).toBe(stored().updatedAt);
+  });
+
+  it('shows every accepted change in the preview, and saves exactly that', async () => {
+    const moved: Partial<LinoxOrder> = {
+      estimatedDelivery: '2099-02-01',
+      previousEstimatedDelivery: '2099-01-10',
+      deliveryExtended: true,
+    };
+    const tracked: Partial<LinoxOrder> = {
+      carrier: 'DHL',
+      trackingNumber: 'T1',
+      trackingUrl: 'https://dhl.test/T1',
+      trackingMode: 'carrier',
+    };
+    const cases: [UpdateOrderTrackingInput, Partial<LinoxOrder>?][] = [
+      [{ deliveryExtended: true }],
+      [{ deliveryExtended: false }, moved],
+      [{ trackingMode: 'carrier' }],
+      [{ estimatedDelivery: '2099-02-01' }],
+      [{ estimatedDelivery: '2099-01-10' }, moved],
+      [{ estimatedDelivery: '2099-02-01', statusNote: 'Fabric is late' }],
+      [{ estimatedDelivery: '2099-02-01', notifyCustomerOnExtend: true, statusNote: 'Sorry' }],
+      [{ status: 'preparing', statusNote: 'Pressing' }],
+      [{ status: 'delivered' }, moved],
+      [{ carrier: 'DHL' }],
+      [{ trackingNumber: 'T1' }],
+      [{ trackingUrl: 'https://dhl.test/T1' }],
+      [{ carrier: null, trackingNumber: null, trackingUrl: null }, tracked],
+    ];
+    for (const [patch, start] of cases) {
+      const label = JSON.stringify(patch);
+      put(order(ID, start));
+      const { before, after } = await previewOrderChange(ID, patch);
+      expect(comparable(after), label).not.toEqual(comparable(before));
+      const applied = await applyOrderChange(ID, patch, STORED, ORIGIN);
+      expect(comparable(applied.order), label).toEqual(comparable(after));
+    }
+  });
+
+  it('shows the delay flag, the earlier date and the tracking mode', async () => {
+    put(
+      order(ID, {
+        estimatedDelivery: '2099-02-01',
+        previousEstimatedDelivery: '2099-01-10',
+        deliveryExtended: true,
+      })
+    );
+    expect(await getOrderDetail(ID)).toMatchObject({
+      deliveryExtended: true,
+      previousEstimatedDelivery: '2099-01-10',
+      trackingMode: 'manual',
+    });
+  });
+
+  it('refuses any input the save would drop', async () => {
+    const cases: [UpdateOrderTrackingInput, Partial<LinoxOrder>?][] = [
+      [{ carrier: 'DHL', statusNote: 'Left the studio' }],
+      [{ status: 'shipped', notifyCustomerOnExtend: true }],
+      [{ estimatedDelivery: '2099-01-01', notifyCustomerOnExtend: true }],
+      [{ status: 'delivered', deliveryExtended: true }],
+      [{ carrier: 'DHL', deliveryExtended: true }, { status: 'delivered' }],
+    ];
+    for (const [patch, start] of cases) {
+      const label = JSON.stringify(patch);
+      put(order(ID, start));
+      const before = snapshot();
+      const refused = { code: 'INVALID_ORDER_CHANGE' };
+      await expect(previewOrderChange(ID, patch), label).rejects.toMatchObject(refused);
+      await expect(applyOrderChange(ID, patch, STORED, ORIGIN), label).rejects.toMatchObject(refused);
+      expect(snapshot()).toBe(before);
+    }
+    expect(emails()).toBe(0);
+  });
+
+  it('emails the customer about the stage, at their address', async () => {
+    await applyOrderChange(ID, { status: 'shipped' }, STORED, ORIGIN);
+    expect(vi.mocked(sendEmail).mock.calls[0][0]).toMatchObject({
+      to: 'ada@example.test',
+      subject: 'Your LINØX order LNX-2612-123456: Shipped',
+    });
+  });
+
+  it('sends again when a stage is reached a second time', async () => {
+    for (const status of ['shipped', 'preparing', 'shipped'] as const) {
+      await patchOrder(request({ status }), context(ID));
+    }
+    const keys = vi.mocked(sendEmail).mock.calls.map(([mail]) => mail.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('a double click sends one email', async () => {
+    const click = () => patchOrder(request({ status: 'shipped' }), context(ID));
+    await Promise.all([click(), click()]);
+    await click();
+    expect(emails()).toBe(1);
+
+    put(order(ID));
+    const results = await Promise.allSettled(
+      [1, 2].map(() => applyOrderChange(ID, { status: 'shipped' }, STORED, ORIGIN))
+    );
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(emails()).toBe(2);
+  });
+
+  it('saves and emails once when the customer reads messages mid-save', async () => {
+    const unread: OrderMessage = {
+      id: 'msg_1',
+      sender: 'admin',
+      kind: 'update',
+      title: 'Hello',
+      body: 'Hi',
+      createdAt: STORED,
+      readByCustomer: false,
+    };
+    put(order(ID, { messages: [unread] }));
+    db.beforeCommit = () => touch({ messages: [{ ...unread, readByCustomer: true }] });
+    const applied = await applyOrderChange(ID, { status: 'shipped' }, STORED, ORIGIN);
+    expect(applied.email).toBe('sent');
+    expect(emails()).toBe(1);
+    expect(stored()).toMatchObject({ status: 'shipped', messages: [{ readByCustomer: true }] });
   });
 
   it('answers not_needed for a change no email applies to', async () => {
@@ -333,6 +471,66 @@ describe('messaging a customer', () => {
     expect(emails()).toBe(1);
   });
 
+  it('previews the message as it will be stored, without writing', async () => {
+    const cases: OrderMessageInput[] = [
+      { body: ' Hi ' },
+      { body: 'Late', kind: 'delay', newEstimatedDelivery: '2099-03-01' },
+      { title: 'Note', body: 'Moved', kind: 'note', newEstimatedDelivery: '2099-03-01' },
+    ];
+    for (const message of cases) {
+      put(order(ID));
+      const before = snapshot();
+      const preview = await previewOrderMessage(ID, message);
+      expect(snapshot()).toBe(before);
+      expect(preview.emailsCustomer).toBe(true);
+      expect(preview.before).toMatchObject({ estimatedDelivery: '2099-01-10', messages: [] });
+      expect(preview.after.messages[0]).toMatchObject(preview.message);
+      const applied = await applyOrderMessage(ID, message, STORED, ORIGIN);
+      expect(comparable(applied.order)).toEqual(comparable(preview.after));
+    }
+    put(order(ID));
+    expect((await previewOrderMessage(ID, { body: ' Hi ' })).message).toEqual({
+      title: 'Message from LINØX',
+      body: 'Hi',
+      kind: 'update',
+    });
+    expect((await previewOrderMessage(ID, cases[1])).message.title).toBe('Delivery Update');
+    expect(emails()).toBe(3);
+  });
+
+  it('refuses a delay without a later date, and any date that is not later', async () => {
+    const before = snapshot();
+    const cases: OrderMessageInput[] = [{ body: 'Late', kind: 'delay' }];
+    for (const kind of ['update', 'note', 'delay'] as const) {
+      for (const newEstimatedDelivery of ['2099-01-10', '2099-01-09']) {
+        cases.push({ body: 'Late', kind, newEstimatedDelivery });
+      }
+    }
+    for (const message of cases) {
+      const label = JSON.stringify(message);
+      const refused = { code: 'INVALID_MESSAGE' };
+      await expect(previewOrderMessage(ID, message), label).rejects.toMatchObject(refused);
+      await expect(applyOrderMessage(ID, message, STORED, ORIGIN), label).rejects.toMatchObject(refused);
+    }
+    expect(snapshot()).toBe(before);
+    expect(emails()).toBe(0);
+  });
+
+  it('needs no email for an order without an address', async () => {
+    put(order(ID, { customerEmail: '' }));
+    expect((await previewOrderMessage(ID, { body: 'Hi' })).emailsCustomer).toBe(false);
+    expect((await applyOrderMessage(ID, { body: 'Hi' }, STORED, ORIGIN)).email).toBe('not_needed');
+    expect(emails()).toBe(0);
+  });
+
+  it('emails the message to the customer', async () => {
+    await applyOrderMessage(ID, { title: 'A question', body: 'Which size?' }, STORED, ORIGIN);
+    expect(vi.mocked(sendEmail).mock.calls[0][0]).toMatchObject({
+      to: 'ada@example.test',
+      subject: 'A question: LINØX order LNX-2612-123456',
+    });
+  });
+
   it('refuses an empty or over-long message and a bad date', async () => {
     const before = snapshot();
     for (const message of [
@@ -340,9 +538,9 @@ describe('messaging a customer', () => {
       { body: 'b'.repeat(1001) },
       { body: 'Hi', title: 't'.repeat(101) },
     ]) {
-      await expect(applyOrderMessage(ID, message, STORED, ORIGIN)).rejects.toMatchObject({
-        code: 'INVALID_MESSAGE',
-      });
+      const refused = { code: 'INVALID_MESSAGE' };
+      await expect(previewOrderMessage(ID, message)).rejects.toMatchObject(refused);
+      await expect(applyOrderMessage(ID, message, STORED, ORIGIN)).rejects.toMatchObject(refused);
     }
     await expect(
       applyOrderMessage(ID, { body: 'Hi', newEstimatedDelivery: '2099-13-01' }, STORED, ORIGIN)
@@ -372,6 +570,18 @@ describe('offline orders', () => {
     expect(emails()).toBe(0);
   });
 
+  it('accepts prices and discounts in kobo despite binary rounding', async () => {
+    const line = (price: number) => ({ ...offline.items[0], quantity: 1, price });
+    for (const change of [
+      { items: [line(19.99)] },
+      { items: [line(0.1 + 0.2)] },
+      { items: [line(MAX_PRODUCT_PRICE_NGN - 0.01)] },
+      { items: [line(0.7), line(0.1)], discountNaira: 0.8 },
+    ]) {
+      await expect(applyOfflineOrder({ ...offline, ...change })).resolves.toBeDefined();
+    }
+  });
+
   it('refuses anything it would otherwise cut, clamp or replace', async () => {
     const item = offline.items[0];
     const bad: Partial<CreateOrderInput>[] = [
@@ -397,6 +607,9 @@ describe('offline orders', () => {
       { initialNote: 'n'.repeat(241) },
       { discountNaira: -1 },
       { discountNaira: 1 },
+      { items: [{ ...item, price: 19.999 }] },
+      { items: [{ ...item, price: 1.005 }] },
+      { items: [{ ...item, price: 10 }], discountNaira: 0.001 },
     ];
     const before = snapshot();
     for (const change of bad) {
@@ -496,7 +709,10 @@ describe('admin order routes', () => {
       failure(500, 'ORDER_MESSAGE_FAILED')
     );
 
-    db.docs.set('orders/broken', null);
+    expect(
+      (await postMessage(request({ body: 'Late', kind: 'delay' }), context(ID))).status
+    ).toBe(201);
+    db.failNextQuery = true;
     const failed = await answer(await getOrders(request({})));
     expect(failed).toMatchObject(failure(500, 'ADMIN_ORDERS_LOAD_FAILED'));
   });

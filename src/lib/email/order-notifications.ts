@@ -35,7 +35,8 @@ export async function notifyOrderStatusChange(
   return sendEmail({
     to: order.customerEmail,
     ...orderStatusEmail(order, origin),
-    idempotencyKey: `order-status/${order.id}/${order.status}`,
+    // The save time, so a stage reached a second time emails again.
+    idempotencyKey: `order-status/${order.id}/${order.status}/${order.updatedAt}`,
   });
 }
 

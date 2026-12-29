@@ -21,6 +21,7 @@ import {
   findPaidOrdersByNumber,
   getOrderById,
   planOrderChange,
+  planOrderMessage,
   readPaidOrders,
   updateOrderTracking,
   type CreateOrderInput,
@@ -35,6 +36,7 @@ import {
   type OrderMessage,
   type OrderStatus,
   type OrderTimelineEvent,
+  type OrderTrackingMode,
   type StockShortage,
 } from '@/types/orders';
 
@@ -57,6 +59,9 @@ export interface OrderDetail extends OrderSummary {
   items: OrderItem[];
   timeline: OrderTimelineEvent[];
   messages: OrderMessage[];
+  deliveryExtended: boolean;
+  previousEstimatedDelivery?: string;
+  trackingMode: OrderTrackingMode;
   carrier?: string;
   trackingNumber?: string;
   trackingUrl?: string;
@@ -99,6 +104,9 @@ function toDetail(order: LinoxOrder): OrderDetail {
     items: order.items,
     timeline: order.timeline,
     messages: order.messages,
+    deliveryExtended: order.deliveryExtended,
+    previousEstimatedDelivery: order.previousEstimatedDelivery,
+    trackingMode: order.trackingMode,
     carrier: order.carrier,
     trackingNumber: order.trackingNumber,
     trackingUrl: order.trackingUrl,
@@ -186,24 +194,40 @@ function assertPatch(patch: UpdateOrderTrackingInput): void {
   }
 }
 
-/** Everything a change can alter, apart from the time it is made. */
-const changeableState = (order: LinoxOrder) =>
-  JSON.stringify([
-    order.status,
-    order.estimatedDelivery,
-    order.deliveryExtended,
-    order.trackingMode,
-    order.carrier,
-    order.trackingNumber,
-    order.trackingUrl,
-    order.timeline.length,
-    order.messages.length,
-  ]);
+/** What the preview shows, apart from the time of the save. */
+const shownState = (order: LinoxOrder) => JSON.stringify({ ...toDetail(order), updatedAt: '' });
+
+/** Refuse input the save would drop, so nothing approved is silently ignored. */
+function assertNothingDropped(
+  current: LinoxOrder,
+  next: LinoxOrder,
+  patch: UpdateOrderTrackingInput
+): void {
+  const movedLater = next.estimatedDelivery > current.estimatedDelivery;
+  if (
+    patch.statusNote?.trim() &&
+    next.timeline.length === current.timeline.length &&
+    next.messages.length === current.messages.length
+  ) {
+    throw invalidChange(
+      'A note is only saved with a stage change or a later delivery date. Send a customer message instead.'
+    );
+  }
+  if (patch.notifyCustomerOnExtend === true && !movedLater) {
+    throw invalidChange(
+      'The delay notice is only added when the date moves later. Give a later date, or leave out notifyCustomerOnExtend.'
+    );
+  }
+  if (patch.deliveryExtended === true && next.status === 'delivered') {
+    throw invalidChange('A delivered order cannot be marked delayed. Leave out deliveryExtended.');
+  }
+}
 
 function planApprovedChange(current: LinoxOrder, patch: UpdateOrderTrackingInput): LinoxOrder {
   assertPatch(patch);
   const next = planOrderChange(current, patch);
-  if (changeableState(next) === changeableState(current)) {
+  assertNothingDropped(current, next, patch);
+  if (shownState(next) === shownState(current)) {
     throw invalidChange('This would not change the order.');
   }
   return next;
@@ -274,23 +298,26 @@ async function refuseStale<T>(save: Promise<T | null>): Promise<T> {
   }
 }
 
+type EmailOutcome = 'sent' | 'failed' | 'not_needed';
+
+const emailOutcome = (email: SendEmailResult): EmailOutcome =>
+  email.sent ? 'sent' : email.reason === 'not_notifiable' ? 'not_needed' : 'failed';
+
 export async function applyOrderChange(
   id: string,
   patch: UpdateOrderTrackingInput,
   expectedUpdatedAt: string,
   origin: string
-): Promise<{ order: OrderDetail; email: 'sent' | 'failed' | 'not_needed' }> {
+): Promise<{ order: OrderDetail; email: EmailOutcome }> {
   planApprovedChange(await loadApproved(id, expectedUpdatedAt), patch);
   const { order, email } = await refuseStale(
     saveOrderChange(id, patch, origin, expectedUpdatedAt)
   );
-  return {
-    order: toDetail(order),
-    email: email.sent ? 'sent' : email.reason === 'not_notifiable' ? 'not_needed' : 'failed',
-  };
+  return { order: toDetail(order), email: emailOutcome(email) };
 }
 
-function assertMessage({ title, body, kind, newEstimatedDelivery }: OrderMessageInput): void {
+function assertMessage(current: LinoxOrder, input: OrderMessageInput): void {
+  const { title, body, kind, newEstimatedDelivery } = input;
   const invalid = (message: string) => new AdminActionError('INVALID_MESSAGE', message);
   const length = body.trim().length;
   if (length === 0 || length > MAX_MESSAGE_BODY) {
@@ -303,6 +330,41 @@ function assertMessage({ title, body, kind, newEstimatedDelivery }: OrderMessage
     throw invalid('The message kind is update, delay or note.');
   }
   assertDeliveryDate(newEstimatedDelivery);
+  const date = newEstimatedDelivery?.trim();
+  if (date !== undefined && date <= current.estimatedDelivery) {
+    throw invalid(
+      `A new delivery date must be later than ${current.estimatedDelivery}. Leave the date out, or change the order to bring it forward.`
+    );
+  }
+  if (kind === 'delay' && date === undefined) {
+    throw invalid('A delay message needs the new, later delivery date. Otherwise send an update.');
+  }
+}
+
+function planApprovedMessage(current: LinoxOrder, input: OrderMessageInput) {
+  assertMessage(current, input);
+  return planOrderMessage(current, input);
+}
+
+export async function previewOrderMessage(
+  id: string,
+  message: OrderMessageInput
+): Promise<{
+  before: OrderDetail;
+  after: OrderDetail;
+  message: Pick<OrderMessage, 'title' | 'body' | 'kind'>;
+  emailsCustomer: boolean;
+}> {
+  const current = await getPaidOrder(id);
+  if (!current) throw notFound();
+  const { order, message: planned } = planApprovedMessage(current, message);
+  const { title, body, kind } = planned;
+  return {
+    before: toDetail(current),
+    after: toDetail(order),
+    message: { title, body, kind },
+    emailsCustomer: Boolean(order.customerEmail),
+  };
 }
 
 export async function applyOrderMessage(
@@ -310,13 +372,12 @@ export async function applyOrderMessage(
   message: OrderMessageInput,
   expectedUpdatedAt: string,
   origin: string
-): Promise<{ order: OrderDetail; email: 'sent' | 'failed' }> {
-  await loadApproved(id, expectedUpdatedAt);
-  assertMessage(message);
+): Promise<{ order: OrderDetail; email: EmailOutcome }> {
+  planApprovedMessage(await loadApproved(id, expectedUpdatedAt), message);
   const { order, email } = await refuseStale(
     saveOrderMessage(id, message, origin, expectedUpdatedAt)
   );
-  return { order: toDetail(order), email: email.sent ? 'sent' : 'failed' };
+  return { order: toDetail(order), email: emailOutcome(email) };
 }
 
 /** True when the text is present, if required, and short enough to be stored whole. */
@@ -324,6 +385,9 @@ const fits = (value: string | undefined, max: number, required = false) => {
   const length = value?.trim().length ?? 0;
   return length <= max && (!required || length > 0);
 };
+
+/** At most 2 decimals, allowing for binary floating point such as 0.1 + 0.2. */
+const isKoboAmount = (amount: number) => Math.abs(amount - Number(amount.toFixed(2))) < 1e-7;
 
 function isStorableItem(item: OrderItem): boolean {
   return (
@@ -336,7 +400,8 @@ function isStorableItem(item: OrderItem): boolean {
     item.quantity >= 1 &&
     item.quantity <= 20 &&
     item.price >= 0 &&
-    item.price <= MAX_PRODUCT_PRICE_NGN
+    item.price <= MAX_PRODUCT_PRICE_NGN &&
+    isKoboAmount(item.price)
   );
 }
 
@@ -355,7 +420,7 @@ function assertOfflineOrder(input: CreateOrderInput): void {
   const { items } = input;
   if (items.length === 0 || items.length > MAX_ORDER_LINES || !items.every(isStorableItem)) {
     throw invalid(
-      `Give 1 to ${MAX_ORDER_LINES} items, each with a name, a whole quantity from 1 to 20 and a price from 0 to ${MAX_PRODUCT_PRICE_NGN} naira.`
+      `Give 1 to ${MAX_ORDER_LINES} items, each with a name, a whole quantity from 1 to 20 and a price from 0 to ${MAX_PRODUCT_PRICE_NGN} naira with at most 2 decimals.`
     );
   }
   if (input.estimatedDelivery !== undefined && !isCalendarDay(input.estimatedDelivery.trim())) {
@@ -364,8 +429,8 @@ function assertOfflineOrder(input: CreateOrderInput): void {
   if (!fits(input.initialNote, 240)) throw invalid('Keep the note to 240 characters.');
   const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const discount = input.discountNaira ?? 0;
-  if (!(discount >= 0 && discount <= subtotal)) {
-    throw invalid('The discount cannot be more than the items cost.');
+  if (!(discount >= 0 && isKoboAmount(discount) && discount <= Number(subtotal.toFixed(2)))) {
+    throw invalid('Give a discount with at most 2 decimals, no more than the items cost.');
   }
 }
 

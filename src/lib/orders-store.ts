@@ -461,6 +461,70 @@ export interface OrderMessageInput {
   newEstimatedDelivery?: string;
 }
 
+/** The order as `params` would leave it, and the message it would gain. Writes nothing. */
+export function planOrderMessage(
+  current: LinoxOrder,
+  params: OrderMessageInput
+): { order: LinoxOrder; message: OrderMessage } {
+  const now = new Date().toISOString();
+
+  const kind: OrderMessageKind =
+    params.kind && VALID_MESSAGE_KINDS.has(params.kind) ? params.kind : 'update';
+  const title = cleanText(
+    params.title,
+    kind === 'delay' ? 'Delivery Update' : 'Message from LINØX',
+    100
+  );
+  const body = cleanText(params.body, '', 1000);
+  if (!body) {
+    throw new Error('Message body is required.');
+  }
+
+  const message: OrderMessage = {
+    id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+    sender: 'admin',
+    kind,
+    title,
+    body,
+    createdAt: now,
+    readByCustomer: false,
+  };
+
+  const nextEta =
+    typeof params.newEstimatedDelivery === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(params.newEstimatedDelivery.trim())
+      ? params.newEstimatedDelivery.trim()
+      : current.estimatedDelivery;
+  const etaExtended = nextEta > current.estimatedDelivery || kind === 'delay';
+
+  const nextTimeline = [...current.timeline];
+  if (nextEta !== current.estimatedDelivery) {
+    nextTimeline.push({
+      id: `evt_${crypto.randomBytes(4).toString('hex')}`,
+      status: current.status,
+      title: 'Delivery Estimate Updated',
+      note: `New estimated delivery: ${nextEta}.`,
+      at: now,
+      actor: 'admin',
+    });
+  }
+
+  const order: LinoxOrder = {
+    ...current,
+    estimatedDelivery: nextEta,
+    previousEstimatedDelivery:
+      nextEta !== current.estimatedDelivery
+        ? current.previousEstimatedDelivery ?? current.estimatedDelivery
+        : current.previousEstimatedDelivery,
+    deliveryExtended: current.status === 'delivered' ? false : current.deliveryExtended || etaExtended,
+    timeline: nextTimeline,
+    messages: [message, ...current.messages],
+    updatedAt: nextUpdatedAt(current.updatedAt),
+  };
+
+  return { order, message };
+}
+
 /**
  * Append an admin message to an order so the customer sees it on their tracking page.
  * Given `expectedUpdatedAt`, an order that has changed since throws `StaleSaveError`.
@@ -472,63 +536,8 @@ export async function addAdminMessageToOrder(
 ): Promise<{ order: LinoxOrder; message: OrderMessage } | null> {
   return mutateOrder(id, (current) => {
     assertNotStale(current.updatedAt, expectedUpdatedAt);
-    const now = new Date().toISOString();
-
-    const kind: OrderMessageKind =
-      params.kind && VALID_MESSAGE_KINDS.has(params.kind) ? params.kind : 'update';
-    const title = cleanText(
-      params.title,
-      kind === 'delay' ? 'Delivery Update' : 'Message from LINØX',
-      100
-    );
-    const body = cleanText(params.body, '', 1000);
-    if (!body) {
-      throw new Error('Message body is required.');
-    }
-
-    const message: OrderMessage = {
-      id: `msg_${crypto.randomBytes(4).toString('hex')}`,
-      sender: 'admin',
-      kind,
-      title,
-      body,
-      createdAt: now,
-      readByCustomer: false,
-    };
-
-    const nextEta =
-      typeof params.newEstimatedDelivery === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(params.newEstimatedDelivery.trim())
-        ? params.newEstimatedDelivery.trim()
-        : current.estimatedDelivery;
-    const etaExtended = nextEta > current.estimatedDelivery || kind === 'delay';
-
-    const nextTimeline = [...current.timeline];
-    if (nextEta !== current.estimatedDelivery) {
-      nextTimeline.push({
-        id: `evt_${crypto.randomBytes(4).toString('hex')}`,
-        status: current.status,
-        title: 'Delivery Estimate Updated',
-        note: `New estimated delivery: ${nextEta}.`,
-        at: now,
-        actor: 'admin',
-      });
-    }
-
-    const updated: LinoxOrder = {
-      ...current,
-      estimatedDelivery: nextEta,
-      previousEstimatedDelivery:
-        nextEta !== current.estimatedDelivery
-          ? current.previousEstimatedDelivery ?? current.estimatedDelivery
-          : current.previousEstimatedDelivery,
-      deliveryExtended: current.status === 'delivered' ? false : current.deliveryExtended || etaExtended,
-      timeline: nextTimeline,
-      messages: [message, ...current.messages],
-      updatedAt: nextUpdatedAt(current.updatedAt),
-    };
-
-    return { next: updated, result: { order: updated, message } };
+    const planned = planOrderMessage(current, params);
+    return { next: planned.order, result: planned };
   });
 }
 

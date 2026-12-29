@@ -3,6 +3,7 @@ export const db = {
   docs: new Map<string, unknown>(),
   versions: new Map<string, number>(),
   failNextCommit: false,
+  failNextQuery: false,
   /** Runs once, just before the next commit is checked, to land a change mid-transaction. */
   beforeCommit: undefined as (() => void) | undefined,
 };
@@ -11,6 +12,7 @@ export function resetMemoryFirestore(): void {
   db.docs.clear();
   db.versions.clear();
   db.failNextCommit = false;
+  db.failNextQuery = false;
   db.beforeCommit = undefined;
 }
 
@@ -45,7 +47,10 @@ interface QueryShape {
   max?: number;
 }
 
-/** Equality filters, one sort field and a limit: the queries the stores use. */
+/**
+ * Equality filters, one sort field and a limit: the queries the stores use. As in Firestore,
+ * sorting leaves out documents without the field and breaks ties by path.
+ */
 const query = (name: string, shape: QueryShape) => ({
   where: (field: string, op: '==', value: unknown) =>
     query(name, { ...shape, filters: [...shape.filters, [field, value]] }),
@@ -53,13 +58,19 @@ const query = (name: string, shape: QueryShape) => ({
     query(name, { ...shape, order: [field, direction] }),
   limit: (max: number) => query(name, { ...shape, max }),
   get: async () => {
+    if (db.failNextQuery) {
+      db.failNextQuery = false;
+      throw new Error('query failed');
+    }
     let paths = [...db.docs.keys()].filter((path) => path.startsWith(`${name}/`));
     const data = (path: string) => db.docs.get(path) as Data;
     paths = paths.filter((path) => shape.filters.every(([f, v]) => data(path)[f] === v));
     if (shape.order) {
       const [field, direction] = shape.order;
       const sign = direction === 'asc' ? 1 : -1;
-      paths.sort((a, b) => (data(a)[field] < data(b)[field] ? -sign : sign));
+      const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b ? 1 : 0);
+      paths = paths.filter((path) => data(path)[field] !== undefined);
+      paths.sort((a, b) => sign * (compare(data(a)[field], data(b)[field]) || compare(a, b)));
     }
     const docs = paths.slice(0, shape.max).map((path) => read(path));
     return { docs, empty: docs.length === 0, size: docs.length };

@@ -112,10 +112,12 @@ describe('order notifications', () => {
     expect(sent[0].idempotencyKey).toBe('order-confirmed/ord-abcdef12');
   });
 
-  it('sends a stage update keyed by order and stage, and skips non-notifiable changes', async () => {
+  it('sends a stage update keyed by order, stage and save time, and skips non-notifiable changes', async () => {
     const result = await notifyOrderStatusChange('preparing', order({ status: 'shipped' }), ORIGIN);
     expect(result).toEqual({ sent: true, id: 'email-1' });
-    expect(sent[0].idempotencyKey).toBe('order-status/ord-abcdef12/shipped');
+    expect(sent[0].idempotencyKey).toBe(
+      `order-status/ord-abcdef12/shipped/${order().updatedAt}`
+    );
 
     const skipped = await notifyOrderStatusChange('confirmed', order({ status: 'preparing' }), ORIGIN);
     expect(skipped).toEqual({ sent: false, reason: 'not_notifiable' });

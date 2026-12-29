@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { adminFetch } from '@/lib/admin-client';
 import type { ProductStatusFilter } from '@/lib/admin-products';
+import { replayEdits } from '@/lib/replay-edits';
 import type { LookCacheStats, StudioJob, StudioProduct } from '@/lib/studio-types';
 import type { HomePageConfig } from '@/types/homepage';
 import type { LinoxOrder } from '@/types/orders';
@@ -112,6 +113,10 @@ export function AdminPortal({
   const [conflict, setConflict] = useState<string | null>(null);
   const [loadingLatest, setLoadingLatest] = useState(false);
   const dirty = draft !== published;
+  // Editors are inert while these run, so nothing is changed against a version about to be replaced
+  const editorsLocked = publishing || resetting || loadingLatest;
+  // Edits that still arrive during a publish, such as a finished photo upload
+  const editsDuringSave = useRef<((prev: HomePageConfig) => HomePageConfig)[] | null>(null);
 
   // The Lookbook is saved and published on its own, so it has its own bar
   const [lookbookDirty, setLookbookDirty] = useState(false);
@@ -160,15 +165,16 @@ export function AdminPortal({
     window.location.hash = next;
   };
 
-  const updateDraft = useCallback(
-    (updater: (prev: HomePageConfig) => HomePageConfig) => setDraft(updater),
-    []
-  );
+  const updateDraft = useCallback((updater: (prev: HomePageConfig) => HomePageConfig) => {
+    editsDuringSave.current?.push(updater);
+    setDraft(updater);
+  }, []);
 
   const publish = async (config: HomePageConfig) => {
     if (publishing) return;
     setDraft(config);
     setPublishing(true);
+    editsDuringSave.current = [];
     try {
       const res = await adminFetch(getIdToken, '/api/admin/homepage', {
         method: 'PUT',
@@ -188,8 +194,8 @@ export function AdminPortal({
       const saved = data.config;
       if (!res.ok || !saved) throw new Error(data.message ?? 'Your changes were not published.');
       setPublished(saved);
-      // Edits made while this was sending stay as unpublished changes
-      setDraft((current) => (current === config ? saved : current));
+      // Edits made while this was sending stay as unpublished changes, on top of what was saved
+      setDraft(replayEdits(saved, editsDuringSave.current ?? []));
       setConflict(null);
       router.refresh();
       notify(
@@ -203,6 +209,7 @@ export function AdminPortal({
         'error'
       );
     } finally {
+      editsDuringSave.current = null;
       setPublishing(false);
     }
   };
@@ -339,32 +346,34 @@ export function AdminPortal({
               onNotify={notify}
             />
           )}
-          {section === 'products' && (
-            <ProductsManager
-              draft={draft}
-              dirty={dirty}
-              publishing={publishing}
-              status={productStatus}
-              onStatusChange={setProductStatus}
-              startAdding={startAdding}
-              onAddingHandled={() => setStartAdding(false)}
-              onChange={setDraft}
-              onPublish={(next) => void publish(next)}
-              onNotify={notify}
-            />
-          )}
-          {section === 'looks' && (
-            <LooksEditor draft={draft} updateDraft={updateDraft} onNotify={notify} />
-          )}
-          {section === 'text' && (
-            <StoreTextEditor
-              draft={draft}
-              updateDraft={updateDraft}
-              busy={publishing || resetting}
-              onReset={() => void resetStore()}
-            />
-          )}
-          {section === 'delivery' && <DeliveryEditor draft={draft} updateDraft={updateDraft} />}
+          <div inert={editorsLocked}>
+            {section === 'products' && (
+              <ProductsManager
+                draft={draft}
+                dirty={dirty}
+                publishing={publishing}
+                status={productStatus}
+                onStatusChange={setProductStatus}
+                startAdding={startAdding}
+                onAddingHandled={() => setStartAdding(false)}
+                onChange={setDraft}
+                onPublish={(next) => void publish(next)}
+                onNotify={notify}
+              />
+            )}
+            {section === 'looks' && (
+              <LooksEditor draft={draft} updateDraft={updateDraft} onNotify={notify} />
+            )}
+            {section === 'text' && (
+              <StoreTextEditor
+                draft={draft}
+                updateDraft={updateDraft}
+                busy={publishing || resetting}
+                onReset={() => void resetStore()}
+              />
+            )}
+            {section === 'delivery' && <DeliveryEditor draft={draft} updateDraft={updateDraft} />}
+          </div>
           {/* Stays mounted once opened, so photo processing keeps updating in the background */}
           {studioVisited && (
             <div hidden={section !== 'studio'}>

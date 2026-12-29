@@ -253,7 +253,7 @@ export function LookbookManager({ active, homepage, onDirtyChange, onNotify }: L
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            if (!saving) void addPhotos([...e.dataTransfer.files]);
+            if (!saving && !loadingLatest) void addPhotos([...e.dataTransfer.files]);
           }}
         >
           <span className="adm-dropzone-icon" aria-hidden="true">

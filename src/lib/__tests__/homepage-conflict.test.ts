@@ -51,8 +51,10 @@ vi.mock('@/lib/firebase-admin', () => {
 });
 
 import { getHomePageConfig, HOMEPAGE_DOC_PATH, saveHomePageConfig, updateHomePageConfig } from '@/lib/homepage-store';
+import { replayEdits } from '@/lib/replay-edits';
 import { getLookbookConfig, LOOKBOOK_DOC_PATH, saveLookbookConfig } from '@/lib/lookbook-store';
 import { settlePaidOrderStock } from '@/lib/stock';
+import type { HomePageConfig } from '@/types/homepage';
 import type { LinoxOrder } from '@/types/orders';
 
 const OPENED = '2026-01-01T00:00:00.000Z';
@@ -193,6 +195,40 @@ describe('stale saves', () => {
       return current;
     }, 'ai');
     expect(next.shelfProducts.caps[0].price).toBe(50000);
+  });
+
+  it('lets only one of two simultaneous saves from the same version through', async () => {
+    seed();
+    const opened = await getHomePageConfig();
+    const save = () => saveHomePageConfig(opened, undefined, { baseUpdatedAt: opened.updatedAt });
+    const results = await Promise.allSettled([save(), save()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toMatchObject([
+      { reason: { code: 'STALE_SAVE' } },
+    ]);
+  });
+
+  it('keeps a linked price when an edit lands while the price is being published', async () => {
+    seed();
+    const opened = await getHomePageConfig();
+    const sent = structuredClone(opened);
+    sent.railCategories.shirts.items[0].price = '₦50,000';
+    const { config: saved } = await saveHomePageConfig(sent, undefined, {
+      baseUpdatedAt: opened.updatedAt,
+    });
+    const lateEdit = (prev: HomePageConfig): HomePageConfig => ({
+      ...prev,
+      announcement: { ...prev.announcement, message: 'Late banner' },
+    });
+
+    const draft = replayEdits(saved, [lateEdit]);
+    const { config } = await saveHomePageConfig(draft, undefined, {
+      baseUpdatedAt: saved.updatedAt,
+    });
+
+    expect(config.railCategories.shirts.items[0].price).toBe('₦50,000');
+    expect(config.shelfProducts.caps[0].price).toBe(50000);
+    expect(config.announcement.message).toBe('Late banner');
   });
 
   it('refuses a lookbook save based on an older edit', async () => {

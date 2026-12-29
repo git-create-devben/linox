@@ -28,9 +28,21 @@ export function mentionsContact(text: string, contact: Contact): boolean {
   );
 }
 
-/** Dates, order numbers and naira amounts are long numbers, but not phone numbers. */
-const withoutStoreNumbers = (text: string) =>
-  text.replace(/\d{4}-\d{2}-\d{2}|LNX-\d{4}-\d{6}|₦\d{1,3}(?:,\d{3})+/g, ' ');
+/**
+ * Dates, order numbers and naira amounts are long numbers, but not phone numbers. Each must be a
+ * whole number: a phone number can begin like any of them.
+ */
+const STORE_NUMBER_RE = new RegExp(
+  [
+    '(?<!\\d[-./]?)20\\d{2}-[01]\\d-[0-3]\\d',
+    'LNX-\\d{4}-\\d{6}',
+    '(?:₦|\\bNGN) ?(?:[1-9]\\d{0,2}(?:,\\d{3}){1,3}|[1-9]\\d{0,8})(?:\\.\\d{1,2})?',
+  ]
+    .map((pattern) => `${pattern}(?![-.,/]?\\d)`)
+    .join('|'),
+  'gi'
+);
+const withoutStoreNumbers = (text: string) => plainText(text).replace(STORE_NUMBER_RE, ' ');
 
 /** Anyone's email or phone in a sentence that may also hold dates, order numbers and amounts. */
 export const holdsAnyContact = (text: string) => holdsContactDetails(withoutStoreNumbers(text));

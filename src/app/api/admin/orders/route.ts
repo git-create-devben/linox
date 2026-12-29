@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
-import { createOrder, listAllOrders } from '@/lib/orders-store';
+import { saveOfflineOrder } from '@/lib/admin-actions/orders';
+import { listAllOrders } from '@/lib/orders-store';
 import type { OrderItem } from '@/types/orders';
 
 export const runtime = 'nodejs';
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const order = await createOrder({
+    const order = await saveOfflineOrder({
       userId: null,
       customerName,
       customerEmail,
@@ -77,7 +78,6 @@ export async function POST(req: Request) {
       estimatedDelivery:
         typeof body.estimatedDelivery === 'string' ? body.estimatedDelivery : undefined,
       initialNote: typeof body.initialNote === 'string' ? body.initialNote : undefined,
-      paymentStatus: 'paid',
     });
 
     return NextResponse.json({ order }, { status: 201 });

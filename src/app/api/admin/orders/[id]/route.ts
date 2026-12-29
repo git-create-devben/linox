@@ -1,12 +1,8 @@
 import { NextResponse } from 'next/server';
 import { verifyAdminRequest } from '@/lib/admin-auth';
+import { saveOrderChange } from '@/lib/admin-actions/orders';
 import { resolveAppOrigin } from '@/lib/app-origin';
-import { notifyOrderStatusChange } from '@/lib/email/order-notifications';
-import {
-  getOrderById,
-  updateOrderTracking,
-  type UpdateOrderTrackingInput,
-} from '@/lib/orders-store';
+import type { UpdateOrderTrackingInput } from '@/lib/orders-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,17 +25,15 @@ export async function PATCH(
       );
     }
 
-    const previous = await getOrderById(id);
-    const order = previous ? await updateOrderTracking(id, body) : null;
-    if (!previous || !order) {
+    const saved = await saveOrderChange(id, body, resolveAppOrigin(req.url));
+    if (!saved) {
       return NextResponse.json(
         { error: 'ORDER_NOT_FOUND', message: 'Order not found.' },
         { status: 404 }
       );
     }
-    await notifyOrderStatusChange(previous.status, order, resolveAppOrigin(req.url));
 
-    return NextResponse.json({ order });
+    return NextResponse.json({ order: saved.order });
   } catch (err) {
     console.error('[LINOX Admin Orders] Failed to update order:', err);
     return NextResponse.json(

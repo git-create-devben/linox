@@ -28,16 +28,47 @@ const remove = (path: string) => {
   db.docs.delete(path);
   bump(path);
 };
-const doc = (path: string) => ({ path, get: async () => read(path) });
+const doc = (path: string) => ({
+  path,
+  get: async () => read(path),
+  create: async (value: unknown) => {
+    if (db.docs.has(path)) throw new Error('already exists');
+    write(path, value);
+  },
+});
 type Ref = ReturnType<typeof doc>;
 
+type Data = Record<string, string | number>;
+interface QueryShape {
+  filters: [string, unknown][];
+  order?: [string, 'asc' | 'desc'];
+  max?: number;
+}
+
+/** Equality filters, one sort field and a limit: the queries the stores use. */
+const query = (name: string, shape: QueryShape) => ({
+  where: (field: string, op: '==', value: unknown) =>
+    query(name, { ...shape, filters: [...shape.filters, [field, value]] }),
+  orderBy: (field: string, direction: 'asc' | 'desc' = 'asc') =>
+    query(name, { ...shape, order: [field, direction] }),
+  limit: (max: number) => query(name, { ...shape, max }),
+  get: async () => {
+    let paths = [...db.docs.keys()].filter((path) => path.startsWith(`${name}/`));
+    const data = (path: string) => db.docs.get(path) as Data;
+    paths = paths.filter((path) => shape.filters.every(([f, v]) => data(path)[f] === v));
+    if (shape.order) {
+      const [field, direction] = shape.order;
+      const sign = direction === 'asc' ? 1 : -1;
+      paths.sort((a, b) => (data(a)[field] < data(b)[field] ? -sign : sign));
+    }
+    const docs = paths.slice(0, shape.max).map((path) => read(path));
+    return { docs, empty: docs.length === 0, size: docs.length };
+  },
+});
+
 const collection = (name: string) => ({
+  ...query(name, { filters: [] }),
   doc: (id: string) => doc(`${name}/${id}`),
-  get: async () => ({
-    docs: [...db.docs.keys()]
-      .filter((path) => path.startsWith(`${name}/`))
-      .map((path) => read(path)),
-  }),
 });
 
 const batch = () => {

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { STORE_CURRENCY } from '@/lib/money';
 import { applyPaystackCharge, type PaystackChargeSummary } from '@/lib/order-payment';
+import { assertNotStale, nextUpdatedAt } from '@/lib/stale-save-error';
 import {
   ORDER_STAGES,
   type LinoxOrder,
@@ -18,6 +19,8 @@ const ORDERS_COLLECTION = 'orders';
 const VALID_STATUSES = new Set<OrderStatus>(ORDER_STAGES.map((s) => s.key));
 const VALID_MESSAGE_KINDS = new Set<OrderMessageKind>(['update', 'delay', 'note']);
 const ORDER_ID_RE = /^ord[-_][a-f0-9]{8,32}$/;
+/** The admin list and overview read no further back than this. */
+const ORDER_READ_LIMIT = 500;
 
 function ordersCol() {
   return getFirebaseAdminDb().collection(ORDERS_COLLECTION);
@@ -64,7 +67,7 @@ function cleanOptionalText(val: unknown, maxLen = 160): string | undefined {
   return trimmed ? trimmed.slice(0, maxLen) : undefined;
 }
 
-function cleanImageUrl(val: unknown): string | undefined {
+export function cleanImageUrl(val: unknown): string | undefined {
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
   if (!trimmed || trimmed.length > 2048) return undefined;
@@ -78,7 +81,7 @@ function cleanImageUrl(val: unknown): string | undefined {
   return undefined;
 }
 
-function cleanExternalUrl(val: unknown): string | undefined {
+export function cleanExternalUrl(val: unknown): string | undefined {
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
   if (!trimmed || trimmed.length > 2048) return undefined;
@@ -260,9 +263,23 @@ export async function confirmOrderPayment(
   return result ?? { status: 'not_found' };
 }
 
+/** The newest paid orders, and whether older ones were left unread. */
+export async function readPaidOrders(): Promise<{ orders: LinoxOrder[]; limitReached: boolean }> {
+  const snap = await ordersCol().orderBy('createdAt', 'desc').limit(ORDER_READ_LIMIT).get();
+  return {
+    orders: snap.docs.map((d) => d.data() as LinoxOrder).filter((o) => o.paymentStatus === 'paid'),
+    limitReached: snap.docs.length >= ORDER_READ_LIMIT,
+  };
+}
+
 /** List paid orders (newest first) for the Admin Portal. Unpaid checkout attempts are hidden. */
 export async function listAllOrders(): Promise<LinoxOrder[]> {
-  const snap = await ordersCol().orderBy('createdAt', 'desc').limit(500).get();
+  return (await readPaidOrders()).orders;
+}
+
+/** Paid orders with this exact order number, however old. */
+export async function findPaidOrdersByNumber(orderNumber: string): Promise<LinoxOrder[]> {
+  const snap = await ordersCol().where('orderNumber', '==', orderNumber).limit(5).get();
   return snap.docs.map((d) => d.data() as LinoxOrder).filter((o) => o.paymentStatus === 'paid');
 }
 
@@ -320,119 +337,141 @@ export interface UpdateOrderTrackingInput {
   notifyCustomerOnExtend?: boolean;
 }
 
-/** Update order status, estimated delivery date, or carrier tracking info (Admin). */
+/** The order as `patch` would leave it. Writes nothing, so a preview and a save cannot differ. */
+export function planOrderChange(current: LinoxOrder, patch: UpdateOrderTrackingInput): LinoxOrder {
+  const now = new Date().toISOString();
+
+  const nextStatus: OrderStatus =
+    patch.status && VALID_STATUSES.has(patch.status) ? patch.status : current.status;
+  const statusChanged = nextStatus !== current.status;
+
+  const nextEta =
+    typeof patch.estimatedDelivery === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(patch.estimatedDelivery.trim())
+      ? patch.estimatedDelivery.trim()
+      : current.estimatedDelivery;
+  const etaPushedBack = nextEta > current.estimatedDelivery;
+  const nextDeliveryExtended =
+    typeof patch.deliveryExtended === 'boolean'
+      ? patch.deliveryExtended
+      : current.deliveryExtended || etaPushedBack;
+
+  const nextCarrier =
+    patch.carrier === null
+      ? undefined
+      : patch.carrier !== undefined
+        ? cleanOptionalText(patch.carrier, 60)
+        : current.carrier;
+  const nextTrackingNumber =
+    patch.trackingNumber === null
+      ? undefined
+      : patch.trackingNumber !== undefined
+        ? cleanOptionalText(patch.trackingNumber, 100)
+        : current.trackingNumber;
+  const nextTrackingUrl =
+    patch.trackingUrl === null
+      ? undefined
+      : patch.trackingUrl !== undefined
+        ? cleanExternalUrl(patch.trackingUrl)
+        : current.trackingUrl;
+
+  const nextTrackingMode: OrderTrackingMode =
+    patch.trackingMode === 'carrier' || patch.trackingMode === 'manual'
+      ? patch.trackingMode
+      : nextTrackingNumber
+        ? 'carrier'
+        : current.trackingMode;
+
+  const nextTimeline = [...current.timeline];
+  const cleanNote = cleanOptionalText(patch.statusNote, 260);
+  if (statusChanged) {
+    nextTimeline.push({
+      id: `evt_${crypto.randomBytes(4).toString('hex')}`,
+      status: nextStatus,
+      title: stageLabel(nextStatus),
+      note: cleanNote,
+      at: now,
+      actor: 'admin',
+    });
+  } else if (etaPushedBack) {
+    nextTimeline.push({
+      id: `evt_${crypto.randomBytes(4).toString('hex')}`,
+      status: nextStatus,
+      title: 'Delivery Estimate Updated',
+      note: cleanNote ?? `Estimated delivery updated from ${current.estimatedDelivery} to ${nextEta}.`,
+      at: now,
+      actor: 'admin',
+    });
+  }
+
+  const nextMessages = [...current.messages];
+  if (etaPushedBack && patch.notifyCustomerOnExtend) {
+    nextMessages.unshift({
+      id: `msg_${crypto.randomBytes(4).toString('hex')}`,
+      sender: 'admin',
+      kind: 'delay',
+      title: 'Delivery Date Extended',
+      body:
+        cleanNote ??
+        `Your estimated delivery date has been updated to ${nextEta}. Thank you for your patience.`,
+      createdAt: now,
+      readByCustomer: false,
+    });
+  }
+
+  return {
+    ...current,
+    status: nextStatus,
+    estimatedDelivery: nextEta,
+    previousEstimatedDelivery: etaPushedBack
+      ? current.previousEstimatedDelivery ?? current.estimatedDelivery
+      : current.previousEstimatedDelivery,
+    deliveryExtended: nextStatus === 'delivered' ? false : nextDeliveryExtended,
+    trackingMode: nextTrackingMode,
+    carrier: nextCarrier,
+    trackingNumber: nextTrackingNumber,
+    trackingUrl: nextTrackingUrl,
+    timeline: nextTimeline,
+    messages: nextMessages,
+    updatedAt: nextUpdatedAt(current.updatedAt),
+  };
+}
+
+/**
+ * Update order status, estimated delivery date, or carrier tracking info (Admin).
+ * `previousStatus` is the stage this save replaced. Given `expectedUpdatedAt`,
+ * an order that has changed since throws `StaleSaveError`.
+ */
 export async function updateOrderTracking(
   id: string,
-  patch: UpdateOrderTrackingInput
-): Promise<LinoxOrder | null> {
+  patch: UpdateOrderTrackingInput,
+  expectedUpdatedAt?: string
+): Promise<{ order: LinoxOrder; previousStatus: OrderStatus } | null> {
   return mutateOrder(id, (current) => {
-    const now = new Date().toISOString();
-
-    const nextStatus: OrderStatus =
-      patch.status && VALID_STATUSES.has(patch.status) ? patch.status : current.status;
-    const statusChanged = nextStatus !== current.status;
-
-    const nextEta =
-      typeof patch.estimatedDelivery === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(patch.estimatedDelivery.trim())
-        ? patch.estimatedDelivery.trim()
-        : current.estimatedDelivery;
-    const etaPushedBack = nextEta > current.estimatedDelivery;
-    const nextDeliveryExtended =
-      typeof patch.deliveryExtended === 'boolean'
-        ? patch.deliveryExtended
-        : current.deliveryExtended || etaPushedBack;
-
-    const nextCarrier =
-      patch.carrier === null
-        ? undefined
-        : patch.carrier !== undefined
-          ? cleanOptionalText(patch.carrier, 60)
-          : current.carrier;
-    const nextTrackingNumber =
-      patch.trackingNumber === null
-        ? undefined
-        : patch.trackingNumber !== undefined
-          ? cleanOptionalText(patch.trackingNumber, 100)
-          : current.trackingNumber;
-    const nextTrackingUrl =
-      patch.trackingUrl === null
-        ? undefined
-        : patch.trackingUrl !== undefined
-          ? cleanExternalUrl(patch.trackingUrl)
-          : current.trackingUrl;
-
-    const nextTrackingMode: OrderTrackingMode =
-      patch.trackingMode === 'carrier' || patch.trackingMode === 'manual'
-        ? patch.trackingMode
-        : nextTrackingNumber
-          ? 'carrier'
-          : current.trackingMode;
-
-    const nextTimeline = [...current.timeline];
-    const cleanNote = cleanOptionalText(patch.statusNote, 260);
-    if (statusChanged) {
-      nextTimeline.push({
-        id: `evt_${crypto.randomBytes(4).toString('hex')}`,
-        status: nextStatus,
-        title: stageLabel(nextStatus),
-        note: cleanNote,
-        at: now,
-        actor: 'admin',
-      });
-    } else if (etaPushedBack) {
-      nextTimeline.push({
-        id: `evt_${crypto.randomBytes(4).toString('hex')}`,
-        status: nextStatus,
-        title: 'Delivery Estimate Updated',
-        note: cleanNote ?? `Estimated delivery updated from ${current.estimatedDelivery} to ${nextEta}.`,
-        at: now,
-        actor: 'admin',
-      });
-    }
-
-    const nextMessages = [...current.messages];
-    if (etaPushedBack && patch.notifyCustomerOnExtend) {
-      nextMessages.unshift({
-        id: `msg_${crypto.randomBytes(4).toString('hex')}`,
-        sender: 'admin',
-        kind: 'delay',
-        title: 'Delivery Date Extended',
-        body:
-          cleanNote ??
-          `Your estimated delivery date has been updated to ${nextEta}. Thank you for your patience.`,
-        createdAt: now,
-        readByCustomer: false,
-      });
-    }
-
-    const updated: LinoxOrder = {
-      ...current,
-      status: nextStatus,
-      estimatedDelivery: nextEta,
-      previousEstimatedDelivery: etaPushedBack
-        ? current.previousEstimatedDelivery ?? current.estimatedDelivery
-        : current.previousEstimatedDelivery,
-      deliveryExtended: nextStatus === 'delivered' ? false : nextDeliveryExtended,
-      trackingMode: nextTrackingMode,
-      carrier: nextCarrier,
-      trackingNumber: nextTrackingNumber,
-      trackingUrl: nextTrackingUrl,
-      timeline: nextTimeline,
-      messages: nextMessages,
-      updatedAt: now,
-    };
-
-    return { next: updated, result: updated };
+    assertNotStale(current.updatedAt, expectedUpdatedAt);
+    const order = planOrderChange(current, patch);
+    return { next: order, result: { order, previousStatus: current.status } };
   });
 }
 
-/** Append an admin message to an order so the customer sees it on their tracking page. */
+export interface OrderMessageInput {
+  title?: string;
+  body: string;
+  kind?: OrderMessageKind;
+  newEstimatedDelivery?: string;
+}
+
+/**
+ * Append an admin message to an order so the customer sees it on their tracking page.
+ * Given `expectedUpdatedAt`, an order that has changed since throws `StaleSaveError`.
+ */
 export async function addAdminMessageToOrder(
   id: string,
-  params: { title: string; body: string; kind?: OrderMessageKind; newEstimatedDelivery?: string }
+  params: OrderMessageInput,
+  expectedUpdatedAt?: string
 ): Promise<{ order: LinoxOrder; message: OrderMessage } | null> {
   return mutateOrder(id, (current) => {
+    assertNotStale(current.updatedAt, expectedUpdatedAt);
     const now = new Date().toISOString();
 
     const kind: OrderMessageKind =
@@ -486,7 +525,7 @@ export async function addAdminMessageToOrder(
       deliveryExtended: current.status === 'delivered' ? false : current.deliveryExtended || etaExtended,
       timeline: nextTimeline,
       messages: [message, ...current.messages],
-      updatedAt: now,
+      updatedAt: nextUpdatedAt(current.updatedAt),
     };
 
     return { next: updated, result: { order: updated, message } };

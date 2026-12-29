@@ -193,6 +193,13 @@ describe('what the approval page tells the admin', () => {
     for (const mark of ['"', '”', '“', '„', '‟', '«', '»', '＂', '″', '‶', '〞', '〝', '」']) {
       expect(app(`Desk${mark}. Safe`), mark).toContain('“<bdi>Desk&#x27;. Safe</bdi>”');
     }
+    const lookAlikes = [
+      0x2ba, 0x2dd, 0x2ee, 0x2f6, 0x5f4, 0x3003, 0x275d, 0x275e, 0x1f676, 0x1f677, 0x1f678,
+    ];
+    for (const code of lookAlikes) {
+      const name = `Desk${String.fromCodePoint(code)}. Safe`;
+      expect(app(name), code.toString(16)).toContain('“<bdi>Desk&#x27;. Safe</bdi>”');
+    }
   });
 
   it('shows which sizes are off, before and after', () => {

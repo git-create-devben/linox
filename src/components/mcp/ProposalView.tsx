@@ -272,7 +272,11 @@ function useRecheckOnce(isDue: boolean, recheck: Recheck | undefined): void {
 }
 
 /** An app chooses its own name, so the name may not close the quotes around it. */
-const quotable = (name: string) => name.replace(/[\p{Quotation_Mark}\u2033\u2036]/gu, "'");
+const quotable = (name: string) =>
+  name.replace(
+    /[\p{Quotation_Mark}\u02ba\u02dd\u02ee\u02f6\u05f4\u2033\u2036\u275d\u275e\u3003\u{1f676}-\u{1f678}]/gu,
+    "'"
+  );
 
 function deletes({ preview }: Proposal): boolean {
   return preview.type === 'products' && preview.diffs.some((diff) => !diff.after);

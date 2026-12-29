@@ -12,6 +12,9 @@ import { isAuthorizedAdminAccount } from '@/lib/session';
 import type { AuthProviderKind } from '@/types/auth';
 
 const LAST_USED_INTERVAL_MS = 5 * 60 * 1000;
+/** How long an expired code is kept, so that a late second use is still noticed. */
+const EXPIRED_CODE_KEPT_MS = 60 * 60 * 1000;
+const CLEAN_UP_LIMIT = 20;
 
 /** One approved connection between an admin and an AI app. */
 export interface McpGrant {
@@ -48,10 +51,14 @@ interface CreateCodeInput {
 interface UnusedCode extends CreateCodeInput {
   expiresAt: number;
 }
-/** What is left of a code after its first exchange: enough to notice a second one. */
+/** What is left of a code after its first exchange: enough to judge a second one. */
 interface SpentCode {
   usedAt: number;
+  /** The call that spent it. See `exchangeCode`. */
+  attemptId: string;
   expiresAt: number;
+  clientId: string;
+  codeChallenge: string;
   grantId: string | null;
 }
 
@@ -60,7 +67,14 @@ interface TokenRecord {
   kind: 'access' | 'refresh';
   resource: string;
   expiresAt: number;
+  /** Set together when a refresh token is retired. */
   usedAt?: number;
+  attemptId?: string;
+}
+
+interface TokenSecrets {
+  accessToken: string;
+  refreshToken: string;
 }
 
 // Server-only collections (the Firestore catch-all rule denies clients). Codes and tokens are
@@ -75,6 +89,27 @@ const createSecret = () => randomBytes(32).toString('base64url');
 /** The same words for every cause, so a refusal does not tell a thief what to fix. */
 const refusal = () =>
   new OAuthError('invalid_grant', 'This sign-in is no longer valid. Connect the app again.');
+
+/**
+ * Delete a few records whose expiry is at or before `cutoff`. An expiry never changes, so a live
+ * record cannot be picked. Failing here must not cost the admin a sign-in that already worked.
+ */
+async function deleteExpired(collection: 'mcp_codes' | 'mcp_tokens', cutoff: number) {
+  try {
+    const db = getFirebaseAdminDb();
+    const expired = await db
+      .collection(collection)
+      .where('expiresAt', '<=', cutoff)
+      .limit(CLEAN_UP_LIMIT)
+      .get();
+    if (expired.empty) return;
+    const batch = db.batch();
+    for (const doc of expired.docs) batch.delete(doc.ref);
+    await batch.commit();
+  } catch {
+    console.error(`[LINOX MCP] Could not delete expired records from ${collection}.`);
+  }
+}
 
 /** Remember what the admin approved, for the app to exchange within 60 seconds. */
 export async function createCode(input: CreateCodeInput): Promise<string> {
@@ -91,6 +126,7 @@ export async function createCode(input: CreateCodeInput): Promise<string> {
   };
   const code = createSecret();
   await codeRef(code).create(record);
+  await deleteExpired('mcp_codes', Date.now() - EXPIRED_CODE_KEPT_MS);
   return code;
 }
 
@@ -101,10 +137,24 @@ function matchesChallenge(verifier: string, challenge: string): boolean {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-/** Write a new pair for a connection. Call it after every read in the transaction. */
-function issueTokens(tx: Transaction, grant: McpGrant, resource: string, now: number): TokenPair {
-  const accessToken = createSecret();
-  const refreshToken = createSecret();
+const createTokens = (): TokenSecrets => ({
+  accessToken: createSecret(),
+  refreshToken: createSecret(),
+});
+const toPair = (tokens: TokenSecrets, grant: McpGrant): TokenPair => ({
+  ...tokens,
+  expiresIn: ACCESS_TOKEN_LIFETIME_SECONDS,
+  scopes: grant.scopes,
+});
+
+/** Store a new pair for a connection. Call it after every read in the transaction. */
+function saveTokens(
+  tx: Transaction,
+  tokens: TokenSecrets,
+  grant: McpGrant,
+  resource: string,
+  now: number
+): TokenPair {
   const shared = { grantId: grant.id, resource };
   const access: TokenRecord = {
     ...shared,
@@ -116,14 +166,9 @@ function issueTokens(tx: Transaction, grant: McpGrant, resource: string, now: nu
     kind: 'refresh',
     expiresAt: now + REFRESH_TOKEN_LIFETIME_MS,
   };
-  tx.set(tokenRef(accessToken), access);
-  tx.set(tokenRef(refreshToken), refresh);
-  return {
-    accessToken,
-    refreshToken,
-    expiresIn: ACCESS_TOKEN_LIFETIME_SECONDS,
-    scopes: grant.scopes,
-  };
+  tx.set(tokenRef(tokens.accessToken), access);
+  tx.set(tokenRef(tokens.refreshToken), refresh);
+  return toPair(tokens, grant);
 }
 
 async function readGrant(tx: Transaction, id: string): Promise<McpGrant | null> {
@@ -139,16 +184,24 @@ function endGrant(tx: Transaction, grant: McpGrant | null, now: number): void {
 
 /**
  * Swap a code for the first pair of tokens and create the connection. The first attempt spends the
- * code, right or wrong. Any later attempt means the code leaked, so the connection is ended.
+ * code, right or wrong. A later one with the right client and verifier ends the connection; any
+ * other is only refused, so a leaked code cannot disconnect the admin (OAuth 2.1, section 7.5.3).
+ *
+ * If a commit is saved but its reply is lost, Firestore may run the callback again. The attempt id
+ * lets it recognise its own work and give the same answer instead of seeing a second use.
  */
 export async function exchangeCode(input: {
   code: string;
   clientId: string;
-  redirectUri: string;
+  /** OAuth 2.1 apps leave this out; PKCE then ties the code to the app that asked for it. */
+  redirectUri?: string;
   codeVerifier: string;
   resource: string;
 }): Promise<TokenPair> {
   const ref = codeRef(input.code);
+  const attemptId = randomUUID();
+  const newGrantId = randomUUID();
+  const tokens = createTokens();
   // A refusal is returned, not thrown: throwing here would undo the writes that go with it.
   const pair = await getFirebaseAdminDb().runTransaction<TokenPair | null>(async (tx) => {
     const now = Date.now();
@@ -156,33 +209,45 @@ export async function exchangeCode(input: {
     if (!snap.exists) return null;
     const record = snap.data() as UnusedCode | SpentCode;
     if ('usedAt' in record) {
-      if (record.grantId) endGrant(tx, await readGrant(tx, record.grantId), now);
+      const grant = record.grantId ? await readGrant(tx, record.grantId) : null;
+      if (record.attemptId === attemptId) return grant && toPair(tokens, grant);
+      const isReuse =
+        input.clientId === record.clientId &&
+        matchesChallenge(input.codeVerifier, record.codeChallenge);
+      if (isReuse) endGrant(tx, grant, now);
       return null;
     }
 
     const valid =
       now < record.expiresAt &&
       input.clientId === record.grant.clientId &&
-      input.redirectUri === record.redirectUri &&
+      (input.redirectUri === undefined || input.redirectUri === record.redirectUri) &&
       input.resource === record.resource &&
       matchesChallenge(input.codeVerifier, record.codeChallenge);
-    const grantId = valid ? randomUUID() : null;
-    const spent: SpentCode = { usedAt: now, expiresAt: record.expiresAt, grantId };
+    const spent: SpentCode = {
+      usedAt: now,
+      attemptId,
+      expiresAt: record.expiresAt,
+      clientId: record.grant.clientId,
+      codeChallenge: record.codeChallenge,
+      grantId: valid ? newGrantId : null,
+    };
     tx.set(ref, spent);
-    if (!grantId) return null;
+    if (!valid) return null;
 
     const createdAt = new Date(now).toISOString();
     const grant: McpGrant = {
       ...record.grant,
-      id: grantId,
+      id: newGrantId,
       uiSupported: false,
       createdAt,
       lastUsedAt: createdAt,
     };
-    tx.set(grantRef(grantId), grant);
-    return issueTokens(tx, grant, record.resource, now);
+    tx.set(grantRef(newGrantId), grant);
+    return saveTokens(tx, tokens, grant, record.resource, now);
   });
   if (!pair) throw refusal();
+  await deleteExpired('mcp_tokens', Date.now());
   return pair;
 }
 
@@ -215,14 +280,13 @@ async function getActiveGrant(id: string): Promise<McpGrant | null> {
 
 /**
  * Swap a refresh token for a new pair. Each one works once: a second use means it was copied, so
- * the connection is ended.
+ * the connection is ended. The attempt id works as in `exchangeCode`.
  */
 export async function refreshTokens(input: {
   refreshToken: string;
   clientId: string;
   resource: string;
 }): Promise<TokenPair> {
-  const db = getFirebaseAdminDb();
   const ref = tokenRef(input.refreshToken);
 
   // The account check is a network call, so it is made before the transaction. A token already
@@ -235,7 +299,9 @@ export async function refreshTokens(input: {
     if (!grant || !(await isLiveAdmin(grant))) throw refusal();
   }
 
-  const pair = await db.runTransaction<TokenPair | null>(async (tx) => {
+  const attemptId = randomUUID();
+  const tokens = createTokens();
+  const pair = await getFirebaseAdminDb().runTransaction<TokenPair | null>(async (tx) => {
     const now = Date.now();
     const snap = await tx.get(ref);
     if (!snap.exists) return null;
@@ -249,21 +315,18 @@ export async function refreshTokens(input: {
     ) {
       return null;
     }
+    if (record.attemptId === attemptId) return toPair(tokens, grant);
     if (record.usedAt !== undefined) {
       endGrant(tx, grant, now);
       return null;
     }
     if (grant.revokedAt || now >= record.expiresAt) return null;
 
-    // Filtered here because Firestore would need a composite index to do it.
-    const records = await tx.get(db.collection('mcp_tokens').where('grantId', '==', grant.id));
-    for (const old of records.docs) {
-      if ((old.data() as TokenRecord).expiresAt <= now) tx.delete(old.ref);
-    }
-    tx.set(ref, { ...record, usedAt: now });
-    return issueTokens(tx, grant, record.resource, now);
+    tx.set(ref, { ...record, usedAt: now, attemptId });
+    return saveTokens(tx, tokens, grant, record.resource, now);
   });
   if (!pair) throw refusal();
+  await deleteExpired('mcp_tokens', Date.now());
   return pair;
 }
 

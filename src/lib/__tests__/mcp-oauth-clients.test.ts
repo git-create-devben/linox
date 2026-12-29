@@ -63,7 +63,13 @@ vi.mock('node:https', async (importOriginal) => {
 
 import { createServer } from 'node:https';
 import { OAuthError } from '@/lib/mcp/errors';
-import { isRedirectAllowed, registerClient, resolveClient } from '@/lib/mcp/oauth-clients';
+import {
+  isRedirectAllowed,
+  redirectDestination,
+  registerClient,
+  registrationResponse,
+  resolveClient,
+} from '@/lib/mcp/oauth-clients';
 import type { OAuthClient } from '@/lib/mcp/oauth-clients';
 import { safeFetchJson } from '@/lib/mcp/safe-fetch';
 
@@ -378,7 +384,7 @@ describe('registration', () => {
     expect(first).toEqual({
       clientId: first.clientId,
       name: 'Desk Helper',
-      host: 'desk.example',
+      host: null,
       redirectUris: ['https://desk.example/callback'],
     });
     expect(await resolveClient(first.clientId)).toEqual(first);
@@ -430,16 +436,35 @@ describe('registration', () => {
     }
   });
 
-  it('shows where the first redirect goes', async () => {
-    const hostOf = async (uri: string) =>
-      (await registerClient(registration({ redirect_uris: [uri, 'https://second.example/'] }))).host;
-    expect(await hostOf('http://localhost:3000/cb')).toBe('localhost:3000');
-    expect(await hostOf('cursor://anysphere.cursor-mcp/cb')).toBe('anysphere.cursor-mcp');
-    expect(await hostOf('com.desk.app:/cb')).toBe('com.desk.app:');
+  it('never names an app after an address nobody verified', async () => {
+    const uris = ['https://claude.ai/cb', 'https://evil.example/cb'];
+    const client = await registerClient(
+      registration({ client_name: undefined, redirect_uris: uris })
+    );
+    expect(client).toMatchObject({ host: null, name: 'Unnamed app' });
+    expect(await resolveClient(client.clientId)).toEqual(client);
+    expect(db.docs.get(`mcp_clients/${client.clientId}`)).not.toHaveProperty('host');
+    expect(isRedirectAllowed(client, uris[1])).toBe(true);
+    expect(redirectDestination(uris[1])).toBe('https://evil.example');
   });
 
-  it('accepts only public clients', async () => {
-    for (const method of ['client_secret_basic', 'client_secret_post', undefined, null]) {
+  it('registers an app that wants a secret, or names no method, as a public client', async () => {
+    const methods = ['none', undefined, 'client_secret_basic', 'client_secret_post', 'client_secret_jwt'];
+    for (const method of methods) {
+      const client = await registerClient(registration({ token_endpoint_auth_method: method }));
+      expect(registrationResponse(client), String(method)).toEqual({
+        client_id: client.clientId,
+        client_name: 'Desk Helper',
+        redirect_uris: ['https://desk.example/callback'],
+        token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+      });
+    }
+  });
+
+  it('refuses any other sign-in method', async () => {
+    for (const method of ['private_key_jwt', 'tls_client_auth', 'NONE', '', null, 7, ['none']]) {
       await refuses({ token_endpoint_auth_method: method });
     }
   });
@@ -457,6 +482,24 @@ describe('registration', () => {
     for (const body of [null, [], 'text', undefined]) {
       await expect(registerClient(body)).rejects.toBeInstanceOf(OAuthError);
     }
+  });
+});
+
+describe('redirectDestination', () => {
+  it.each([
+    ['https://desk.example/cb?a=1', 'https://desk.example'],
+    ['https://desk.example:443/cb', 'https://desk.example'],
+    ['https://desk.example:8443/cb', 'https://desk.example:8443'],
+    ['https://xn--80ak6aa92e.com/cb', 'https://xn--80ak6aa92e.com'],
+    ['http://localhost:51004/cb', 'this computer (localhost:51004)'],
+    ['http://127.0.0.1/cb', 'this computer (127.0.0.1)'],
+    ['http://[::1]:3000/cb', 'this computer ([::1]:3000)'],
+    ['https://localhost.evil.example/cb', 'https://localhost.evil.example'],
+    ['cursor://anysphere.cursor-mcp/oauth/callback?x=1', 'cursor://anysphere.cursor-mcp/oauth/callback'],
+    ['evil://claude.ai/cb', 'evil://claude.ai/cb'],
+    ['com.desk.app:/cb?x=1', 'com.desk.app:/cb'],
+  ])('%s is shown as %s', (uri, shown) => {
+    expect(redirectDestination(uri)).toBe(shown);
   });
 });
 

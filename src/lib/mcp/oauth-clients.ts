@@ -13,10 +13,10 @@ const MAX_NAME_LENGTH = 80;
 
 export interface OAuthClient {
   clientId: string;
-  /** Chosen by the app. For a registered client nobody has verified it. */
+  /** Chosen by the app. */
   name: string;
-  /** The metadata address's host, or the host of a registered client's first redirect. */
-  host: string;
+  /** The metadata address's host, or null for a registered client: nobody verified who it is. */
+  host: string | null;
   redirectUris: string[];
 }
 
@@ -61,8 +61,8 @@ function isPlainName(name: unknown): name is string {
 const isObject = (value: unknown): value is Metadata =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Check the fields both kinds of client share. `host` defaults to the first redirect's host. */
-function readClient(clientId: string, metadata: Metadata, metadataHost?: string): OAuthClient {
+/** Check the fields both kinds of client share. */
+function readClient(clientId: string, metadata: Metadata, host: string | null): OAuthClient {
   const { redirect_uris: redirectUris, client_name: clientName } = metadata;
   if (
     !Array.isArray(redirectUris) ||
@@ -78,9 +78,9 @@ function readClient(clientId: string, metadata: Metadata, metadataHost?: string)
       `The app name must be plain text of up to ${MAX_NAME_LENGTH} characters.`
     );
   }
-  const first = new URL(redirectUris[0]);
-  const host = metadataHost ?? (first.host || first.protocol);
-  return { clientId, name: clientName?.trim() ?? host, host, redirectUris: [...redirectUris] };
+  // Never fall back to a redirect's host: an app may list a trusted site it does not own.
+  const name = clientName?.trim() ?? host ?? 'Unnamed app';
+  return { clientId, name, host, redirectUris: [...redirectUris] };
 }
 
 /**
@@ -116,8 +116,8 @@ export async function resolveClient(clientId: string): Promise<OAuthClient | nul
   if (REGISTERED_ID.test(clientId)) {
     const snap = await getFirebaseAdminDb().collection(COLLECTION).doc(clientId).get();
     if (!snap.exists) return null;
-    const { name, host, redirectUris } = snap.data() as OAuthClient;
-    return { clientId, name, host, redirectUris };
+    const { name, redirectUris } = snap.data() as Pick<OAuthClient, 'name' | 'redirectUris'>;
+    return { clientId, name, host: null, redirectUris };
   }
 
   const url = parseMetadataUrl(clientId);
@@ -134,24 +134,45 @@ export async function resolveClient(clientId: string): Promise<OAuthClient | nul
   }
 }
 
-/** Register an app that has no metadata address (RFC 7591). Only public clients are accepted. */
+/** What an app may ask for and still be registered as `none`. Left out, it means a secret too. */
+const REPLACED_METHODS = new Set<unknown>([
+  undefined,
+  'none',
+  'client_secret_basic',
+  'client_secret_post',
+  'client_secret_jwt',
+]);
+
+/**
+ * Register an app that has no metadata address (RFC 7591). Every app becomes a public client, even
+ * one that asked for a secret; `registrationResponse` tells it so.
+ */
 export async function registerClient(body: unknown): Promise<OAuthClient> {
   if (!isObject(body)) {
     throw new OAuthError('invalid_client_metadata', 'The registration must be a JSON object.');
   }
-  // Left out, the method means `client_secret_basic`, so it has to be stated.
-  if (body.token_endpoint_auth_method !== 'none') {
-    throw new OAuthError(
-      'invalid_client_metadata',
-      'Only public clients are accepted: token_endpoint_auth_method must be "none".'
-    );
+  if (!REPLACED_METHODS.has(body.token_endpoint_auth_method)) {
+    throw new OAuthError('invalid_client_metadata', 'token_endpoint_auth_method must be "none".');
   }
-  const client = readClient(`mcp_${randomBytes(32).toString('base64url')}`, body);
+  const client = readClient(`mcp_${randomBytes(32).toString('base64url')}`, body, null);
+  const { clientId, name, redirectUris } = client;
   await getFirebaseAdminDb()
     .collection(COLLECTION)
-    .doc(client.clientId)
-    .create({ ...client, createdAt: new Date().toISOString() });
+    .doc(clientId)
+    .create({ name, redirectUris, createdAt: new Date().toISOString() });
   return client;
+}
+
+/** The registered values, as RFC 7591 wants them returned to the app. */
+export function registrationResponse(client: OAuthClient) {
+  return {
+    client_id: client.clientId,
+    client_name: client.name,
+    redirect_uris: client.redirectUris,
+    token_endpoint_auth_method: 'none',
+    grant_types: ['authorization_code', 'refresh_token'],
+    response_types: ['code'],
+  };
 }
 
 /** Split a loopback redirect around its port. Null for any other address. */
@@ -169,4 +190,16 @@ export function isRedirectAllowed(client: OAuthClient, uri: string): boolean {
   if (client.redirectUris.includes(uri)) return true;
   const wanted = withoutLoopbackPort(uri);
   return wanted !== null && client.redirectUris.some((own) => withoutLoopbackPort(own) === wanted);
+}
+
+/**
+ * Where a redirect hands over access, in words for the consent page. Pass the redirect of the
+ * current request, once `isRedirectAllowed` has accepted it.
+ */
+export function redirectDestination(uri: string): string {
+  const { protocol, hostname, host, origin } = new URL(uri);
+  if (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname)) return `this computer (${host})`;
+  if (protocol === 'https:' || protocol === 'http:') return origin;
+  // The host in an app link proves nothing, so the link is shown with its scheme.
+  return uri.split('?')[0];
 }

@@ -62,7 +62,7 @@ const approve = (over: Partial<McpGrant> = {}, codeChallenge = CHALLENGE) =>
     codeChallenge,
     resource: RESOURCE,
   });
-const exchange = (code: string, over: Record<string, string> = {}) =>
+const exchange = (code: string, over: Partial<Parameters<typeof exchangeCode>[0]> = {}) =>
   exchangeCode({
     code,
     clientId: CLIENT,
@@ -193,14 +193,58 @@ describe('codes', () => {
     expect(await verify(other)).not.toBeNull();
   });
 
-  it('a wrong or late second attempt also ends the connection', async () => {
-    for (const [wait, over] of [[0, { codeVerifier: 'a'.repeat(43) }], [5 * MINUTE, {}]] as const) {
+  it.each([
+    ['verifier', { codeVerifier: 'a'.repeat(43) }],
+    ['client', { clientId: 'https://evil.example/client.json' }],
+  ])('a second use with the wrong %s is refused and leaves the connection alone', async (_name, over) => {
+    const code = await approve();
+    const pair = await exchange(code);
+    await expect(exchange(code, over)).rejects.toMatchObject(INVALID_GRANT);
+    expect(await verify(pair)).not.toBeNull();
+    // The right client and verifier still count as reuse afterwards.
+    await expect(exchange(code)).rejects.toMatchObject(INVALID_GRANT);
+    expect(await verify(pair)).toBeNull();
+  });
+
+  it('notices reuse until 1 hour after the code expired', async () => {
+    const code = await approve();
+    const pair = await exchange(code);
+    after(MINUTE + HOUR - 1);
+    await approve();
+    await expect(exchange(code)).rejects.toMatchObject(INVALID_GRANT);
+    expect(grants()[0].revokedAt).toBeTruthy();
+    await expect(refresh(pair.refreshToken)).rejects.toMatchObject(INVALID_GRANT);
+  });
+
+  it('the redirect may be left out, but must match exactly when given', async () => {
+    await expect(exchange(await approve(), { redirectUri: undefined })).resolves.toBeTruthy();
+    for (const redirectUri of ['', `${REDIRECT}/`]) {
       const code = await approve();
-      const pair = await exchange(code);
-      after(wait);
-      await expect(exchange(code, over)).rejects.toMatchObject(INVALID_GRANT);
-      expect(await verify(pair)).toBeNull();
+      await expect(exchange(code, { redirectUri })).rejects.toMatchObject(INVALID_GRANT);
     }
+    // PKCE still decides when the redirect is missing.
+    const code = await approve();
+    await expect(
+      exchange(code, { redirectUri: undefined, codeVerifier: 'a'.repeat(43) })
+    ).rejects.toMatchObject(INVALID_GRANT);
+  });
+
+  it('gives the same result when the reply to a saved exchange is lost', async () => {
+    const code = await approve();
+    db.loseNextCommitReply = true;
+    const pair = await exchange(code);
+    expect(db.loseNextCommitReply).toBe(false);
+    expect(grants()).toHaveLength(1);
+    expect(paths('mcp_tokens')).toHaveLength(2);
+    expect(pair.scopes).toEqual(['admin:read', 'admin:write']);
+    expect(await verify(pair)).not.toBeNull();
+
+    // A wrong attempt stays wrong, and a separate call is still reuse.
+    const wrong = await approve();
+    db.loseNextCommitReply = true;
+    await expect(exchange(wrong, { clientId: 'other' })).rejects.toMatchObject(INVALID_GRANT);
+    await expect(exchange(code)).rejects.toMatchObject(INVALID_GRANT);
+    expect(await verify(pair)).toBeNull();
   });
 
   it('two exchanges of one code at the same moment give at most one working connection', async () => {
@@ -426,15 +470,69 @@ describe('refresh tokens', () => {
     await expect(refresh(pair.refreshToken)).resolves.toBeTruthy();
   });
 
-  it("deletes only that connection's expired records", async () => {
-    const other = await connect({ uid: 'u2' });
+  it('gives the same result when the reply to a saved refresh is lost', async () => {
     const first = await connect();
-    after(HOUR);
+    db.loseNextCommitReply = true;
+    const second = await refresh(first.refreshToken);
+    expect(db.loseNextCommitReply).toBe(false);
+    expect(paths('mcp_tokens')).toHaveLength(4);
+    expect(await verify(second)).not.toBeNull();
+    await expect(refresh(second.refreshToken)).resolves.toBeTruthy();
+    // A separate call with the old token is still reuse.
+    await expect(refresh(first.refreshToken)).rejects.toMatchObject(INVALID_GRANT);
+    expect(await verify(second)).toBeNull();
+  });
+
+  it('notices reuse right up to the old token\'s own expiry, whatever clean-up runs', async () => {
+    const first = await connect();
     await refresh(first.refreshToken);
-    expect(tokenDoc(first.accessToken)).toBeUndefined();
-    // Retired but not expired: still needed to notice a reuse.
-    expect(tokenDoc(first.refreshToken)).toBeDefined();
-    expect(tokenDoc(other.accessToken)).toBeDefined();
+    after(30 * DAY - 1);
+    await connect({ uid: 'u2' });
+    await expect(refresh(first.refreshToken)).rejects.toMatchObject(INVALID_GRANT);
+    expect(grants()[0].revokedAt).toBeTruthy();
+  });
+});
+
+describe('clean-up', () => {
+  /** Put `count` records in a collection that expire at the given moment. */
+  const seed = (collection: string, name: string, count: number, expiresAt: number) => {
+    for (let i = 0; i < count; i += 1) {
+      db.docs.set(`${collection}/${name}-${i}`, { grantId: 'someone', expiresAt });
+    }
+  };
+  const left = (collection: string, name: string) =>
+    paths(collection).filter((path) => path.startsWith(`${collection}/${name}-`)).length;
+
+  it('creating a token pair deletes up to 20 expired token records and no live one', async () => {
+    seed('mcp_tokens', 'expired', 45, START);
+    seed('mcp_tokens', 'live', 3, START + 1);
+    const pair = await connect();
+    expect(left('mcp_tokens', 'expired')).toBe(25);
+    await refresh(pair.refreshToken);
+    expect(left('mcp_tokens', 'expired')).toBe(5);
+    expect(left('mcp_tokens', 'live')).toBe(3);
+    expect(paths('mcp_tokens')).toHaveLength(5 + 3 + 4);
+  });
+
+  it('creating a code deletes up to 20 codes that expired over an hour ago', async () => {
+    seed('mcp_codes', 'old', 25, START - HOUR);
+    seed('mcp_codes', 'recent', 3, START - HOUR + 1);
+    await approve();
+    expect(left('mcp_codes', 'old')).toBe(5);
+    expect(left('mcp_codes', 'recent')).toBe(3);
+  });
+
+  it('a failed clean-up does not fail the sign-in', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    db.failNextQuery = true;
+    const code = await approve();
+    db.failNextQuery = true;
+    const pair = await exchange(code);
+    db.failNextQuery = true;
+    const next = await refresh(pair.refreshToken);
+    expect(await verify(next)).not.toBeNull();
+    expect(log).toHaveBeenCalledTimes(3);
+    log.mockRestore();
   });
 });
 
@@ -488,6 +586,7 @@ it('no stored document contains a raw token or code', async () => {
   for (const pair of [first, second]) secrets.push(pair.accessToken, pair.refreshToken);
   for (const secret of secrets) expect(stored()).not.toContain(secret);
   expect(Object.keys(tokenDoc(first.refreshToken) ?? {}).sort()).toEqual([
+    'attemptId',
     'expiresAt',
     'grantId',
     'kind',

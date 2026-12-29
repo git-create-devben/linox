@@ -111,7 +111,8 @@ Sales during an edit are already handled: `saveHomePageConfig` runs in a transac
 ### Task 2: Product actions
 
 **Files:**
-- Create: `src/lib/admin-actions/products.ts`
+- Create: `src/lib/admin-actions/products.ts`, `src/lib/admin-actions/errors.ts`, `src/lib/__tests__/helpers/memory-firestore.ts`
+- Modify: `stock.test.ts`, `homepage-conflict.test.ts` and `admin-save-routes.test.ts` to share the in-memory Firestore from that helper, with no change to what they assert
 - Modify: `src/lib/admin-products.ts` (add `setProductDiscount`, `setProductPieces`, `setProductSoldOut`, `setProductSizes`, matching `setProductPrice`)
 - Test: `src/lib/__tests__/admin-actions-products.test.ts`
 
@@ -132,9 +133,16 @@ interface ProductDiff { id: ProductId; name: string; imageUrl?: string; linked: 
   before: ProductSummary; after: ProductSummary | null; fingerprint: string }
 findProducts(input: { query?: string; status?: ProductStatusFilter; limit?: number }): Promise<{ products: ProductSummary[]; total: number }>
 previewProductEdits(edits: ProductEdit[]): Promise<ProductDiff[]>
-applyProductEdits(edits: ProductEdit[], expected: Record<ProductId, string>, actor: string): Promise<{ id: ProductId; ok: boolean; error?: string }[]>
+applyProductEdits(edits: ProductEdit[], expected: Record<ProductId, string>, actor: string): Promise<{ id: ProductId; ok: boolean; code?: string; error?: string }[]>
 class AdminActionError extends Error { code: string } // in src/lib/admin-actions/errors.ts
 ```
+
+Rules:
+- `sizes` means what the size control in `ProductEditorModal.tsx` reads and writes. Pieces and sold out also behave as they do there, including a count of 0 meaning sold out and a new positive count clearing it.
+- Studio products have no sizes: a `sizes` edit gives `UNSUPPORTED_EDIT`. `soldOut: true` sets pieces to 0. `soldOut: false` gives `UNSUPPORTED_EDIT` with the advice to set a piece count.
+- Bad input (values, unknown id, the same id twice, an update that changes nothing) throws `AdminActionError` before any write. Codes: `INVALID_PRICE`, `INVALID_DISCOUNT`, `INVALID_PIECES`, `INVALID_SIZES`, `PRODUCT_NOT_FOUND`, `DUPLICATE_EDIT`, `NOTHING_TO_CHANGE`, `UNSUPPORTED_EDIT`, `AMBIGUOUS_PRODUCT`. Messages are plain words an admin can act on.
+- If two rail items in a category can still share a `spriteIndex` after normalization, `findProducts` lists both and an edit gives `AMBIGUOUS_PRODUCT`.
+- `expected` holds the fingerprint of every product in the preview, linked ones included. When applying, a stale or missing fingerprint fails that product with `STALE_CHANGE`; other products still save. If a product changed only by linking is stale, or the set of linked products differs from the preview, all homepage edits in the call fail, because one price would reach a product nobody approved.
 
 Rail ids use `spriteIndex`, not list position, because positions shift. `fingerprint` is a SHA-256 of the product's editable fields. `linked: true` marks products changed only by price linking.
 
@@ -149,7 +157,8 @@ Rail ids use `spriteIndex`, not list position, because positions shift. `fingerp
   - `refuses to apply when the product changed after the preview` → `STALE_CHANGE`
   - `ignores a change to an unrelated product after the preview`
   - `reports each product when one of three fails`
-  - `applies hide, unhide, sold out, sizes and delete in every source`
+  - `applies hide, unhide, sold out and delete in every source, and sizes everywhere except studio`
+  - `fails all homepage edits when a linked product changed after the preview`
 - [ ] **Step 2:** Run the file. Expected: FAIL, module not found.
 - [ ] **Step 3:** Implement. Homepage edits in one call share one transaction, and the fingerprint check runs inside it. Studio products are checked inside `updateStudioProduct`. For studio products, `hidden` maps to `archived`.
 - [ ] **Step 4:** Run the file, lint and full tests. Expected: PASS.
@@ -299,9 +308,8 @@ type McpView =
   | { kind: 'overview'; data: StoreOverview }
   | { kind: 'products'; data: { products: ProductSummary[]; total: number } }
   | { kind: 'orders'; data: { orders: OrderSummary[]; total: number } }
-  | { kind: 'order'; data: OrderDetail }
-  | { kind: 'proposal'; data: ProposalView } // Task 7
-  | { kind: 'result'; data: ResultView };    // Task 7
+  | { kind: 'order'; data: OrderDetail };
+// Task 7 adds 'proposal' (ProposalView) and 'result' (ResultView) to this union.
 toolResult(ctx: McpContext, view: McpView, text: string): Promise<CallToolResult>
 ```
 

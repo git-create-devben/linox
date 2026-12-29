@@ -70,7 +70,7 @@ export interface OrderDetail extends OrderSummary {
 }
 
 const DEFAULT_LIMIT = 20;
-const FULL_ORDER_NUMBER_RE = /^LNX-\d{4}-\d{6}$/;
+export const FULL_ORDER_NUMBER_RE = /^LNX-\d{4}-\d{6}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The order store cuts text at these lengths, so longer text is refused. */
 const MAX_CARRIER = 60;

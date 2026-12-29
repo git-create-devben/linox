@@ -15,6 +15,18 @@ export function lagosDay(date: Date): string {
   return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
+const LAGOS_CLOCK = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Africa/Lagos',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** The Lagos day and time of an instant, as YYYY-MM-DD HH:MM. */
+export function lagosDateTime(date: Date): string {
+  return `${lagosDay(date)} ${LAGOS_CLOCK.format(date)}`;
+}
+
 /** The calendar day `days` after `day`; negative goes back. */
 export function addDays(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);

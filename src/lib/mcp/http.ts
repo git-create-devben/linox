@@ -41,15 +41,15 @@ export function publicRoute<Rest extends unknown[]>(
 }
 
 /** Answer a browser asking whether another website may call this route. */
-export function preflight(method: 'GET' | 'POST') {
+export function preflight(methods: string, headers = 'Content-Type, MCP-Protocol-Version') {
   return async (): Promise<Response> => {
     if (!isMcpEnabled()) return publicJson({ error: 'not_found' }, 404);
     return new Response(null, {
       status: 204,
       headers: {
         ...ANY_ORIGIN,
-        'Access-Control-Allow-Methods': `${method}, OPTIONS`,
-        'Access-Control-Allow-Headers': 'Content-Type, MCP-Protocol-Version',
+        'Access-Control-Allow-Methods': `${methods}, OPTIONS`,
+        'Access-Control-Allow-Headers': headers,
       },
     });
   };
@@ -70,24 +70,31 @@ export async function limitPublicCall(
   );
 }
 
-/** Read a body of one content type, stopping at 64 KB whatever length the caller declared. */
+/** Read a body, or null once it passes `maxBytes`, whatever length the caller declared. */
+export async function readLimited(req: Request, maxBytes: number): Promise<Buffer | null> {
+  const reader = req.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
+/** Read a body of one content type, up to 64 KB. */
 export async function readBody(req: Request, contentType: string): Promise<string> {
   const sent = (req.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   if (sent !== contentType) {
     throw new OAuthError('invalid_request', `The content type must be ${contentType}.`);
   }
-  const reader = req.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks).toString('utf8');
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
-      throw new OAuthError('invalid_request', 'The request is over 64 KB.');
-    }
-    chunks.push(value);
-  }
+  const body = await readLimited(req, MAX_BODY_BYTES);
+  if (!body) throw new OAuthError('invalid_request', 'The request is over 64 KB.');
+  return body.toString('utf8');
 }

@@ -17,15 +17,19 @@
   "dependencies": {
     "@fal-ai/client": "^1.11.0",
     "@gradio/client": "^2.8.0",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@netlify/blobs": "11.1.9",
     "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
+    "mcp-handler": "^2.6.0",
     "next": "^16.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "resend": "6.39.0",
     "sharp": "^0.35.5",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

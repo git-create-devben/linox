@@ -11,6 +11,7 @@ import { isCalendarDay, lagosDateTime } from '@/lib/lagos-time';
 import {
   applyProposal,
   approveLink,
+  cancelledResult,
   cancelProposal,
   createProposal,
   getProposal,
@@ -376,12 +377,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     },
     guard('cancel_change', async ({ id }: z.infer<typeof applyInput>) => {
       await cancelProposal(id, caller.uid, caller.grantId);
-      return showResult(ctx, {
-        proposalId: id,
-        status: 'cancelled',
-        summary: 'Cancelled. Nothing was saved.',
-        items: [],
-      });
+      return showResult(ctx, cancelledResult(id));
     })
   );
 }

@@ -9,7 +9,7 @@ import { isMcpEnabled } from '@/lib/mcp/config';
 import { AppTimeoutError } from '@/lib/mcp/errors';
 import { logFailure } from '@/lib/mcp/http';
 import { redirectDestination } from '@/lib/mcp/oauth-clients';
-import { adminSignInHint, getServerSession } from '@/lib/session';
+import { readPageAccess } from '@/lib/mcp/page-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,11 +24,9 @@ const pageOrigin = () => resolveAppOrigin(`http://localhost:${process.env.PORT ?
 
 async function readView(params: AuthorizationParams): Promise<ConsentView> {
   // The account comes first: checking the request may fetch an address the visitor chose.
-  const session = await getServerSession();
-  if (!session) return { kind: 'signed-out' };
-  if (!session.isAdmin) {
-    return { kind: 'not-admin', email: session.email, hint: adminSignInHint(session) };
-  }
+  const access = await readPageAccess();
+  if (access.kind !== 'admin') return access;
+  const { session } = access;
   try {
     const checked = await checkAuthorizationRequest(params, {
       origin: pageOrigin(),

@@ -1,12 +1,12 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import React, { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
+import { AccessGate, useAccessChanges } from '@/components/mcp/AccessGate';
 import type { AuthorizationParams, ShownOnPage } from '@/lib/mcp/authorization-request';
 import { createConsentSender } from '@/lib/mcp/consent-answer';
 import type { Access, Decision } from '@/lib/mcp/consent-answer';
+import type { AccessProblem } from '@/lib/mcp/page-access';
 import '@/styles/admin-portal.css';
 
 interface AppDetails {
@@ -18,8 +18,7 @@ interface AppDetails {
 
 /** What the server worked out. It is for display only: the consent route checks it all again. */
 export type ConsentView =
-  | { kind: 'signed-out' }
-  | { kind: 'not-admin'; email: string; hint: string | null }
+  | AccessProblem
   | { kind: 'blocked'; message: string }
   | { kind: 'unavailable'; reason?: string }
   | { kind: 'refused'; app: AppDetails; shown: ShownOnPage; reason: string }
@@ -68,7 +67,6 @@ export function ConsentPanel({
   request: AuthorizationParams;
 }) {
   const router = useRouter();
-  const { user, openAuthModal, signOut } = useAuth();
   const [access, setAccess] = useState<Access>('read');
   const [sending, setSending] = useState<Decision | null>(null);
   const [sent, setSent] = useState(false);
@@ -79,8 +77,6 @@ export function ConsentPanel({
       (address) => window.location.assign(address)
     )
   );
-  const heading = useRef<HTMLHeadingElement | null>(null);
-  const shownKind = useRef(view.kind);
 
   // "Make changes" was chosen for one account and one app. Never carry it over to another.
   const subject = 'app' in view ? JSON.stringify([view.shown, view.app, request.client_id]) : '';
@@ -90,18 +86,11 @@ export function ConsentPanel({
     setAccess('read');
   }
 
-  // Once the visitor signs in, ask the server for the same request again.
-  useEffect(() => {
-    if (view.kind === 'signed-out' && user) router.refresh();
-  }, [view.kind, user, router]);
-
-  // After signing in or out, the focused button is gone and an old error no longer applies.
-  useEffect(() => {
-    if (shownKind.current === view.kind) return;
-    shownKind.current = view.kind;
-    setError('');
-    heading.current?.focus();
-  }, [view.kind]);
+  // After signing in or out, an old error no longer applies.
+  useAccessChanges(
+    view.kind,
+    useCallback(() => setError(''), [])
+  );
 
   const answer = async (decision: Decision) => {
     if (view.kind !== 'ready' && view.kind !== 'refused') return;
@@ -120,16 +109,7 @@ export function ConsentPanel({
     if (outcome.refresh) router.refresh();
   };
 
-  const leave = async () => {
-    await signOut();
-    router.refresh();
-  };
-
-  const title = (text: React.ReactNode) => (
-    <h1 ref={heading} tabIndex={-1}>
-      {text}
-    </h1>
-  );
+  const title = (text: React.ReactNode) => <h1 tabIndex={-1}>{text}</h1>;
   const busy = sending !== null;
   let progress = '';
   if (sent) progress = 'Done. If the app did not open, go back to it. You can close this page.';
@@ -144,41 +124,13 @@ export function ConsentPanel({
     </div>
   );
 
-  if (view.kind === 'signed-out') {
+  if (view.kind === 'signed-out' || view.kind === 'not-admin') {
     return (
-      <div className="adm-gate">
-        {title('Sign in to connect an AI app')}
-        <p>Use the account that runs LINØX. You will come back to this page.</p>
-        <div className="adm-gate-actions">
-          <button
-            type="button"
-            className="adm-btn adm-btn--primary"
-            onClick={() => openAuthModal('signin')}
-          >
-            Sign in
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (view.kind === 'not-admin') {
-    return (
-      <div className="adm-gate adm-consent-text">
-        {title('This account can’t connect AI apps')}
-        <p>
-          Signed in as <strong>{view.email}</strong>.{' '}
-          {view.hint ?? 'Sign out, then sign in with the account that runs the store.'}
-        </p>
-        <div className="adm-gate-actions">
-          <Link href="/" className="adm-btn adm-btn--primary">
-            Back to the store
-          </Link>
-          <button type="button" className="adm-btn" onClick={() => void leave()}>
-            Sign out
-          </button>
-        </div>
-      </div>
+      <AccessGate
+        problem={view}
+        signInTitle="Sign in to connect an AI app"
+        notAdminTitle="This account can’t connect AI apps"
+      />
     );
   }
 

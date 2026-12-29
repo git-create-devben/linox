@@ -296,7 +296,7 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
   const notes = [
     'The order will be recorded as already paid. Stock will not be reduced.',
     'The customer will not be emailed.',
-    `Given but not shown here: ${contact.phone ? 'email, phone and address' : 'email and address. No phone was given'}. Check them before approving.`,
+    `${contact.phone ? 'The email, phone and address were given' : 'The email and address were given, but no phone'}. They stay out of the chat, so check them before approving.`,
     `Delivery by ${order.estimatedDelivery}.`,
     `Note the customer sees on the order: ${quote(input.initialNote)}`,
     ...(input.discountNaira ? [`Discount taken off: ${formatMoney(input.discountNaira)}.`] : []),

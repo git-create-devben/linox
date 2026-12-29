@@ -517,7 +517,34 @@ Rules:
 
 **Interfaces:**
 - Consumes: `McpView`, `applyProposal`, `cancelProposal`, `getServerSession`.
-- Produces: `McpViewRenderer({ view, onAction }: { view: McpView; onAction?: (action: 'approve' | 'cancel') => Promise<void> })`; `viewLink(origin: string, view: McpView): string`.
+- Produces: `McpViewRenderer({ view, contact, onAction }: { view: McpView; contact?: Contact | null; onAction?: (action: 'approve' | 'cancel') => Promise<void> })`; `viewLink(origin: string, view: McpView): string`.
+
+Rules:
+
+*Views (shared by pages now and cards in Task 9)*
+- The components in `src/components/mcp/*View.tsx` and `McpViewRenderer` use only React, plain HTML and `mcp-views.css`: no `next/*`, app contexts, server modules or browser storage. Types are imported as types. Task 9 bundles them on their own.
+- `McpViewRenderer({ view, contact, onAction })`. `contact` is the offline order's delivery details, shown only when given. Without `onAction` there are no buttons.
+- All styles sit under one root class, `.mcpv`, with their own colour variables, so nothing leaks into or out of a page. Dark follows `prefers-color-scheme`, and `data-theme="light"` or `"dark"` on the root overrides it. Text contrast is at least 4.5:1 in both. The layout works from 320px without sideways scrolling, and buttons are at least 44px high.
+- Photos are plain `<img>` with useful `alt`, a fixed shape while loading, and a neutral tile when missing or broken.
+- Text from customers, the AI or an app is shown as plain text inside `<bdi>`, wraps, and is never made into a link. A tracking link is shown in full as text.
+- Status is always a word as well as a colour. Changed values show before and after, with words for screen readers, not only a strike-through or an arrow. Bars have their number beside them. Money is in naira, dates in Lagos time.
+
+*What a proposal shows*
+- Everything that will be saved or sent: every product, with linked ones marked "Also changes, because it shares this price"; the notes; the message as the customer will read it, with "The customer will be emailed" when true; and the courier line the email carries.
+- The approve button uses the server's `actionLabel`. A deletion is worded and coloured as one. The second button is "Don't save". While one is being sent both are disabled and the first says so; a double press sends one request. Errors appear in words beside the buttons and are announced.
+- `pending` shows the buttons and when it expires. When the time passes with the page open, the buttons go and the page says it expired. `applied`, `failed`, `cancelled`, `expired` and `applying` each have their own words. When there is a result, show its `summary` whatever the status is; "may have been saved" is a warning, never a success or a spinner. While another approval is still saving, offer "Check again".
+
+*Pages*
+- `/admin/ai/approve/[id]` and `/admin/ai/view/[kind]/[[...id]]` answer 404 while the MCP is off, are never cached or indexed, and send no referrer to other sites. Both need an admin's cookie session, checked before anything is loaded. Signed out and not-an-admin states match `/oauth/authorize`; share that code instead of copying it.
+- Someone else's proposal and one that does not exist look the same: "This change can't be found", with advice to check the history or the order before trying again.
+- `POST /api/admin/ai/approve` takes `{ id, decision: 'approve' | 'cancel' }` and nothing else. It has the same guards as the consent route: same origin, cookie session only, admin, JSON, `no-store`. It calls `applyProposal` with `via: 'page'` or `cancelProposal`, and returns the result or a plain message. A visit alone never approves.
+- `viewLink`: overview gives `/admin/ai/view/overview/<days>`; products and orders give the ids shown, at most 20; order gives its id; proposal and result give the approval page. Ids are URL-encoded, and unknown or malformed ids are left out in words, not errors. The view pages load fresh data through the same actions and caps as the tools. Loading products or orders by id must not read the store once per id.
+- Link previews and page titles never hold customer or product text.
+
+*Leftovers from earlier tasks (their own commit, first)*
+- `save-receipt.ts`: every later run looks for the receipt, so do not clear `written` when one run does not find it. Do not wait more than 2 seconds for the receipt to be deleted, because the customer email comes after it.
+- `contact-details.ts`: the patterns that take dates, order numbers and amounts out of a text must match whole numbers only, so `0803-12-34567` counts as a phone number, and `₦1500000` and `NGN 1,500,000` do not.
+- `logFailure` also logs the error's `code` when it is a number or a short plain word (letters, digits, `_`, `-`, `/`), such as a Firestore status. Never the message.
 
 - [ ] **Step 1: Write failing tests** named:
   - `approving needs an admin session, same origin and the proposal's own admin`

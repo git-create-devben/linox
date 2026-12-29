@@ -1,0 +1,62 @@
+'use client';
+
+import React from 'react';
+import { OrdersView } from '@/components/mcp/OrdersView';
+import { OrderView } from '@/components/mcp/OrderView';
+import { OverviewView } from '@/components/mcp/OverviewView';
+import { ProductsView } from '@/components/mcp/ProductsView';
+import { ProposalView } from '@/components/mcp/ProposalView';
+import type { OnAction, Recheck } from '@/components/mcp/ProposalView';
+import { ResultView } from '@/components/mcp/ResultView';
+import type { Contact } from '@/lib/mcp/contact-details';
+import type { McpView } from '@/lib/mcp/views';
+import '@/styles/mcp-views.css';
+
+export interface McpViewProps {
+  view: McpView;
+  /** Where an offline order goes. Shown only when given. */
+  contact?: Contact | null;
+  /** Saves or cancels a change. Without it there are no buttons. */
+  onAction?: OnAction;
+  /** Offered while another approval is still saving. */
+  recheck?: Recheck;
+}
+
+function Shown({ view, contact, onAction, recheck }: McpViewProps) {
+  switch (view.kind) {
+    case 'overview':
+      return <OverviewView overview={view.data} />;
+    case 'products':
+      return <ProductsView {...view.data} />;
+    case 'orders':
+      return <OrdersView {...view.data} />;
+    case 'order':
+      return <OrderView order={view.data} />;
+    case 'proposal':
+      return (
+        <ProposalView
+          // Never carry an error or a lock over to another change.
+          key={view.data.id}
+          proposal={view.data}
+          result={view.result}
+          contact={contact}
+          onAction={onAction}
+          recheck={recheck}
+        />
+      );
+    case 'result':
+      return <ResultView result={view.data} />;
+  }
+}
+
+/**
+ * Draws any view, on LINØX pages and inside AI apps' cards. Everything it uses is plain React and
+ * `mcp-views.css`: no Next.js, app state or server code.
+ */
+export function McpViewRenderer(props: McpViewProps) {
+  return (
+    <div className="mcpv">
+      <Shown {...props} />
+    </div>
+  );
+}

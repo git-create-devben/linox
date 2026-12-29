@@ -20,6 +20,7 @@ import {
   createOrder,
   findPaidOrdersByNumber,
   getOrderById,
+  getPaidOrdersByIds,
   planNewOrder,
   planOrderChange,
   planOrderMessage,
@@ -142,6 +143,8 @@ export function holdsContactDetails(text: string): boolean {
  * cannot be searched. `getOrderDetail` returns it.
  */
 export async function findOrders(input: {
+  /** Only these orders, in this order. */
+  ids?: string[];
   query?: string;
   status?: OrderStatus;
   late?: boolean;
@@ -149,9 +152,12 @@ export async function findOrders(input: {
 }): Promise<{ orders: OrderSummary[]; total: number; partial: boolean }> {
   const query = input.query?.trim().toLowerCase() ?? '';
   const orderNumber = query.toUpperCase();
-  // A complete number is read directly, so it is found however old the order is.
-  const { orders, limitReached } = FULL_ORDER_NUMBER_RE.test(orderNumber)
-    ? { orders: await findPaidOrdersByNumber(orderNumber), limitReached: false }
+  // Ids and a complete number are read directly, so an order is found however old it is.
+  let direct: LinoxOrder[] | null = null;
+  if (input.ids) direct = await getPaidOrdersByIds(input.ids);
+  else if (FULL_ORDER_NUMBER_RE.test(orderNumber)) direct = await findPaidOrdersByNumber(orderNumber);
+  const { orders, limitReached } = direct
+    ? { orders: direct, limitReached: false }
     : await readPaidOrders();
   const today = lagosDay(new Date());
   const matches = orders

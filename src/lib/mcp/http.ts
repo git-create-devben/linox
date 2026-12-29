@@ -16,9 +16,21 @@ export function publicJson(body: unknown, status = 200, headers: Record<string, 
   return noStoreJson(body, status, { ...ANY_ORIGIN, ...headers });
 }
 
-/** Log which step failed and the kind of error. Its message could quote a token or an address. */
+/** A status such as 14 or `auth/user-not-found`. Anything longer or odder could hold a secret. */
+function safeCode(err: unknown): string | number | null {
+  const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : null;
+  if (typeof code === 'number') return code;
+  return typeof code === 'string' && /^[\w/-]{1,40}$/.test(code) ? code : null;
+}
+
+/**
+ * Log which step failed, the kind of error and its code. Its message could quote a token or an
+ * address.
+ */
 export function logFailure(step: string, err: unknown): void {
-  console.error(`[LINOX MCP] ${step} failed:`, err instanceof Error ? err.name : typeof err);
+  const kind = err instanceof Error ? err.name : typeof err;
+  const code = safeCode(err);
+  console.error(`[LINOX MCP] ${step} failed:`, kind, ...(code === null ? [] : [code]));
 }
 
 /** Wrap a route any app may call: 404 while switched off, and OAuth's own words for errors. */

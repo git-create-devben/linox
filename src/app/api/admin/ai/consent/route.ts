@@ -1,4 +1,5 @@
 import { resolveAppOrigin } from '@/lib/app-origin';
+import { guardAdminRoute, refuse } from '@/lib/mcp/admin-route';
 import {
   buildReplyUrl,
   checkAuthorizationRequest,
@@ -6,12 +7,11 @@ import {
   readAuthorizationParams,
 } from '@/lib/mcp/authorization-request';
 import type { AuthorizationParams, ShownOnPage } from '@/lib/mcp/authorization-request';
-import { isMcpEnabled, MCP_SCOPES } from '@/lib/mcp/config';
+import { MCP_SCOPES } from '@/lib/mcp/config';
 import type { McpScope } from '@/lib/mcp/config';
 import { AppTimeoutError, OAuthError } from '@/lib/mcp/errors';
 import { logFailure, noStoreJson, readBody } from '@/lib/mcp/http';
 import { createCode } from '@/lib/mcp/oauth-store';
-import { adminSignInHint, getSessionFromRequest, isSameOriginRequest } from '@/lib/session';
 import type { VerifiedSession } from '@/lib/session';
 
 export const runtime = 'nodejs';
@@ -49,9 +49,6 @@ function parseAnswer(text: string): Answer | null {
   if (!scopes.every((scope) => known.includes(scope))) return null;
   return { params, shown, decision, chosen: expandScopes(scopes as McpScope[]) };
 }
-
-const refuse = (status: number, error: string, message: string, headers?: Record<string, string>) =>
-  noStoreJson({ error, message }, status, headers);
 
 const outOfDate = () =>
   refuse(
@@ -107,18 +104,8 @@ async function answerRequest(req: Request, session: VerifiedSession): Promise<Re
  * the connection keeps the sign-in provider it was verified with.
  */
 export async function POST(req: Request): Promise<Response> {
-  if (!isMcpEnabled()) return refuse(404, 'NOT_FOUND', 'Not found.');
-  if (!isSameOriginRequest(req)) {
-    return refuse(403, 'CSRF_ORIGIN_MISMATCH', 'Cross-site requests to admin endpoints are blocked.');
-  }
-  const session = req.headers.has('authorization') ? null : await getSessionFromRequest(req);
-  if (!session) {
-    return refuse(401, 'UNAUTHORIZED', 'Sign in with an administrator account to continue.');
-  }
-  if (!session.isAdmin) {
-    const hint = adminSignInHint(session);
-    return refuse(403, 'FORBIDDEN', hint ?? 'This account does not have administrator permissions.');
-  }
+  const session = await guardAdminRoute(req);
+  if (session instanceof Response) return session;
   try {
     return await answerRequest(req, session);
   } catch (err) {

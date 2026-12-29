@@ -342,6 +342,16 @@ export async function getOrderById(id: string): Promise<LinoxOrder | null> {
   return snap.exists ? (snap.data() as LinoxOrder) : null;
 }
 
+/** The paid orders among these ids, in the same order. One call, however many ids there are. */
+export async function getPaidOrdersByIds(ids: string[]): Promise<LinoxOrder[]> {
+  const refs = ids.filter(isValidOrderId).map((id) => ordersCol().doc(id));
+  if (refs.length === 0) return [];
+  const snaps = await getFirebaseAdminDb().getAll(...refs);
+  return snaps
+    .flatMap((snap) => (snap.exists ? [snap.data() as LinoxOrder] : []))
+    .filter((order) => order.paymentStatus === 'paid');
+}
+
 export interface UpdateOrderTrackingInput {
   status?: OrderStatus;
   statusNote?: string;

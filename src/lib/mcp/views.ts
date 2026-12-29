@@ -62,8 +62,11 @@ export type McpView =
   | { kind: 'products'; data: { products: ProductSummary[]; total: number } }
   | { kind: 'orders'; data: { orders: OrderSummary[]; total: number; partial: boolean } }
   | { kind: 'order'; data: ShownOrder }
-  /** `approveUrl` is set when a person must approve: the page to do it on. */
-  | { kind: 'proposal'; data: ProposalView; approveUrl?: string }
+  /**
+   * `approveUrl` is set when a person must approve: the page to do it on. `result` is set on that
+   * page once someone has.
+   */
+  | { kind: 'proposal'; data: ProposalView; approveUrl?: string; result?: ResultView | null }
   | { kind: 'result'; data: ResultView };
 
 const PROBLEM = 'Something went wrong. Nothing was changed.';

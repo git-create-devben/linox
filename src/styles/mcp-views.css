@@ -1,0 +1,433 @@
+/* =========================================================
+   Store views for AI apps: signed-in pages and cards.
+   Everything sits under .mcpv, with its own colours.
+   ========================================================= */
+
+.mcpv {
+  color-scheme: light;
+  --mcpv-page: #eaedf1;
+  --mcpv-card: #ffffff;
+  --mcpv-tile: #edf1f3;
+  --mcpv-ink: #161a1c;
+  --mcpv-ink-2: #485257;
+  --mcpv-mute: #596368;
+  --mcpv-line: #c4d6db;
+  --mcpv-ok: #1b6b45;
+  --mcpv-ok-bg: #e3f4ea;
+  --mcpv-warn: #7d4b00;
+  --mcpv-warn-bg: #fdf1da;
+  --mcpv-bad: #9e2a2b;
+  --mcpv-bad-bg: #fbe9e9;
+  --mcpv-solid: #161a1c;
+  --mcpv-on-solid: #f8f9fa;
+  --mcpv-danger: #9e2a2b;
+  --mcpv-on-danger: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  .mcpv:not([data-theme='light']) {
+    color-scheme: dark;
+    --mcpv-page: #0f1213;
+    --mcpv-card: #1a1f21;
+    --mcpv-tile: #262d30;
+    --mcpv-ink: #f1f4f5;
+    --mcpv-ink-2: #c4ced2;
+    --mcpv-mute: #a3afb4;
+    --mcpv-line: #3a4448;
+    --mcpv-ok: #86d9ad;
+    --mcpv-ok-bg: #15301f;
+    --mcpv-warn: #f3c67f;
+    --mcpv-warn-bg: #35280f;
+    --mcpv-bad: #ffaba8;
+    --mcpv-bad-bg: #3b1c1d;
+    --mcpv-solid: #f1f4f5;
+    --mcpv-on-solid: #161a1c;
+    --mcpv-danger: #ffaba8;
+    --mcpv-on-danger: #2a0f10;
+  }
+}
+
+/* The same dark colours, for apps that choose the theme themselves. */
+.mcpv[data-theme='dark'] {
+  color-scheme: dark;
+  --mcpv-page: #0f1213;
+  --mcpv-card: #1a1f21;
+  --mcpv-tile: #262d30;
+  --mcpv-ink: #f1f4f5;
+  --mcpv-ink-2: #c4ced2;
+  --mcpv-mute: #a3afb4;
+  --mcpv-line: #3a4448;
+  --mcpv-ok: #86d9ad;
+  --mcpv-ok-bg: #15301f;
+  --mcpv-warn: #f3c67f;
+  --mcpv-warn-bg: #35280f;
+  --mcpv-bad: #ffaba8;
+  --mcpv-bad-bg: #3b1c1d;
+  --mcpv-solid: #f1f4f5;
+  --mcpv-on-solid: #161a1c;
+  --mcpv-danger: #ffaba8;
+  --mcpv-on-danger: #2a0f10;
+}
+
+.mcpv {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-sizing: border-box;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(16px, 5vw, 28px);
+  border-radius: 16px;
+  background: var(--mcpv-card);
+  color: var(--mcpv-ink);
+  font-family: 'Plus Jakarta Sans', Inter, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* The page around a view. */
+.mcpv.mcpv-page {
+  max-width: none;
+  min-height: 100svh;
+  padding: 16px clamp(12px, 4vw, 32px) 48px;
+  border-radius: 0;
+  background: var(--mcpv-page);
+}
+
+.mcpv-page > * {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.mcpv *,
+.mcpv *::before,
+.mcpv *::after {
+  box-sizing: border-box;
+}
+
+.mcpv :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+  padding: 0;
+}
+
+.mcpv :where(ul, ol) {
+  list-style: none;
+}
+
+.mcpv h1 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.mcpv :where(h2) {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.mcpv :where(h3) {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mcpv h1:focus,
+.mcpv-banner:focus {
+  outline: none;
+}
+
+.mcpv :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--mcpv-ink);
+  outline-offset: 2px;
+}
+
+.mcpv a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--mcpv-ink);
+  text-decoration: underline;
+}
+
+.mcpv summary {
+  min-height: 44px;
+  padding: 11px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mcpv dt,
+.mcpv-mute {
+  color: var(--mcpv-mute);
+  font-size: 13px;
+}
+
+/* Line breaks are kept as the customer will see them. */
+.mcpv-text {
+  white-space: pre-wrap;
+}
+
+.mcpv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Lists */
+.mcpv-list > li,
+.mcpv-grid > li {
+  position: relative;
+  padding: 12px 0;
+  border-top: 1px solid var(--mcpv-line);
+}
+
+.mcpv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  column-gap: 20px;
+}
+
+.mcpv-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.mcpv-notes {
+  display: grid;
+  gap: 6px;
+  color: var(--mcpv-ink-2);
+}
+
+.mcpv .mcpv-notes li {
+  padding-left: 12px;
+  border-left: 2px solid var(--mcpv-line);
+}
+
+.mcpv-photo {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 90px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--mcpv-tile);
+  color: var(--mcpv-ink-2);
+  font-size: 12px;
+  text-align: center;
+}
+
+.mcpv-photo img {
+  display: block;
+  width: 72px;
+  height: 90px;
+  object-fit: contain;
+}
+
+/* Status, always in words */
+.mcpv-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mcpv-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--mcpv-tile);
+  color: var(--mcpv-ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mcpv-banner {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--mcpv-tile);
+}
+
+.mcpv-banner > .mcpv-btn {
+  margin-top: 10px;
+}
+
+.mcpv-tag--ok,
+.mcpv-banner--ok {
+  background: var(--mcpv-ok-bg);
+  color: var(--mcpv-ok);
+}
+
+.mcpv-tag--warn,
+.mcpv-banner--warn {
+  background: var(--mcpv-warn-bg);
+  color: var(--mcpv-warn);
+}
+
+.mcpv-tag--bad,
+.mcpv-banner--bad {
+  background: var(--mcpv-bad-bg);
+  color: var(--mcpv-bad);
+}
+
+/* Facts, and values before and after */
+.mcpv-facts,
+.mcpv-changes {
+  display: grid;
+  gap: 10px;
+}
+
+.mcpv-changes > div {
+  position: relative;
+}
+
+.mcpv-was {
+  color: var(--mcpv-ink-2);
+}
+
+.mcpv-now {
+  font-weight: 700;
+}
+
+/* Text as the customer will read it */
+.mcpv-letter {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--mcpv-line);
+  border-radius: 10px;
+}
+
+/* Overview */
+.mcpv-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 10px;
+}
+
+.mcpv-tiles > div {
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--mcpv-tile);
+}
+
+.mcpv-tiles dt {
+  color: var(--mcpv-ink-2);
+}
+
+.mcpv-tiles dd {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.mcpv-tiles > .mcpv-tile--warn {
+  background: var(--mcpv-warn-bg);
+}
+
+.mcpv-tiles > .mcpv-tile--warn :is(dt, dd) {
+  color: var(--mcpv-warn);
+}
+
+.mcpv-bars {
+  display: grid;
+  gap: 8px;
+}
+
+.mcpv-bars dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.mcpv-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--mcpv-tile);
+}
+
+.mcpv-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--mcpv-ink);
+}
+
+.mcpv-track {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.mcpv-track span {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--mcpv-line);
+}
+
+.mcpv-track .is-done {
+  background: var(--mcpv-ink);
+}
+
+/* The answer */
+.mcpv-answer {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--mcpv-line);
+}
+
+.mcpv-error {
+  color: var(--mcpv-bad);
+  font-weight: 600;
+}
+
+.mcpv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.mcpv-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--mcpv-mute);
+  border-radius: 22px;
+  background: var(--mcpv-card);
+  color: var(--mcpv-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mcpv-actions .mcpv-btn {
+  flex: 1 1 180px;
+}
+
+.mcpv-btn--primary {
+  border-color: var(--mcpv-solid);
+  background: var(--mcpv-solid);
+  color: var(--mcpv-on-solid);
+}
+
+.mcpv-btn--danger {
+  border-color: var(--mcpv-danger);
+  background: var(--mcpv-danger);
+  color: var(--mcpv-on-danger);
+}
+
+.mcpv-btn:hover:not([aria-disabled='true']) {
+  text-decoration: underline;
+}
+
+.mcpv-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

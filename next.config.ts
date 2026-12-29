@@ -39,6 +39,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Referrer-Policy', value: 'same-origin' }],
       },
       {
+        // These addresses name orders, products and prepared changes. The same rule, for the same reason.
+        source: '/admin/ai/:path*',
+        headers: [{ key: 'Referrer-Policy', value: 'same-origin' }],
+      },
+      {
         // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
         source: '/assets/3d/local/:file(.*\\.[a-f0-9]{12}\\.glb)',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],

@@ -167,8 +167,9 @@ Rail ids use `spriteIndex`, not list position, because positions shift. `fingerp
 ### Task 3: Order and overview actions
 
 **Files:**
-- Create: `src/lib/admin-actions/orders.ts`, `src/lib/admin-actions/overview.ts`
-- Modify: `src/app/api/admin/orders/route.ts`, `orders/[id]/route.ts`, `orders/[id]/message/route.ts` (call the shared actions; responses unchanged)
+- Create: `src/lib/admin-actions/orders.ts`, `src/lib/admin-actions/overview.ts`, `src/lib/lagos-time.ts`
+- Modify: `src/lib/__tests__/helpers/memory-firestore.ts` (add the queries these tests need)
+- Modify: `src/app/api/admin/orders/route.ts`, `orders/[id]/route.ts`, `orders/[id]/message/route.ts` (call the shared code; responses unchanged)
 - Modify: `src/lib/orders-store.ts` (add optional `expectedUpdatedAt` to `updateOrderTracking` and `addAdminMessageToOrder`)
 - Test: `src/lib/__tests__/admin-actions-orders.test.ts`, `src/lib/__tests__/admin-actions-overview.test.ts`
 
@@ -180,8 +181,9 @@ interface OrderSummary { id: string; orderNumber: string; customerName: string; 
   total: number; itemCount: number; createdAt: string; estimatedDelivery: string; late: boolean }
 interface OrderDetail extends OrderSummary { email: string; phone?: string; address: string;
   items: OrderItem[]; timeline: OrderTimelineEvent[]; messages: OrderMessage[];
-  carrier?: string; trackingNumber?: string; trackingUrl?: string; updatedAt: string }
-findOrders(input: { query?: string; status?: OrderStatus; late?: boolean; limit?: number }): Promise<{ orders: OrderSummary[]; total: number }>
+  carrier?: string; trackingNumber?: string; trackingUrl?: string;
+  stockShortage?: StockShortage[]; updatedAt: string }
+findOrders(input: { query?: string; status?: OrderStatus; late?: boolean; limit?: number }): Promise<{ orders: OrderSummary[]; total: number; partial: boolean }>
 getOrderDetail(id: string): Promise<OrderDetail | null>
 previewOrderChange(id: string, patch: UpdateOrderTrackingInput): Promise<{ before: OrderDetail; after: OrderDetail; emailsCustomer: boolean }>
 applyOrderChange(id, patch, expectedUpdatedAt, origin): Promise<{ order: OrderDetail; email: 'sent' | 'failed' | 'not_needed' }>
@@ -192,6 +194,17 @@ interface StoreOverview { days: number; sales: number; paidOrders: number;
   stuckJobs: number; partial: boolean }
 getStoreOverview(input: { days: number; now?: Date }): Promise<StoreOverview>
 ```
+
+Rules:
+- Only paid orders exist for these actions. `getOrderDetail` gives null for any other, and `previewOrderChange` throws `ORDER_NOT_FOUND`.
+- Two layers. A lower function saves and emails, returns the full stored order, and is what the admin routes call, so their responses and tolerance of odd input stay as they are. `applyOrderChange` and `applyOrderMessage` validate, require `expectedUpdatedAt` to match inside the transaction, then use it. `STALE_CHANGE` if it does not match.
+- `emailsCustomer` and the email itself are decided from the stage read inside the transaction, not an earlier read.
+- `INVALID_ORDER_CHANGE`: unknown stage, a date that is not a real calendar day, a tracking link that is not http or https, or a change that changes nothing. `INVALID_MESSAGE`: empty body, or text over the stored limits (title 100, body 1000). `INVALID_ORDER`: an offline order without name, valid email, address or items, or with a quantity outside 1 to 20 or a price outside 0 to `MAX_PRODUCT_PRICE_NGN`. Nothing is silently cut or clamped.
+- `applyOfflineOrder` always saves as paid, ignores `heldOrderId`, sends no email and does not reduce stock.
+- Email result: `sent`; `not_needed` when no email applies; otherwise `failed`. A failed email never undoes the saved change.
+- `findOrders` matches part of the order number or customer name, ignoring case. A complete order number is looked up directly, so orders beyond the newest 500 are found. `partial` is true when the 500 limit was reached and the search was not direct. Default limit 20.
+- Overview: `days` counts Lagos calendar days including today. `sales` (order subtotals) and `paidOrders` cover those days. `byStage` and `late` cover every order read. Late uses today in Lagos. Stuck jobs are queued for over 30 minutes.
+- Order `updatedAt` uses `nextUpdatedAt`, so two changes never share a time.
 
 - [ ] **Step 1: Write failing tests** named:
   - `matches LNX-2612-123456 and the ending 3456`
@@ -204,6 +217,10 @@ getStoreOverview(input: { days: number; now?: Date }): Promise<StoreOverview>
   - `counts sales by paidAt using Lagos midnight` (paid `2026-12-20T23:30:00Z` counts on 21 December)
   - `sets partial when 500 orders were read`
   - `counts a job queued for over 30 minutes as stuck`
+  - `finds a complete order number older than the newest 500`
+  - `hides unpaid orders from search, detail and changes`
+  - `an offline order is paid, sends no email and leaves stock alone`
+  - `the admin routes answer as before` (status codes and body keys for each route)
 - [ ] **Step 2:** Run both files. Expected: FAIL.
 - [ ] **Step 3:** Implement. Reuse `shouldEmailStatusChange`, `isOrderLate` and `matchesStatus`. Extract the pure part of `updateOrderTracking` so the preview and the save use the same calculation. `partial` needs a store function that reports whether the read limit was reached before unpaid orders were filtered out.
 - [ ] **Step 4:** Run both files, lint and full tests. Expected: PASS.

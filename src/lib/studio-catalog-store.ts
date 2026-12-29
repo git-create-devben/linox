@@ -1,5 +1,6 @@
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
-import { assertDocId, updateDocInTransaction } from '@/lib/firestore-transact';
+import { assertDocId } from '@/lib/firestore-transact';
+import { runRecognisedTransaction } from '@/lib/save-receipt';
 import { MAISON_PRODUCTS } from './maison-data';
 import { deleteProductAssets } from './studio-asset-storage';
 import {
@@ -85,11 +86,18 @@ export async function updateStudioProduct(
 ): Promise<StudioProduct | null> {
   // Built-ins are seeded lazily, so make sure the target exists before updating it.
   await loadCatalog();
-  const next = await updateDocInTransaction<StoredStudioProduct>(productRef(key), (doc) => ({
-    ...doc,
-    product: { ...normalizeStudioProduct(updater(doc.product)), updatedAt: new Date().toISOString() },
-  }));
-  return next?.product ?? null;
+  const ref = productRef(key);
+  return runRecognisedTransaction<StudioProduct | null>(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { wrote: false, result: null };
+    const doc = snap.data() as StoredStudioProduct;
+    const product: StudioProduct = {
+      ...normalizeStudioProduct(updater(doc.product)),
+      updatedAt: new Date().toISOString(),
+    };
+    tx.set(ref, { ...doc, product } satisfies StoredStudioProduct);
+    return { wrote: true, result: product };
+  });
 }
 
 /**
@@ -103,14 +111,14 @@ export async function deleteStudioProduct(
 ): Promise<boolean> {
   await loadCatalog();
   const ref = productRef(key);
-  const outcome = await getFirebaseAdminDb().runTransaction<'hard' | 'tombstone' | null>(async (tx) => {
+  const outcome = await runRecognisedTransaction<'hard' | 'tombstone' | null>(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) return null;
+    if (!snap.exists) return { wrote: false, result: null };
     const doc = snap.data() as StoredStudioProduct;
     options?.guard?.(doc.product);
     if (doc.product.source === 'admin') {
       tx.delete(ref);
-      return 'hard';
+      return { wrote: true, result: 'hard' };
     }
     tx.set(ref, {
       ...doc,
@@ -121,7 +129,7 @@ export async function deleteStudioProduct(
         updatedAt: new Date().toISOString(),
       },
     } satisfies StoredStudioProduct);
-    return 'tombstone';
+    return { wrote: true, result: 'tombstone' };
   });
   if (outcome) {
     try {

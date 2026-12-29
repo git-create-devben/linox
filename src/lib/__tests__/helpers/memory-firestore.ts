@@ -6,6 +6,8 @@ export const db = {
   failNextQuery: false,
   /** The next commit is saved, but its reply is lost, so the callback runs again. */
   loseNextCommitReply: false,
+  /** Runs once after a reply is lost, to land another change before the callback runs again. */
+  afterLostReply: undefined as (() => void) | undefined,
   /** Runs once, just before the next commit is checked, to land a change mid-transaction. */
   beforeCommit: undefined as (() => void) | undefined,
 };
@@ -16,6 +18,7 @@ export function resetMemoryFirestore(): void {
   db.failNextCommit = false;
   db.failNextQuery = false;
   db.loseNextCommitReply = false;
+  db.afterLostReply = undefined;
   db.beforeCommit = undefined;
 }
 
@@ -40,6 +43,7 @@ const doc = (path: string) => ({
     if (db.docs.has(path)) throw new Error('already exists');
     write(path, value);
   },
+  delete: async () => remove(path),
 });
 type Ref = Pick<ReturnType<typeof doc>, 'path'>;
 
@@ -145,6 +149,9 @@ async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
     for (const apply of writes) apply();
     if (db.loseNextCommitReply) {
       db.loseNextCommitReply = false;
+      const land = db.afterLostReply;
+      db.afterLostReply = undefined;
+      land?.();
       continue;
     }
     return result;

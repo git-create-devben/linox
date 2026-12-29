@@ -1,4 +1,4 @@
-import type { LinoxOrder, OrderMessage } from '@/types/orders';
+import type { LinoxOrder, OrderMessage, OrderMessageKind } from '@/types/orders';
 import { escapeHtml, type RenderedEmail } from './order-email-templates';
 
 function firstName(order: LinoxOrder): string {
@@ -10,6 +10,10 @@ function paragraphHtml(text: string): string {
   return escapeHtml(text).replace(/\r?\n/g, '<br>');
 }
 
+/** The delivery line of a message email. Empty when the email leaves it out. */
+export const messageEmailDelivery = (kind: OrderMessageKind, estimatedDelivery: string) =>
+  kind === 'delay' ? `New estimated delivery: ${estimatedDelivery}` : '';
+
 /** Email telling a customer that LINØX sent a message about their order. */
 export function orderMessageEmail(
   order: LinoxOrder,
@@ -17,8 +21,7 @@ export function orderMessageEmail(
   origin: string
 ): RenderedEmail {
   const ordersUrl = `${origin}/orders`;
-  const etaLine =
-    message.kind === 'delay' ? `New estimated delivery: ${order.estimatedDelivery}` : '';
+  const etaLine = messageEmailDelivery(message.kind, order.estimatedDelivery);
   const html = `<!doctype html><html><body style="margin:0;background:#f4f2ee;font-family:Helvetica,Arial,sans-serif;color:#111">
 <div style="max-width:560px;margin:0 auto;padding:32px 24px;background:#fff">
 <p style="letter-spacing:4px;font-weight:700;margin:0 0 24px">LINØX</p>

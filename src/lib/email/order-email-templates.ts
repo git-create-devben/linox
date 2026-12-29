@@ -79,13 +79,27 @@ function stageCopy(status: OrderStatus): { label: string; description: string } 
   return { label: stage?.label ?? 'Order Updated', description: stage?.description ?? '' };
 }
 
+type DeliveryFacts = Pick<
+  LinoxOrder,
+  'status' | 'carrier' | 'trackingNumber' | 'trackingUrl' | 'estimatedDelivery'
+>;
+
+/** The courier and date lines of a stage email. Empty when the email leaves one out. */
+export function statusEmailLines(order: DeliveryFacts) {
+  return {
+    carrier: order.trackingNumber
+      ? `${order.carrier ? `${order.carrier} ` : ''}tracking number: ${order.trackingNumber}`
+      : '',
+    link: order.trackingUrl ? `Carrier tracking: ${order.trackingUrl}` : '',
+    delivery:
+      order.status === 'delivered' ? '' : `Estimated delivery: ${order.estimatedDelivery}`,
+  };
+}
+
 /** Update sent when an order moves to a new delivery stage. */
 export function orderStatusEmail(order: LinoxOrder, origin: string): RenderedEmail {
   const { label, description } = stageCopy(order.status);
-  const carrierLine =
-    order.trackingNumber
-      ? `${order.carrier ? `${order.carrier} ` : ''}tracking number: ${order.trackingNumber}`
-      : '';
+  const { carrier: carrierLine, link, delivery } = statusEmailLines(order);
   const carrierHtml = carrierLine
     ? `<p style="font-size:14px">${escapeHtml(carrierLine)}${
         order.trackingUrl ? ` · <a href="${escapeHtml(order.trackingUrl)}">Carrier tracking</a>` : ''
@@ -95,15 +109,15 @@ export function orderStatusEmail(order: LinoxOrder, origin: string): RenderedEma
     `${label}: order ${order.orderNumber}`,
     `<p>Hi ${escapeHtml(firstName(order))}, ${escapeHtml(description)}</p>
 ${carrierHtml}
-${order.status === 'delivered' ? '' : `<p style="font-size:14px">Estimated delivery: ${escapeHtml(order.estimatedDelivery)}</p>`}
+${delivery ? `<p style="font-size:14px">${escapeHtml(delivery)}</p>` : ''}
 ${button(trackingLink(origin), 'View order status')}`
   );
   const text = [
     `Hi ${firstName(order)}, your LINØX order ${order.orderNumber}: ${label}.`,
     description,
     carrierLine,
-    order.trackingUrl ? `Carrier tracking: ${order.trackingUrl}` : '',
-    order.status === 'delivered' ? '' : `Estimated delivery: ${order.estimatedDelivery}`,
+    link,
+    delivery,
     `View order status: ${trackingLink(origin)}`,
   ]
     .filter(Boolean)

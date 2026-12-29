@@ -32,8 +32,11 @@ export function mentionsContact(text: string, contact: Contact): boolean {
 const withoutStoreNumbers = (text: string) =>
   text.replace(/\d{4}-\d{2}-\d{2}|LNX-\d{4}-\d{6}|₦\d{1,3}(?:,\d{3})+/g, ' ');
 
+/** Anyone's email or phone in a sentence that may also hold dates, order numbers and amounts. */
+export const holdsAnyContact = (text: string) => holdsContactDetails(withoutStoreNumbers(text));
+
 export const hideContact = (text: string, contact: Contact) =>
-  mentionsContact(text, contact) || holdsContactDetails(withoutStoreNumbers(text))
+  mentionsContact(text, contact) || holdsAnyContact(text)
     ? HIDDEN_TEXT
     : text;
 

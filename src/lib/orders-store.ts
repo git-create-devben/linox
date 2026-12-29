@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import type { Transaction } from 'firebase-admin/firestore';
 import { getFirebaseAdminDb } from '@/lib/firebase-admin';
 import { STORE_CURRENCY } from '@/lib/money';
 import { applyPaystackCharge, type PaystackChargeSummary } from '@/lib/order-payment';
+import { runRecognisedTransaction } from '@/lib/save-receipt';
 import { assertNotStale, nextUpdatedAt } from '@/lib/stale-save-error';
 import {
   ORDER_STAGES,
@@ -36,40 +37,33 @@ function sortNewestFirst(orders: LinoxOrder[]): LinoxOrder[] {
   return [...orders].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
+type RunOrderTransaction = <R>(
+  run: (tx: Transaction) => Promise<{ wrote: boolean; result: R }>
+) => Promise<R>;
+
+/** For changes that are safe to run again after a save whose reply was lost. */
+const runPlainTransaction: RunOrderTransaction = (run) =>
+  getFirebaseAdminDb().runTransaction(async (tx) => (await run(tx)).result);
+
 /**
  * Read-modify-write one order inside a Firestore transaction.
  * `fn` returns the next document (or null to leave it unchanged) and the value to return.
+ * Pass `runRecognisedTransaction` when saving twice, or missing an own save, would do harm.
  */
 async function mutateOrder<T>(
   id: string,
-  fn: (current: LinoxOrder) => { next: LinoxOrder | null; result: T }
+  fn: (current: LinoxOrder) => { next: LinoxOrder | null; result: T },
+  run: RunOrderTransaction = runPlainTransaction
 ): Promise<T | null> {
   if (!isValidOrderId(id)) return null;
   const ref = ordersCol().doc(id);
-  return getFirebaseAdminDb().runTransaction(async (tx) => {
+  return run<T | null>(async (tx) => {
     const snap = await tx.get(ref);
-    if (!snap.exists) return null;
+    if (!snap.exists) return { wrote: false, result: null };
     const { next, result } = fn(snap.data() as LinoxOrder);
     if (next) tx.set(ref, next);
-    return result;
+    return { wrote: next !== null, result };
   });
-}
-
-/** Compared as stored: absent and undefined fields are the same, and key order does not matter. */
-const sameOrder = (a: LinoxOrder, b: LinoxOrder) =>
-  isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
-
-/**
- * If a commit is saved but its reply is lost, Firestore may run the callback again. It then finds
- * its own work, which must give the same answer and not look like someone else's edit.
- */
-function recogniseOwnSave<T>(plan: (current: LinoxOrder) => { next: LinoxOrder; result: T }) {
-  let last: { next: LinoxOrder; result: T } | undefined;
-  return (current: LinoxOrder): { next: LinoxOrder | null; result: T } => {
-    if (last && sameOrder(current, last.next)) return { next: null, result: last.result };
-    last = plan(current);
-    return last;
-  };
 }
 
 function cleanText(val: unknown, fallback: string, maxLen = 280): string {
@@ -472,11 +466,12 @@ export async function updateOrderTracking(
 ): Promise<{ order: LinoxOrder; previousStatus: OrderStatus } | null> {
   return mutateOrder(
     id,
-    recogniseOwnSave((current) => {
+    (current) => {
       assertNotStale(current.updatedAt, expectedUpdatedAt);
       const order = planOrderChange(current, patch);
       return { next: order, result: { order, previousStatus: current.status } };
-    })
+    },
+    runRecognisedTransaction
   );
 }
 
@@ -562,11 +557,12 @@ export async function addAdminMessageToOrder(
 ): Promise<{ order: LinoxOrder; message: OrderMessage } | null> {
   return mutateOrder(
     id,
-    recogniseOwnSave((current) => {
+    (current) => {
       assertNotStale(current.updatedAt, expectedUpdatedAt);
       const planned = planOrderMessage(current, params);
       return { next: planned.order, result: planned };
-    })
+    },
+    runRecognisedTransaction
   );
 }
 

@@ -16,10 +16,12 @@ import {
   recordActivity,
 } from '@/lib/mcp/activity';
 import type { ActivityEntry } from '@/lib/mcp/activity';
+import { deleteExpired } from '@/lib/mcp/clean-up';
 import type { Contact } from '@/lib/mcp/contact-details';
 import { logFailure } from '@/lib/mcp/http';
-import { deleteExpired, readGrant } from '@/lib/mcp/oauth-store';
-import { prepareChange } from '@/lib/mcp/prepare-change';
+import { readGrant } from '@/lib/mcp/oauth-store';
+import { historySides, prepareChange } from '@/lib/mcp/prepare-change';
+import type { KeptPreview } from '@/lib/mcp/prepare-change';
 import { saveChange } from '@/lib/mcp/save-change';
 import type { McpContext } from '@/lib/mcp/server';
 import type {
@@ -27,6 +29,7 @@ import type {
   OrderMessageInput,
   UpdateOrderTrackingInput,
 } from '@/lib/orders-store';
+import { ORDER_STAGE_INDEX } from '@/types/orders';
 import type { OrderItem } from '@/types/orders';
 
 const PROPOSAL_LIFETIME_MS = 15 * 60 * 1000;
@@ -80,12 +83,15 @@ interface ProposalRecord {
   grantId: string;
   status: ProposalStatus;
   view: Omit<ProposalView, 'status' | 'expiresAt'>;
-  /** Removed when the proposal settles: an offline order holds contact details. */
+  /** Removed when someone approves or the proposal ends: it can hold contact details. */
   change: Change | null;
   codeHash: string | null;
-  /** In milliseconds, so that old records can be found. */
+  /** What replaces the preview at that moment, without contact details. */
+  kept: KeptPreview | null;
   expiresAt: number;
-  history: Pick<ActivityEntry, 'type' | 'summary' | 'before' | 'after'>;
+  /** In milliseconds, so that old records can be found. Later once approved. */
+  deleteAfter: number;
+  history: Pick<ActivityEntry, 'type' | 'summary'>;
   result: ResultView | null;
   /** Set together when someone approves. */
   applyingAt?: number;
@@ -102,10 +108,32 @@ const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 export const approveLink = (origin: string, id: string) => `${origin}/admin/ai/approve/${id}`;
 
 const notFound = () =>
-  new AdminActionError('PROPOSAL_NOT_FOUND', 'There is no such prepared change. Prepare it again.');
+  new AdminActionError(
+    'PROPOSAL_NOT_FOUND',
+    'This prepared change was not found. Check the history or the order to see whether it was saved.'
+  );
 
-/** Must a person approve this themselves? Judged by the server when the change is prepared. */
-export function isSensitive(change: Change, emailsCustomer: boolean): boolean {
+/** Text the customer reads on the site, or a step they would notice, needs a person's eyes. */
+function isNoticeable(patch: UpdateOrderTrackingInput, before: OrderPreview | undefined): boolean {
+  if (patch.statusNote || patch.carrier || patch.trackingNumber || patch.trackingUrl) return true;
+  // Without the order as it was, the rest cannot be judged.
+  if (!before) return true;
+  const movesBack =
+    patch.status !== undefined &&
+    ORDER_STAGE_INDEX[patch.status] < ORDER_STAGE_INDEX[before.status];
+  const movesLater = (patch.estimatedDelivery ?? '') > before.estimatedDelivery;
+  return movesBack || (patch.deliveryExtended !== undefined && !movesLater);
+}
+
+/**
+ * Must a person approve this themselves? Judged by the server when the change is prepared.
+ * `before` is the order as it was; an order change without it is sensitive.
+ */
+export function isSensitive(
+  change: Change,
+  emailsCustomer: boolean,
+  before?: OrderPreview
+): boolean {
   if (emailsCustomer) return true;
   switch (change.type) {
     case 'products':
@@ -115,7 +143,7 @@ export function isSensitive(change: Change, emailsCustomer: boolean): boolean {
         Math.max(change.edits.length, Object.keys(change.expected).length) > MAX_ORDINARY_PRODUCTS
       );
     case 'order':
-      return false;
+      return isNoticeable(change.patch, before);
     case 'message':
     case 'offline-order':
       return true;
@@ -146,12 +174,14 @@ function resultOf(id: string, record: ProposalRecord): ResultView | null {
   };
 }
 
-/** Everything a settled proposal no longer needs, contact details and code included. */
-const settled = (record: ProposalRecord, status: ProposalStatus): ProposalRecord => ({
+/** A proposal that can no longer be approved, without its change, code and contact details. */
+const closed = (record: ProposalRecord, status: ProposalStatus): ProposalRecord => ({
   ...record,
   status,
+  view: { ...record.view, ...record.kept },
   change: null,
   codeHash: null,
+  kept: null,
 });
 
 /** Store a change for approval. `cardCode` goes to the card only, never to the AI. */
@@ -160,10 +190,15 @@ export async function createProposal(
   asked: Change
 ): Promise<{ view: ProposalView; cardCode: string | null }> {
   const prepared = await prepareChange(asked);
-  const { change, emailsCustomer, preview, actionLabel, notes, summary, before, after } = prepared;
-  const sensitive = isSensitive(change, emailsCustomer);
+  const { change, emailsCustomer, preview, actionLabel, notes, summary, kept } = prepared;
+  const sensitive = isSensitive(
+    change,
+    emailsCustomer,
+    preview.type === 'order' ? preview.before : undefined
+  );
   const cardCode = sensitive && ctx.ui ? randomBytes(32).toString('base64url') : null;
   const id = randomUUID();
+  const expiresAt = Date.now() + PROPOSAL_LIFETIME_MS;
   const record: ProposalRecord = {
     uid: ctx.grant.uid,
     grantId: ctx.grant.id,
@@ -171,12 +206,15 @@ export async function createProposal(
     view: { id, sensitive, emailsCustomer, actionLabel, notes, preview },
     change,
     codeHash: cardCode && hash(cardCode),
-    expiresAt: Date.now() + PROPOSAL_LIFETIME_MS,
-    history: { type: change.type, summary, before, after },
+    kept,
+    expiresAt,
+    deleteAfter: expiresAt + EXPIRED_PROPOSAL_KEPT_MS,
+    history: { type: change.type, summary },
     result: null,
   };
   await proposalRef(id).create(record);
-  await deleteExpired('mcp_proposals', Date.now() - EXPIRED_PROPOSAL_KEPT_MS);
+  await deleteExpired('mcp_proposals', Date.now());
+  await deleteExpired('save_receipts', Date.now());
   return { view: toView(record), cardCode };
 }
 
@@ -210,16 +248,23 @@ interface ApplyInput {
 
 /** Why this approval may not go ahead, or null if it may. */
 function refusal(input: ApplyInput, record: ProposalRecord): AdminActionError | null {
-  if (input.via === 'assistant' && record.view.sensitive) {
-    return new AdminActionError(
-      'NEEDS_PERSON',
-      `A person must approve this change on the card or at ${approveLink(input.origin, input.id)}. Nothing was saved.`
-    );
+  switch (input.via) {
+    case 'page':
+      return null;
+    case 'assistant':
+      return record.view.sensitive
+        ? new AdminActionError(
+            'NEEDS_PERSON',
+            `A person must approve this change on the card or at ${approveLink(input.origin, input.id)}. Nothing was saved.`
+          )
+        : null;
+    case 'card':
+      return matchesCode(input.cardCode, record.codeHash)
+        ? null
+        : new AdminActionError('WRONG_CODE', 'This approval is not valid. Nothing was saved.');
+    default:
+      return new AdminActionError('NOT_ALLOWED', 'This approval is not valid. Nothing was saved.');
   }
-  if (input.via === 'card' && !matchesCode(input.cardCode, record.codeHash)) {
-    return new AdminActionError('WRONG_CODE', 'This approval is not valid. Nothing was saved.');
-  }
-  return null;
 }
 
 type Claim =
@@ -249,7 +294,7 @@ async function claim(input: ApplyInput): Promise<Claim> {
     }
     const { change } = record;
     if (statusOf(record) === 'expired' || !change) {
-      if (change) tx.set(proposalRef(id), settled(record, 'expired'));
+      if (change) tx.set(proposalRef(id), closed(record, 'expired'));
       return refuse(
         new AdminActionError(
           'PROPOSAL_EXPIRED',
@@ -269,21 +314,24 @@ async function claim(input: ApplyInput): Promise<Claim> {
       );
     }
 
+    // Only this call holds the change from here on. It is never run again, so a crash leaves
+    // neither the change nor its contact details behind.
     const now = new Date();
+    const claimed: ProposalRecord = {
+      ...closed(record, 'applying'),
+      applyingAt: now.getTime(),
+      deleteAfter: Date.parse(historyExpiry(now)),
+      attemptId,
+    };
     const entry: ActivityEntry = {
       id,
       at: now.toISOString(),
       adminEmail: grant.email,
       clientName: grant.clientName,
       ...record.history,
+      ...historySides(claimed.view.preview),
       status: 'applying',
       expiresAt: historyExpiry(now),
-    };
-    const claimed: ProposalRecord = {
-      ...record,
-      status: 'applying',
-      applyingAt: now.getTime(),
-      attemptId,
     };
     tx.set(proposalRef(id), claimed);
     // In the same transaction, so nothing can be saved without a trace.
@@ -320,7 +368,7 @@ export async function applyProposal(input: ApplyInput): Promise<ResultView> {
   const isPartial = result.status === 'applied' && unsavedIds.length > 0;
   try {
     await getFirebaseAdminDb().runTransaction(async (tx) => {
-      tx.set(proposalRef(id), { ...settled(record, result.status), result });
+      tx.set(proposalRef(id), { ...record, status: result.status, result });
       await recordActivity(
         {
           ...entry,
@@ -353,7 +401,7 @@ export async function cancelProposal(id: string, uid: string, grantId?: string):
         'This change was already approved, so it can no longer be cancelled.'
       );
     }
-    tx.set(proposalRef(id), settled(record, 'cancelled'));
+    tx.set(proposalRef(id), closed(record, 'cancelled'));
     return null;
   });
   if (error) throw error;

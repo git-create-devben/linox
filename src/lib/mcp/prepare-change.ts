@@ -9,8 +9,16 @@ import {
 import type { OrderDetail } from '@/lib/admin-actions/orders';
 import { previewProductEdits } from '@/lib/admin-actions/products';
 import type { ProductDiff, ProductEdit } from '@/lib/admin-actions/products';
+import { statusEmailLines } from '@/lib/email/order-email-templates';
+import { messageEmailDelivery } from '@/lib/email/order-message-email-template';
 import { addDays, lagosDay } from '@/lib/lagos-time';
-import { hideContact, hideName, hideOwnContact, mentionsContact } from '@/lib/mcp/contact-details';
+import {
+  hideContact,
+  hideName,
+  hideOwnContact,
+  holdsAnyContact,
+  mentionsContact,
+} from '@/lib/mcp/contact-details';
 import type { Contact } from '@/lib/mcp/contact-details';
 import type { Change, OrderPreview, ProposalView } from '@/lib/mcp/proposals';
 import { quote } from '@/lib/mcp/views';
@@ -32,8 +40,31 @@ export interface PreparedChange {
   notes: string[];
   /** For the history: what was asked for, with no customer text. */
   summary: string;
-  before: unknown;
-  after: unknown;
+  /** The same preview for keeping: no contact details, even in new text. */
+  kept: KeptPreview;
+}
+
+export type KeptPreview = Pick<ProposalView, 'preview' | 'notes'>;
+
+/** Before and after for the history, taken from the kept preview. */
+export function historySides(preview: ProposalView['preview']): { before: unknown; after: unknown } {
+  switch (preview.type) {
+    case 'products':
+      return {
+        before: preview.diffs.map((diff) => diff.before),
+        after: preview.diffs.flatMap((diff) => diff.after ?? []),
+      };
+    case 'order':
+      return { before: preview.before, after: preview.after };
+    case 'message': {
+      const { before, after, title, body } = preview;
+      return { before, after: { ...after, message: { title, body } } };
+    }
+    case 'offline-order': {
+      const { customerName, items, total } = preview;
+      return { before: null, after: { customerName, items, total } };
+    }
+  }
 }
 
 const UPDATE_LABELS: Record<string, string> = {
@@ -71,6 +102,13 @@ async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<Prepare
   const diffs = await previewProductEdits(edits);
   const linked = diffs.filter((diff) => diff.linked);
   const deleted = diffs.filter((diff) => !diff.after);
+  const preview: ProposalView['preview'] = { type: 'products', diffs };
+  const notes = [
+    ...(linked.length > 0
+      ? [`Linked products share a price, so these change too: ${linked.map((diff) => quote(diff.name)).join(', ')}.`]
+      : []),
+    ...(deleted.length > 0 ? ['A deleted product cannot be brought back.'] : []),
+  ];
   return {
     change: {
       type: 'products',
@@ -78,17 +116,11 @@ async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<Prepare
       expected: Object.fromEntries(diffs.map((diff) => [diff.id, diff.fingerprint])),
     },
     emailsCustomer: false,
-    preview: { type: 'products', diffs },
+    preview,
     actionLabel: productLabel(edits, diffs.length),
-    notes: [
-      ...(linked.length > 0
-        ? [`Linked products share a price, so these change too: ${linked.map((diff) => quote(diff.name)).join(', ')}.`]
-        : []),
-      ...(deleted.length > 0 ? ['A deleted product cannot be brought back.'] : []),
-    ],
+    notes,
     summary: `${productLabel(edits, diffs.length)}: ${nameSome(diffs)}.`,
-    before: diffs.map((diff) => diff.before),
-    after: diffs.flatMap((diff) => diff.after ?? []),
+    kept: { preview, notes },
   };
 }
 
@@ -118,12 +150,12 @@ function toPreview(order: OrderDetail, existing: OrderDetail): OrderPreview {
   };
 }
 
-/** The same preview for the history, where nothing may hold contact details, new text included. */
-function toHistory(preview: OrderPreview, contact: Contact) {
+/** The same side for keeping, where nothing may hold contact details, new text included. */
+function toKept(preview: OrderPreview, contact: Contact): OrderPreview {
   const { carrier, trackingNumber, trackingUrl } = preview;
   return {
     ...preview,
-    items: preview.items.map(({ id: _id, ...item }) => item),
+    items: preview.items.map((item) => ({ ...item, id: '' })),
     carrier: carrier && hideContact(carrier, contact),
     trackingNumber: trackingNumber && hideOwnContact(trackingNumber, contact),
     trackingUrl: trackingUrl && hideOwnContact(trackingUrl, contact),
@@ -132,6 +164,16 @@ function toHistory(preview: OrderPreview, contact: Contact) {
       note: event.note && hideContact(event.note, contact),
     })),
   };
+}
+
+/** What the stage email will carry, whether or not this change sets it. */
+function emailNotes(after: OrderPreview): string[] {
+  const { carrier, link, delivery } = statusEmailLines(after);
+  const lines = [carrier || 'no tracking number', link, delivery].filter(Boolean);
+  return [
+    'The customer will be emailed when this is saved.',
+    `The email will say: ${lines.map(quote).join(', ')}.`,
+  ];
 }
 
 const longTimeline = (order: OrderDetail) =>
@@ -151,20 +193,21 @@ async function prepareOrder({ id, patch }: ChangeOf<'order'>): Promise<PreparedC
     was.status === next.status
       ? 'Save order'
       : `Mark as ${stage}${emailsCustomer ? ' and email customer' : ''}`;
+  const contact = contactOf(was);
+  const withNotes = (from: OrderPreview, to: OrderPreview): KeptPreview => ({
+    preview: { type: 'order', before: from, after: to },
+    notes: [
+      ...(emailsCustomer ? emailNotes(to) : ['The customer will not be emailed.']),
+      ...longTimeline(next),
+    ],
+  });
   return {
     change: { type: 'order', id, patch, expectedUpdatedAt: was.updatedAt },
     emailsCustomer,
-    preview: { type: 'order', before, after },
+    ...withNotes(before, after),
     actionLabel,
-    notes: [
-      emailsCustomer
-        ? 'The customer will be emailed when this is saved.'
-        : 'The customer will not be emailed.',
-      ...longTimeline(next),
-    ],
     summary: `${actionLabel}: order ${was.orderNumber}.`,
-    before: toHistory(before, contactOf(was)),
-    after: toHistory(after, contactOf(was)),
+    kept: withNotes(toKept(before, contact), toKept(after, contact)),
   };
 }
 
@@ -175,40 +218,49 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
   const { title, body, kind } = planned.message;
   const contact = contactOf(was);
   const actionLabel = emailsCustomer ? 'Send message and email customer' : 'Post message';
+  const delivery = messageEmailDelivery(kind, next.estimatedDelivery);
+  const notes = [
+    `Message type: ${kind}. The customer sees it on their order page.`,
+    emailsCustomer
+      ? 'The customer will be emailed this message when it is saved.'
+      : 'The customer will not be emailed: the order has no email address.',
+    ...(emailsCustomer && delivery ? [`The email will also say: ${quote(delivery)}.`] : []),
+    ...longTimeline(next),
+  ];
   return {
     change: { type: 'message', id, message, expectedUpdatedAt: was.updatedAt },
     emailsCustomer,
     preview: { type: 'message', before, after, title, body },
     actionLabel,
-    notes: [
-      `Message type: ${kind}. The customer sees it on their order page.`,
-      emailsCustomer
-        ? 'The customer will be emailed this message when it is saved.'
-        : 'The customer will not be emailed: the order has no email address.',
-      ...longTimeline(next),
-    ],
+    notes,
     summary: `${actionLabel}: order ${was.orderNumber}.`,
-    before: toHistory(before, contact),
-    after: {
-      ...toHistory(after, contact),
-      message: { title: hideContact(title, contact), body: hideContact(body, contact), kind },
+    kept: {
+      preview: {
+        type: 'message',
+        before: toKept(before, contact),
+        after: toKept(after, contact),
+        title: hideContact(title, contact),
+        body: hideContact(body, contact),
+      },
+      notes,
     },
   };
 }
 
 /** Contact details are left out of what the AI reads back, so they may not hide in other fields. */
 function assertContactKeptApart(input: CreateOrderInput, contact: Contact): void {
-  const shown = [
+  const texts = [
     input.initialNote,
     ...input.items.flatMap(({ name, size, category }) => [name, size, category]),
-  ];
+  ].filter((text) => text !== undefined);
   if (
     holdsContactDetails(input.customerName) ||
-    [input.customerName, ...shown].some((text) => text && mentionsContact(text, contact))
+    mentionsContact(input.customerName, contact) ||
+    texts.some((text) => mentionsContact(text, contact) || holdsAnyContact(text))
   ) {
     throw new AdminActionError(
       'INVALID_ORDER',
-      'Give the email, phone and address only in their own fields, not in the name, note or items.'
+      'Give the email, phone and address only in their own fields. The name, note, item names, sizes and categories may not hold an email or a phone number.'
     );
   }
 }
@@ -240,31 +292,24 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
   const contact = contactOf(order);
   assertContactKeptApart(input, contact);
   const { customerName, items, total } = order;
+  const preview: ProposalView['preview'] = { type: 'offline-order', customerName, items, total };
+  const notes = [
+    'The order will be recorded as already paid. Stock will not be reduced.',
+    'The customer will not be emailed.',
+    `Given but not shown here: ${contact.phone ? 'email, phone and address' : 'email and address. No phone was given'}. Check them before approving.`,
+    `Delivery by ${order.estimatedDelivery}.`,
+    `Note the customer sees on the order: ${quote(input.initialNote)}`,
+    ...(input.discountNaira ? [`Discount taken off: ${formatMoney(input.discountNaira)}.`] : []),
+  ];
   return {
     change: { type: 'offline-order', input },
     emailsCustomer: false,
-    preview: { type: 'offline-order', customerName, items, total },
+    preview,
     actionLabel: 'Log paid order',
-    notes: [
-      'The order will be recorded as already paid. Stock will not be reduced.',
-      'The customer will not be emailed.',
-      `Given but not shown here: ${contact.phone ? 'email, phone and address' : 'email and address. No phone was given'}. Check them before approving.`,
-      `Delivery by ${order.estimatedDelivery}.`,
-      `Note the customer sees on the order: ${quote(input.initialNote)}`,
-      ...(input.discountNaira ? [`Discount taken off: ${formatMoney(input.discountNaira)}.`] : []),
-    ],
+    notes,
     summary: `Log paid order: ${formatMoney(total)}.`,
-    before: null,
-    after: {
-      customerName,
-      total,
-      items: items.map(({ id: _id, ...item }) => ({
-        ...item,
-        name: hideContact(item.name, contact),
-        size: item.size && hideContact(item.size, contact),
-        category: item.category && hideContact(item.category, contact),
-      })),
-    },
+    // The check above keeps contact details out of all of it.
+    kept: { preview, notes },
   };
 }
 

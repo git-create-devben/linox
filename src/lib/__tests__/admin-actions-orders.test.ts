@@ -734,3 +734,16 @@ describe('admin order routes', () => {
     expect(emails()).toBe(0);
   });
 });
+
+describe('a save whose reply is lost', () => {
+  it('stores a message from the admin panel once, even if the customer reads it meanwhile', async () => {
+    db.loseNextCommitReply = true;
+    db.afterLostReply = () =>
+      touch({ messages: stored().messages.map((sent) => ({ ...sent, readByCustomer: true })) });
+    const response = await postMessage(request({ body: 'Hello' }), context(ID));
+    expect(response.status).toBe(201);
+    expect(db.afterLostReply).toBeUndefined();
+    expect(stored().messages).toMatchObject([{ body: 'Hello', readByCustomer: true }]);
+    expect(emails()).toBe(1);
+  });
+});

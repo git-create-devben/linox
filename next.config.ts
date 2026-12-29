@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Content-Security-Policy', value: buildContentSecurityPolicy() }],
       },
       {
+        // Its address holds an AI app's sign-in request. Rules listed later win.
+        source: '/oauth/authorize',
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }],
+      },
+      {
         // Only content-hashed GLBs receive immutable caching; manifest.json stays revalidatable.
         source: '/assets/3d/local/:file(.*\\.[a-f0-9]{12}\\.glb)',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],

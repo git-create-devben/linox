@@ -1,5 +1,7 @@
 export type McpScope = 'admin:read' | 'admin:write';
 
+export const MCP_SCOPES: readonly McpScope[] = ['admin:read', 'admin:write'];
+
 export const CODE_LIFETIME_MS = 60 * 1000;
 export const ACCESS_TOKEN_LIFETIME_SECONDS = 3600;
 export const REFRESH_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;

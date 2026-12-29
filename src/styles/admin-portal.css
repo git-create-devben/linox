@@ -1761,6 +1761,124 @@
   margin-top: 22px;
 }
 
+/* Approving an AI app (/oauth/authorize) */
+.adm-consent {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: clamp(20px, 5vw, 32px);
+  border-radius: 16px;
+  background: var(--adm-card);
+}
+
+/* App names and addresses can be long, and must be readable in full. */
+.adm-consent,
+.adm-consent-text {
+  overflow-wrap: anywhere;
+}
+
+.adm-consent h1 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.adm-consent h1:focus,
+.adm-gate h1:focus {
+  outline: none;
+}
+
+.adm-consent p {
+  color: var(--adm-ink-2);
+}
+
+.adm-consent .adm-consent-error {
+  color: var(--adm-err);
+}
+
+.adm-consent-facts {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--adm-panel);
+}
+
+.adm-consent-facts dt {
+  color: var(--adm-mute);
+  font-size: 13px;
+}
+
+.adm-consent-facts dd {
+  font-weight: 500;
+}
+
+.adm-consent-facts dd span {
+  display: block;
+  color: var(--adm-ink-2);
+  font-weight: 400;
+}
+
+.adm-consent-facts dd .adm-consent-unverified {
+  color: var(--adm-warn);
+}
+
+.adm-consent-choices {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.adm-consent-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.adm-consent-choices label {
+  padding: 14px;
+  border: 1px solid var(--adm-line);
+  border-radius: 12px;
+}
+
+.adm-consent-choices label:has(input:checked) {
+  border-color: var(--adm-ink);
+}
+
+.adm-consent-choices input {
+  flex: none;
+}
+
+.adm-consent-choices label strong,
+.adm-consent-choices label span span {
+  display: block;
+}
+
+.adm-consent-choices label span span {
+  color: var(--adm-ink-2);
+}
+
+.adm-consent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.adm-consent-actions .adm-btn {
+  flex: 1 1 160px;
+}
+
+.adm-consent-actions .adm-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 @media (max-width: 960px) {
   .adm-page {
     --adm-tap: 44px;

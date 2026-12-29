@@ -239,7 +239,9 @@ Rules:
 isMcpEnabled(): boolean
 mcpResourceUrl(origin: string): string // `${origin}/api/mcp`
 type McpScope = 'admin:read' | 'admin:write'
-interface OAuthClient { clientId: string; name: string; host: string; redirectUris: string[] }
+interface OAuthClient { clientId: string; name: string; host: string | null; redirectUris: string[] }
+registrationResponse(client: OAuthClient) // the RFC 7591 reply
+redirectDestination(uri: string): string // call only after isRedirectAllowed
 resolveClient(clientId: string): Promise<OAuthClient | null>
 registerClient(body: unknown): Promise<OAuthClient>
 isRedirectAllowed(client: OAuthClient, uri: string): boolean
@@ -260,15 +262,24 @@ setUiSupport(grantId: string, supported: boolean): Promise<void>
 Rules:
 - Token records live in `mcp_tokens` (document id = SHA-256 of the token; fields: grant id, kind, resource, expiry, used time). The grant is created when the code is exchanged. Ending a grant stops all its tokens at once.
 - Ending a connection must be saved. A transaction that throws is rolled back, so on reuse commit the revocation first, then refuse.
-- A code is spent by its first exchange attempt, right or wrong. A second attempt ends the connection the first one created. A refresh sent by the wrong client or for the wrong resource is refused without retiring the token.
+- A code is spent by its first exchange attempt, right or wrong. A second attempt ends the connection only with the right client and verifier. A refresh sent by the wrong client or for the wrong resource is refused without retiring the token.
 - Refresh tokens last 30 days from issue. `refreshTokens` makes the same live account check as `verifyAccessToken`, and keeps the approved scopes.
 - Refusals throw `OAuthError` with `code` (`invalid_grant`, `invalid_client`, `invalid_request` or `invalid_client_metadata`). `verifyAccessToken` gives null for a refused token or a missing account, but throws if Firebase cannot be reached, so an outage is not reported as a bad token.
-- `lastUsedAt` is written at most once every 5 minutes. Expiry is always checked in code. Creating a token pair also deletes that grant's expired records.
+- `lastUsedAt` is written at most once every 5 minutes. Expiry is always checked in code. Clean-up follows decision 4 below.
 - PKCE: the challenge is 43 base64url characters, the verifier 43 to 128 allowed characters, compared in constant time.
-- A metadata client id is an https URL with a path, and no credentials, fragment or dot segments. Registered ids are random with a fixed prefix. Only public clients (`token_endpoint_auth_method` `none`) are accepted. At most 10 redirects, each up to 2,048 characters; names are plain text up to 80 characters.
+- A metadata client id is an https URL with a path, and no credentials, fragment or dot segments. Registered ids are random with a fixed prefix. Every client is a public client. At most 10 redirects, each up to 2,048 characters; names are plain text up to 80 characters.
 - Redirects: https; http on loopback only; or an app link such as `cursor://`, which desktop AI apps need. Refuse `javascript`, `data`, `file`, `blob`, `about`, `vbscript` and `view-source`, and any fragment or credentials.
-- `host` is the metadata URL's host, or for a registered client the host of its first redirect. A registered name is unverified, which Task 5 must show.
 - `safeFetchJson` refuses every non-public range, including shared, link-local, multicast, reserved, IPv4-mapped, NAT64 and 6to4 addresses. Https on port 443 only. The 5 seconds cover the whole request, DNS included.
+
+Decisions made while building:
+
+1. A second use of a code ends the connection only when the client matches and the PKCE verifier is right (OAuth 2.1 7.5.3). The first attempt still spends the code, right or wrong.
+2. `redirectUri` is optional in exchangeCode; if given it must match exactly.
+3. Registrations that name no auth method or ask for a client secret method become public clients (`none`); other methods are refused. `registrationResponse(client)` returns the stored values. Metadata documents must allow `none`.
+4. Creating a token pair or a code deletes up to 20 expired records with one range query on expiry. Codes stay 1 hour past expiry. A used refresh token stays until its own expiry. Clean-up failure never fails the sign-in.
+5. Tokens, grant id and an attempt id are made once per call. A callback that finds its own attempt id returns the same result.
+6. `OAuthClient.host` is null for registered clients, and an unnamed one is "Unnamed app". `redirectDestination(uri)` describes the redirect of the current request.
+7. A wrong resource gives `invalid_grant`. `listGrants` leaves out ended connections.
 
 - [ ] **Step 1: Write failing tests.** Clients:
   - `accepts a metadata document whose client_id equals its URL`
@@ -309,6 +320,21 @@ Rules:
 - Consumes: everything from Task 4; `getServerSession`, `verifyAdminRequest`, `checkDurableRateLimit`.
 - Produces: `POST /api/admin/ai/consent` with body `{ request, scopes, decision: 'allow' | 'deny' }`, returning `{ redirectTo: string }`.
 
+Rules:
+- `origin` is always `resolveAppOrigin(req.url)`: the issuer, metadata addresses and the resource never come from request headers. `iss` equals the issuer exactly.
+- Order of checks for an authorization request: enabled, client, redirect. If either of the last two fails, show an error page and send nothing to the app. After that, a bad `response_type`, scope, resource or PKCE value goes back to the app as an OAuth error with `state` and `iss`, but only after the signed-in admin presses a button; a visit alone never redirects.
+- `resource` must equal `mcpResourceUrl(origin)`. If the app leaves it out, use that value. No scope means both scopes; unknown scopes are ignored unless none is left.
+- `consent` repeats every check on the server from the original request parameters. It never trusts what the page worked out. It accepts only the admin's cookie session, not a bearer token, because the grant stores the sign-in provider from that session. Scopes granted are at most those requested. `admin:write` always includes `admin:read`.
+- The page shows the exact host or app link that will receive the access, next to the app name. A registered app is labelled "This app's name is not verified". App names are shown as plain text. "View only" is preselected.
+- Consent answers with JSON and `Cache-Control: no-store`. The page is not cached, not indexed and sends no referrer. It cannot be framed.
+- Before `window.location.assign`, the page checks that the address is not a `javascript:` or `data:` link.
+- Token and register accept only their own content type (form and JSON), bodies up to 64 KB, and POST or OPTIONS. Repeated parameters are refused. Cross-origin access is allowed without credentials.
+- Rate limits use `checkDurableRateLimit` and the site's existing way of reading the visitor address. A limited call gives 429 with `Retry-After`. Fetching a client's metadata during authorization is limited too, at 30 an hour per admin, and happens only for a signed-in admin.
+- An unexpected failure gives `server_error` with no detail, and logs no token, code or contact detail.
+- The register reply gives the values that were stored, including `token_endpoint_auth_method: none`, whatever the app asked for. A token call without `redirect_uri` is allowed; PKCE carries that check.
+- For an app link such as `cursor://`, the page shows the whole link up to its query, because the host part of an app link proves nothing.
+- The page shows `redirectDestination(redirect_uri)` for the redirect in this request. `client.host` is null for a registered app; only then show the "not verified" label. Test: an app with a trusted first redirect and a different second one shows the second.
+
 - [ ] **Step 1: Write failing tests** named:
   - `every endpoint answers 404 when MCP_ENABLED is not true`
   - `resource metadata names /api/mcp and both scopes`
@@ -320,6 +346,11 @@ Rules:
   - `the admin can grant admin:read only`
   - `token errors use invalid_grant and invalid_client with Cache-Control: no-store`
   - `registration is limited to 10 per hour per address, and token calls to 60 per minute`
+  - `an app with a trusted first redirect and a different second one shows the second`
+  - `consent refuses a request changed after the page was shown, and a bearer token`
+  - `consent never grants more than the app asked for`
+  - `the issuer and resource ignore the Host and X-Forwarded-Host headers when APP_URL is set`
+  - `a signed-out visit fetches no client metadata`
 - [ ] **Step 2:** Run the file. Expected: FAIL.
 - [ ] **Step 3:** Implement. Metadata, register and token routes allow cross-origin calls; consent does not. The page shows the app name, its host, the signed-in admin, and two choices: "View only" and "View and make changes". Signed-out visitors get the existing sign-in modal and return to the same request.
 - [ ] **Step 4:** The Allow button must use `fetch`, then `window.location.assign(redirectTo)`. A normal form post would be blocked, because the site's CSP sets `form-action 'self'` and browsers apply it to redirects.

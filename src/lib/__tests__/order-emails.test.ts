@@ -135,6 +135,46 @@ describe('the stage email', () => {
   });
 });
 
+describe('a stage email with some facts missing', () => {
+  const COURIERS = [undefined, 'GIG'];
+  const NUMBERS = [undefined, 'T-1'];
+  const LINKS = [undefined, 'https://gig.test/1', 'javascript:alert(1)'];
+  const DATES = [
+    { estimatedDelivery: '2026-11-29' },
+    { estimatedDelivery: '' },
+    { status: 'delivered' as const },
+  ];
+  const combinations = COURIERS.flatMap((carrier) =>
+    NUMBERS.flatMap((trackingNumber) =>
+      LINKS.flatMap((trackingUrl) =>
+        DATES.map((date) => ({ status: 'shipped' as const, carrier, trackingNumber, trackingUrl, ...date }))
+      )
+    )
+  );
+
+  it('has no empty link, paragraph or gap, and the same lines in both parts', () => {
+    expect(combinations).toHaveLength(36);
+    for (const facts of combinations) {
+      const label = JSON.stringify(facts);
+      const sample = order(facts);
+      const { html, text } = orderStatusEmail(sample, ORIGIN);
+      expect(html, label).not.toMatch(/href=""|<(p|a)\b[^>]*>\s*<\/\1>|\n\s*\n/);
+      expect(html.match(/<a /g), label).toHaveLength(facts.trackingUrl?.startsWith('https') ? 2 : 1);
+      const lines = Object.values(statusEmailLines(sample)).filter(Boolean);
+      const { carrier, trackingNumber, trackingUrl, status, estimatedDelivery } = facts;
+      expect(lines, label).toHaveLength(
+        [carrier || trackingNumber, trackingUrl?.startsWith('https'), status !== 'delivered' && estimatedDelivery]
+          .filter(Boolean).length
+      );
+      const seen = html.replace(/<[^>]*>/g, '');
+      for (const line of lines) {
+        expect(seen, label).toContain(line);
+        expect(text.split('\n'), label).toContain(line);
+      }
+    }
+  });
+});
+
 describe('order notifications', () => {
   it('emails only paid orders moving into shipped, out for delivery or delivered', () => {
     expect(shouldEmailStatusChange('confirmed', order({ status: 'shipped' }))).toBe(true);

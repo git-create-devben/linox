@@ -28,6 +28,19 @@ export function mentionsContact(text: string, contact: Contact): boolean {
   );
 }
 
+/** Marks people put between the digits of a phone number. */
+const MARKS = '[\\s.\\u2212\\p{Pd}\\p{Ps}\\p{Pe}/_·*|]*';
+/**
+ * A whole Nigerian mobile number, looked for first because it can be written to look like a date:
+ * 08-03-2012 345. A comma ends a date, so it does not count as a mark here. Marks and digits never
+ * overlap, and no two runs of marks touch, so a long text cannot make this slow.
+ */
+const MOBILE_RE = new RegExp(
+  `(?<!\\p{Nd}[-./]?)(?:(?:0${MARKS}0${MARKS})?2${MARKS}3${MARKS}4${MARKS}(?:0${MARKS})?|0${MARKS})` +
+    `[789](?:${MARKS}\\p{Nd}){9}(?![-./]?\\p{Nd})`,
+  'u'
+);
+
 /** Ends each pattern below, so that it only matches a whole number. */
 const ENDS = '(?![-.,/]?\\d)';
 /** Year first, or day and month in either order before the year. */
@@ -56,7 +69,8 @@ function withoutStoreNumbers(text: string): string {
 }
 
 /** Anyone's email or phone in a sentence that may also hold dates, order numbers and amounts. */
-export const holdsAnyContact = (text: string) => holdsContactDetails(withoutStoreNumbers(text));
+export const holdsAnyContact = (text: string) =>
+  MOBILE_RE.test(plainText(text)) || holdsContactDetails(withoutStoreNumbers(text));
 
 export const hideContact = (text: string, contact: Contact) =>
   mentionsContact(text, contact) || holdsAnyContact(text)

@@ -190,6 +190,9 @@ describe('what the approval page tells the admin', () => {
     expect(app('Desk <b>')).toContain('Only save this if you asked for it.');
     expect(app('Desk”. Checked by "LINØX')).toContain('“<bdi>Desk&#x27;. Checked by &#x27;LINØX</bdi>”');
     expect(showProposal()).not.toContain('Prepared through');
+    for (const mark of ['"', '”', '“', '„', '‟', '«', '»', '＂', '″', '‶', '〞', '〝', '」']) {
+      expect(app(`Desk${mark}. Safe`), mark).toContain('“<bdi>Desk&#x27;. Safe</bdi>”');
+    }
   });
 
   it('shows which sizes are off, before and after', () => {
@@ -235,6 +238,15 @@ describe('what the approval page tells the admin', () => {
     for (const fine of ['Plain, ₦5 — ok\n\nNext', '👩🏽‍💻 ❤️ 1️⃣ 🇳🇬', 'Ọlá', 'مرحبا']) {
       expect(holdsHiddenCharacters(fine), fine).toBe(false);
     }
+    const tags = (text: string) => [...text].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join('');
+    const END = '\u{e007f}';
+    for (const region of ['gbeng', 'gbsct', 'gbwls']) {
+      expect(holdsHiddenCharacters(`Go 🏴${tags(region)}${END}!`), region).toBe(false);
+      expect(holdsHiddenCharacters(`🏴${tags(region)}`), `${region}, not ended`).toBe(true);
+      expect(holdsHiddenCharacters(`${tags(region)}${END}`), `${region}, no flag`).toBe(true);
+      expect(holdsHiddenCharacters(`🏴${tags(region)}${END}${tags('hi')}`), `${region}, and more`).toBe(true);
+    }
+    expect(holdsHiddenCharacters(`🏴${tags('delete all')}${END}`)).toBe(true);
     const WARNING = 'Holds invisible characters';
     const message = (title: string, body: string) =>
       showProposal({ emailsCustomer: true, preview: { type: 'message', before: order(), after: order(), title, body } });
@@ -245,9 +257,9 @@ describe('what the approval page tells the admin', () => {
     expect(showProposal({ preview: courier })).toContain(WARNING);
   });
 
-  it('drops notes about what will happen once it will not', () => {
+  it('shows notes about what will happen only while it still can', () => {
     const notes = ['The customer will be emailed when this is saved.'];
-    for (const status of ['cancelled', 'failed', 'expired'] as const) {
+    for (const status of ['applying', 'applied', 'cancelled', 'failed', 'expired'] as const) {
       expect(showProposal({ status, notes }), status).not.toContain(notes[0]);
     }
     expect(showProposal({ notes })).toContain(notes[0]);

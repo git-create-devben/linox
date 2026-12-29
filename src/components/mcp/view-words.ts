@@ -169,11 +169,26 @@ export const orderChanges = (before: OrderPreview, after: OrderPreview) =>
   changed(ORDER_FIELDS, before, after);
 
 /**
+ * The flags of England, Scotland and Wales: a black flag, the region in invisible tag characters,
+ * and an end tag. Only these three, since any other text in tags would be hidden text.
+ */
+const REGION_FLAG_RE = new RegExp(
+  `\u{1f3f4}(?:${['gbeng', 'gbsct', 'gbwls']
+    .map((region) =>
+      [...region].map((char) => String.fromCodePoint(0xe0000 + char.charCodeAt(0))).join('')
+    )
+    .join('|')})\u{e007f}`,
+  'gu'
+);
+
+/**
  * Characters that cannot be seen or that turn the direction of text, as `plainText` drops them. The
  * joiner and the variation selectors that ordinary emoji are made with do not count.
  */
 export const holdsHiddenCharacters = (text: string) =>
-  /(?![\u200d\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/u.test(text);
+  /(?![\u200d\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/u.test(
+    text.replace(REGION_FLAG_RE, ' ')
+  );
 
 /** Deletions come first, so that none can hide in a long list. */
 export const deletionsFirst = (diffs: ProductDiff[]) => [

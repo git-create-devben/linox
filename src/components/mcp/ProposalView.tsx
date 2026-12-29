@@ -32,7 +32,6 @@ import type { ApprovalDecision } from '@/lib/mcp/approval-answer';
 import type { Contact } from '@/lib/mcp/contact-details';
 import type {
   OrderPreview,
-  ProposalStatus,
   ProposalView as Proposal,
   ResultView,
 } from '@/lib/mcp/proposals';
@@ -272,10 +271,8 @@ function useRecheckOnce(isDue: boolean, recheck: Recheck | undefined): void {
   }, [isDue, recheck]);
 }
 
-const NOTHING_WILL_HAPPEN: ProposalStatus[] = ['cancelled', 'failed', 'expired'];
-
 /** An app chooses its own name, so the name may not close the quotes around it. */
-const quotable = (name: string) => name.replace(/["“”„«»]/g, "'");
+const quotable = (name: string) => name.replace(/[\p{Quotation_Mark}\u2033\u2036]/gu, "'");
 
 function deletes({ preview }: Proposal): boolean {
   return preview.type === 'products' && preview.diffs.some((diff) => !diff.after);
@@ -359,9 +356,8 @@ export function ProposalView({
         contact={hasRunOut ? null : contact}
         isPending={canBeSaved}
       />
-      {!isTimeUp && !NOTHING_WILL_HAPPEN.includes(proposal.status) && (
-        <Notes title="Good to know" notes={proposal.notes} />
-      )}
+      {/* They say what saving will do. Afterwards the result says what happened. */}
+      {canBeSaved && <Notes title="Good to know" notes={proposal.notes} />}
       {'before' in proposal.preview && (
         <details>
           <summary>Order history</summary>

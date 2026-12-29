@@ -101,7 +101,9 @@ export function statusEmailLines(order: DeliveryFacts) {
     carrier: carrierLine(order),
     link: trackingUrl && isWebLink(trackingUrl) ? `Carrier tracking: ${trackingUrl}` : '',
     delivery:
-      order.status === 'delivered' ? '' : `Estimated delivery: ${order.estimatedDelivery}`,
+      order.status === 'delivered' || !order.estimatedDelivery
+        ? ''
+        : `Estimated delivery: ${order.estimatedDelivery}`,
   };
 }
 
@@ -110,14 +112,20 @@ export function orderStatusEmail(order: LinoxOrder, origin: string): RenderedEma
   const { label, description } = stageCopy(order.status);
   const { carrier, link, delivery } = statusEmailLines(order);
   const url = escapeHtml(order.trackingUrl ?? '');
-  const lineHtml = (line: string) => (line ? `<p style="font-size:14px">${line}</p>` : '');
+  const facts = [
+    escapeHtml(carrier),
+    link && escapeHtml(link).replace(url, () => `<a href="${url}">${url}</a>`),
+    escapeHtml(delivery),
+  ]
+    .filter(Boolean)
+    .map((line) => `<p style="font-size:14px">${line}</p>`);
   const html = layout(
     `${label}: order ${order.orderNumber}`,
-    `<p>Hi ${escapeHtml(firstName(order))}, ${escapeHtml(description)}</p>
-${lineHtml(escapeHtml(carrier))}
-${lineHtml(escapeHtml(link).replace(url, () => `<a href="${url}">${url}</a>`))}
-${lineHtml(escapeHtml(delivery))}
-${button(trackingLink(origin), 'View order status')}`
+    [
+      `<p>Hi ${escapeHtml(firstName(order))}, ${escapeHtml(description)}</p>`,
+      ...facts,
+      button(trackingLink(origin), 'View order status'),
+    ].join('\n')
   );
   const text = [
     `Hi ${firstName(order)}, your LINØX order ${order.orderNumber}: ${label}.`,

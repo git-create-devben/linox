@@ -20,6 +20,15 @@ describe('holdsAnyContact', () => {
       '₦80,312,345 678',
       '080-29-12-2026',
       '29-12-20267',
+      '08-03-2012 345',
+      '08.03.2012 345',
+      '08-03-2012 345 2 pieces',
+      '080 20-12-2012',
+      '+234 8.03.2012 345',
+      '00234 8-03-2012 345',
+      '+234 (0) 8-03-2012 345',
+      'Call 07/08/2012 345.',
+      '08-03-2012 ٣٤٥',
       'ada@example.test',
     ]) {
       expect(holdsAnyContact(text), text).toBe(true);
@@ -44,8 +53,32 @@ describe('holdsAnyContact', () => {
       'By 29/12/2026, please.',
       '12/29/2026',
       '5.1.2027',
+      '08-03-2026, 100 pieces',
+      '08-03-2026 - 10-03-2026',
+      '08-03-2026 - 10-3-2026',
+      '08/03/2026–12/4/2026',
+      '2026-08-03 - 2026-08-10',
+      '08-03-2026 10:30',
+      '08.03.2026 10.30',
+      '08-03-2026 10:30-12:30',
+      '08-03-2026 ₦25,000',
+      'LNX-2612-080345, by 08-03-2026',
     ]) {
       expect(holdsAnyContact(text), text).toBe(false);
+    }
+  });
+});
+
+describe('holdsAnyContact on long text', () => {
+  it('stays quick on long runs of digits, separators and near matches', () => {
+    // The longest text any tool takes is a tracking link of 2,048 characters. This is far longer.
+    const LONG = 50_000;
+    for (const part of ['0', '8', ' ', '-', '0 ', '08 ', '234 ', '2 3 4 0 ', '08-03-2012 ', '₦1 ', '₦1 1', '0' + ' '.repeat(500)]) {
+      for (const text of [part.repeat(LONG / part.length), `0803${part.repeat(LONG / part.length)}x`]) {
+        const start = performance.now();
+        holdsAnyContact(text);
+        expect(performance.now() - start, JSON.stringify(part)).toBeLessThan(500);
+      }
     }
   });
 });

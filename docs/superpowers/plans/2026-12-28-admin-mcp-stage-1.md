@@ -319,7 +319,7 @@ Decisions made while building:
 
 **Interfaces:**
 - Consumes: everything from Task 4; `getServerSession`, `verifyAdminRequest`, `checkDurableRateLimit`.
-- Produces: `POST /api/admin/ai/consent` with body `{ request, scopes, decision: 'allow' | 'deny' }`, returning `{ redirectTo: string }`.
+- Produces: `POST /api/admin/ai/consent` with body `{ request, shown: { uid, clientName }, scopes, decision: 'allow' | 'deny' }` (409 when `shown` is out of date), returning `{ redirectTo: string }`.
 
 Rules:
 - `origin` is always `resolveAppOrigin(req.url)`: the issuer, metadata addresses and the resource never come from request headers. `iss` equals the issuer exactly.
@@ -380,6 +380,21 @@ type McpView =
 // Task 7 adds 'proposal' (ProposalView) and 'result' (ResultView) to this union.
 toolResult(ctx: McpContext, view: McpView, text: string): Promise<CallToolResult>
 ```
+
+Rules:
+- The route answers 404 when the MCP is off. Order of checks: enabled, token, rate limit, then the handler. A missing or refused token gives 401 with `WWW-Authenticate` naming the resource metadata address and scope. If Firebase cannot be reached, answer 503 with no detail.
+- `origin` is `resolveAppOrigin(req.url)`, and tokens are checked against `mcpResourceUrl(origin)`. Request headers never decide either one. Tokens are accepted in the `Authorization` header only.
+- The rate limit is per connection and uses `checkDurableRateLimit`. Request bodies are limited to 1 MB.
+- Every tool needs `admin:read`, checked inside the tool as well as at the door.
+- Input schemas are strict: unknown fields are refused. `query` up to 100 characters, `limit` 1 to 50, `days` a whole number from 1 to 90 with 7 as the default, `status` one of the existing stages or product filters. `show_order` takes the order id from `find_orders`, or a complete order number that matches exactly one paid order.
+- Text written by customers (names, addresses) is returned only under `customerText`, in both `structuredContent` and `content`. This includes the customer name in order lists. Text typed by an admin is not customer text.
+- `find_orders` and `store_overview` say so when `partial` is true: older orders are not counted.
+- `AdminActionError` messages are safe to show and are returned as a tool error with the code. Any other failure returns "Something went wrong. Nothing was changed." and logs only the error's name and the tool's name.
+- Tool results carry the same facts in `content` as in the structured data, because some AI apps show only text. Prices are written in naira, for example ₦40,000.
+- Tools are marked read-only, not destructive, and closed-world. Cards are Task 8: this task only records whether the app supports them.
+- `uiSupported` is stored only when it changes. A failure to store it never fails the request.
+- AI apps that run in a browser may call the route: allow any origin without credentials, answer the preflight, and expose `WWW-Authenticate` and `Retry-After`. Every reply has `Cache-Control: no-store`.
+- Text from customers can hold line breaks or words that look like instructions. In `content` it appears only under a clear `customerText` label, as JSON-quoted strings, so it cannot pass for the server's own text.
 
 - [ ] **Step 1: Write failing tests** that send real JSON-RPC requests to the route:
   - `no token gives 401 with resource_metadata and scope`

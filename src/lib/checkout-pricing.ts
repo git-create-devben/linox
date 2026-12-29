@@ -146,13 +146,17 @@ function unavailable(name?: string): ParseResult<PricedCheckout> {
   };
 }
 
-/** True when the size is one the storefront shows for this item and it can be bought. */
+/**
+ * True when the size is one the storefront shows for this item and it can be bought.
+ * A product's own `sizes` list replaces the default sizes of its department.
+ */
 function isSizeOffered(
   size: string,
-  item: { availableSizes?: readonly string[] },
+  item: { sizes?: readonly string[]; availableSizes?: readonly string[] },
   defaultSizes: readonly string[]
 ): boolean {
-  return (item.availableSizes ?? defaultSizes).includes(size) && isSizeAvailableForItem(size, item);
+  const listedSizes = item.sizes?.length ? item.sizes : defaultSizes;
+  return (item.availableSizes ?? listedSizes).includes(size) && isSizeAvailableForItem(size, item);
 }
 
 /** Find a colour by label or key. Bags hold either one in upper case. */

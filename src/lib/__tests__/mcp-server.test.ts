@@ -31,7 +31,6 @@ import { createCode, exchangeCode, revokeGrant } from '@/lib/mcp/oauth-store';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
 import * as mcpServer from '@/lib/mcp/server';
 import { quote } from '@/lib/mcp/views';
-import { resetRateLimits } from '@/lib/rate-limit';
 import type { LinoxOrder } from '@/types/orders';
 
 const { buildMcpHandler, readUiSupport } = mcpServer;
@@ -192,7 +191,6 @@ async function call(name: string, args: Record<string, unknown>, token: string) 
 let logged: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   resetMemoryFirestore();
-  resetRateLimits();
   mocks.firestoreDown = false;
   mocks.authDown = false;
   mocks.user = { uid: 'u1', email: 'owner@linox.test', emailVerified: true };
@@ -258,27 +256,15 @@ describe('the door', () => {
     expect((await post(message('ping'), GUESS, from('192.0.2.1'))).status).toBe(503);
   });
 
-  it('30 guesses a minute from one address, then 429, but never for a valid token', async () => {
+  it('an expired token always gets 401 invalid_token, however often it is sent', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const token = await connect();
-    const guess = (address: string) => post(message('ping'), GUESS, from(address));
-    for (let i = 0; i < 30; i += 1) expect((await guess('192.0.2.1')).status).toBe(401);
-    const res = await guess('192.0.2.1');
-    expect(res.status).toBe(429);
-    expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
-    expect((await post(message('ping'), token, from('192.0.2.1'))).status).toBe(200);
-    expect((await guess('192.0.2.2')).status).toBe(401);
-    vi.advanceTimersByTime(61_000);
-    expect((await guess('192.0.2.1')).status).toBe(401);
-  });
-
-  it('valid calls are not counted as guesses, and unknown addresses share no counter', async () => {
-    const token = await connect();
-    for (let i = 0; i < 40; i += 1) {
-      expect((await post(message('ping'), token, from('192.0.2.1'))).status).toBe(200);
-      expect((await post(message('ping'), GUESS)).status).toBe(401);
+    vi.advanceTimersByTime(3600 * 1000);
+    for (let i = 0; i < 130; i += 1) {
+      const res = await post(message('ping'), token, from('192.0.2.1'));
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toContain('error="invalid_token"');
     }
-    expect((await post(message('ping'), GUESS, from('192.0.2.1'))).status).toBe(401);
   });
 
   it('takes a token from the Authorization header only', async () => {
@@ -782,20 +768,23 @@ describe('long replies', () => {
     expect(text).not.toMatch(/left out/);
   });
 
-  it('store_overview lists 20 low-stock products and gives the total', async () => {
+  it('store_overview lists the 20 lowest in stock, lowest first, and gives the total', async () => {
     putShirts(
       Array.from({ length: 22 }, (_, i) => ({
-        name: `Low-${i}.`, price: '₦1,000', spriteIndex: i + 1, availablePieces: 2,
+        name: `Low-${i}.`, price: '₦1,000', spriteIndex: i + 1,
+        // The most urgent come last in the store.
+        availablePieces: i < 10 ? 5 : i < 20 ? 3 : 1,
       }))
     );
     const { structuredContent, text } = await call('store_overview', {}, await connect());
-    const shown = structuredContent as unknown as { lowStock: unknown[]; leftOut: string[] };
+    const shown = structuredContent as unknown as { lowStock: { name: string }[]; leftOut: string[] };
     expect(shown).toMatchObject({ lowStockTotal: 22 });
-    expect(shown.lowStock).toHaveLength(20);
+    const wanted = [20, 21, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 0, 1, 2, 3, 4, 5, 6, 7];
+    expect(shown.lowStock.map((p) => p.name)).toEqual(wanted.map((i) => `Low-${i}.`));
     expect(shown.leftOut.join()).toMatch(/20 of 22.*left out/i);
     expect(text).toContain(shown.leftOut[0]);
     expect(text).toContain('Low stock (5 pieces or fewer): 22');
-    expect(text.match(/Low-\d+\./g)).toHaveLength(20);
+    expect(text.match(/Low-\d+\./g)).toEqual(wanted.map((i) => `Low-${i}.`));
   });
 });
 

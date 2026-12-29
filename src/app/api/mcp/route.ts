@@ -7,19 +7,16 @@ import {
   publicJson,
   publicRoute,
   readLimited,
-  tooManyRequests,
 } from '@/lib/mcp/http';
 import { ACCESS_TOKEN_RE, setUiSupport, verifyAccessToken } from '@/lib/mcp/oauth-store';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
 import { buildMcpHandler, readUiSupport } from '@/lib/mcp/server';
-import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const CALLS_PER_MINUTE = 120;
-const GUESSES_PER_MINUTE = 30;
 
 /** Headers for every reply: apps in a browser may read it, and nothing may keep it. */
 function finish(res: Response): Response {
@@ -58,24 +55,6 @@ function parseBody(bytes: Buffer): { value: unknown; json: string } | null {
   }
 }
 
-/**
- * Refuse a well-formed token that opens nothing, counting guesses per address. This runs after the
- * lookup, which is the only way to tell a guess from a valid token, so it never blocks a valid one.
- */
-function refuseToken(req: Request, origin: string): Response {
-  const address = getClientIp(req);
-  // Callers without a known address would all share one counter, so they are not counted.
-  if (address !== 'unknown') {
-    const guesses = checkRateLimit({
-      key: `mcp:guess:ip:${address}`,
-      limit: GUESSES_PER_MINUTE,
-      windowMs: 60 * 1000,
-    });
-    if (!guesses.ok) return tooManyRequests(guesses.retryAfterSec);
-  }
-  return challenge(origin, 401, 'invalid_token');
-}
-
 async function saveUiSupport(grant: McpGrant, supported: boolean): Promise<void> {
   try {
     await setUiSupport(grant.id, supported);
@@ -91,7 +70,7 @@ const handle = publicRoute('MCP request', async (req) => {
   const token = /^Bearer +(\S+)$/i.exec(authorization)?.[1] ?? '';
   if (!ACCESS_TOKEN_RE.test(token)) return challenge(origin, 401, 'invalid_token');
   const grant = await verifyAccessToken(token, mcpResourceUrl(origin));
-  if (!grant) return refuseToken(req, origin);
+  if (!grant) return challenge(origin, 401, 'invalid_token');
   if (!grant.scopes.includes('admin:read')) return challenge(origin, 403, 'insufficient_scope');
 
   const limited = await limitPublicCall(`mcp:calls:${grant.id}`, CALLS_PER_MINUTE, 60 * 1000);

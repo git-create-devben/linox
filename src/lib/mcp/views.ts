@@ -24,14 +24,15 @@ export type ShownOrder = OrderDetail & {
 
 export function capOverview(overview: StoreOverview): ShownOverview {
   const total = overview.lowStock.length;
+  const lowestFirst = [...overview.lowStock].sort((a, b) => (a.pieces ?? 0) - (b.pieces ?? 0));
   return {
     ...overview,
-    lowStock: overview.lowStock.slice(0, MAX_ENTRIES),
+    lowStock: lowestFirst.slice(0, MAX_ENTRIES),
     lowStockTotal: total,
     leftOut:
       total > MAX_ENTRIES
         ? [
-            `Showing ${MAX_ENTRIES} of ${total} low-stock products. The rest were left out; use find_products with status low to see more.`,
+            `Showing the lowest ${MAX_ENTRIES} of ${total} low-stock products. The rest were left out; use find_products with status low to see more.`,
           ]
         : [],
   };

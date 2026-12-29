@@ -16,8 +16,19 @@ export class OAuthError extends Error {
   }
 }
 
-/** The website that describes an app gave no full reply in time. Trying again may work. */
-export class AppTimeoutError extends Error {
+/**
+ * The website that describes an app could not be reached, which says nothing about the app itself.
+ * Trying again may work.
+ */
+export class AppUnreachableError extends Error {
+  constructor(message = "The app's website could not be reached. Wait a moment, then try again.") {
+    super(message);
+    this.name = 'AppUnreachableError';
+  }
+}
+
+/** The website could not be reached because it was too slow to connect or to reply in full. */
+export class AppTimeoutError extends AppUnreachableError {
   constructor() {
     super("The app's website did not answer in time. Wait a moment, then try again.");
     this.name = 'AppTimeoutError';

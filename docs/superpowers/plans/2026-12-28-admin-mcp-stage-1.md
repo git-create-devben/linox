@@ -269,7 +269,7 @@ Rules:
 - PKCE: the challenge is 43 base64url characters, the verifier 43 to 128 allowed characters, compared in constant time.
 - A metadata client id is an https URL with a path, and no credentials, fragment or dot segments. Registered ids are random with a fixed prefix. Every client is a public client. At most 10 redirects, each up to 2,048 characters; names are plain text up to 80 characters.
 - Redirects: https; http on loopback only; or an app link whose scheme is reverse-domain (`com.example.app`) or one of the named apps in `oauth-clients.ts`. No fragment or credentials.
-- `safeFetchJson` refuses every non-public range, including shared, link-local, multicast, reserved, IPv4-mapped, NAT64 and 6to4 addresses. Https on port 443 only. The 10 seconds cover the whole request, DNS included; a timeout is tried once more, then reported as a slow website, not as an unknown app.
+- `safeFetchJson` refuses every non-public range, including shared, link-local, multicast, reserved, IPv4-mapped, NAT64 and 6to4 addresses. Https on port 443 only. The 10 seconds cover the whole request, DNS included; a timeout is tried once more. A slow or unreachable website is reported as that, not as an unknown app.
 
 Decisions made while building:
 

@@ -9,7 +9,7 @@ import {
 import type { AuthorizationParams, ShownOnPage } from '@/lib/mcp/authorization-request';
 import { MCP_SCOPES } from '@/lib/mcp/config';
 import type { McpScope } from '@/lib/mcp/config';
-import { AppTimeoutError, OAuthError } from '@/lib/mcp/errors';
+import { AppUnreachableError, OAuthError } from '@/lib/mcp/errors';
 import { logFailure, noStoreJson, readBody } from '@/lib/mcp/http';
 import { createCode } from '@/lib/mcp/oauth-store';
 import type { VerifiedSession } from '@/lib/session';
@@ -111,7 +111,7 @@ export async function POST(req: Request): Promise<Response> {
   } catch (err) {
     if (err instanceof OAuthError) return refuse(400, 'INVALID_PAYLOAD', err.message);
     logFailure('Consent', err);
-    if (err instanceof AppTimeoutError) return refuse(503, 'APP_TIMEOUT', err.message);
+    if (err instanceof AppUnreachableError) return refuse(503, 'APP_UNREACHABLE', err.message);
     return noStoreJson({ error: 'server_error' }, 503);
   }
 }

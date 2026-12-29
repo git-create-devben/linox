@@ -19,7 +19,7 @@ export function resetMemoryFirestore(): void {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const read = (path: string) => {
   const value = structuredClone(db.docs.get(path));
-  return { exists: value !== undefined, data: () => value };
+  return { exists: value !== undefined, ref: { path }, data: () => value };
 };
 const bump = (path: string) => db.versions.set(path, (db.versions.get(path) ?? 0) + 1);
 const write = (path: string, value: unknown) => {
@@ -38,7 +38,7 @@ const doc = (path: string) => ({
     write(path, value);
   },
 });
-type Ref = ReturnType<typeof doc>;
+type Ref = Pick<ReturnType<typeof doc>, 'path'>;
 
 type Data = Record<string, string | number>;
 interface QueryShape {
@@ -57,11 +57,8 @@ const query = (name: string, shape: QueryShape) => ({
   orderBy: (field: string, direction: 'asc' | 'desc' = 'asc') =>
     query(name, { ...shape, order: [field, direction] }),
   limit: (max: number) => query(name, { ...shape, max }),
-  get: async () => {
-    if (db.failNextQuery) {
-      db.failNextQuery = false;
-      throw new Error('query failed');
-    }
+  /** Matching documents, read without waiting so a commit can check them and write at once. */
+  paths: () => {
     let paths = [...db.docs.keys()].filter((path) => path.startsWith(`${name}/`));
     const data = (path: string) => db.docs.get(path) as Data;
     paths = paths.filter((path) => shape.filters.every(([f, v]) => data(path)[f] === v));
@@ -72,7 +69,14 @@ const query = (name: string, shape: QueryShape) => ({
       paths = paths.filter((path) => data(path)[field] !== undefined);
       paths.sort((a, b) => sign * (compare(data(a)[field], data(b)[field]) || compare(a, b)));
     }
-    const docs = paths.slice(0, shape.max).map((path) => read(path));
+    return paths.slice(0, shape.max);
+  },
+  async get() {
+    if (db.failNextQuery) {
+      db.failNextQuery = false;
+      throw new Error('query failed');
+    }
+    const docs = this.paths().map((path) => read(path));
     return { docs, empty: docs.length === 0, size: docs.length };
   },
 });
@@ -95,11 +99,20 @@ const batch = () => {
 async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
   for (;;) {
     const seen = new Map<string, number>();
+    const queries: { paths: () => string[]; found: string }[] = [];
     const writes: (() => void)[] = [];
     const written: string[] = [];
     const result = await fn({
-      get: async (ref: Ref) => {
+      get: async (ref: Ref | ReturnType<typeof query>) => {
         if (written.length > 0) throw new Error('Firestore requires all reads before writes');
+        if (!('path' in ref)) {
+          const paths = ref.paths();
+          queries.push({ paths: ref.paths, found: paths.join() });
+          for (const path of paths) seen.set(path, db.versions.get(path) ?? 0);
+          const result = await ref.get();
+          await tick();
+          return result;
+        }
         seen.set(ref.path, db.versions.get(ref.path) ?? 0);
         const snap = read(ref.path);
         await tick();
@@ -119,6 +132,7 @@ async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
     db.beforeCommit = undefined;
     hook?.();
     if ([...seen].some(([path, version]) => (db.versions.get(path) ?? 0) !== version)) continue;
+    if (queries.some(({ paths, found }) => paths().join() !== found)) continue;
     if (db.failNextCommit) {
       db.failNextCommit = false;
       throw new Error('commit failed');

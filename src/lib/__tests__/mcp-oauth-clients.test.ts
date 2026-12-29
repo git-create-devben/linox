@@ -1,0 +1,509 @@
+import type { IncomingMessage, RequestListener } from 'node:http';
+import type { RequestOptions } from 'node:https';
+import type { LookupAddress } from 'node:dns';
+import type { AddressInfo, LookupFunction, Server } from 'node:net';
+import net from 'node:net';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db, resetMemoryFirestore } from './helpers/memory-firestore';
+import { createTestCertificate } from './helpers/test-certificate';
+
+const HOST = 'app.example';
+const PUBLIC = '93.184.215.14';
+
+const wire = vi.hoisted(() => ({
+  port: 0,
+  cert: '',
+  /** What each host name resolves to. */
+  dns: {} as Record<string, string[] | Promise<string[]>>,
+  lookups: [] as string[],
+  requests: [] as RequestOptions[],
+  /** Addresses production code told Node to connect to. */
+  dialled: [] as string[],
+  onResponse: undefined as (() => void) | undefined,
+}));
+
+vi.mock('@/lib/firebase-admin', async () =>
+  (await import('./helpers/memory-firestore')).memoryFirebaseAdmin()
+);
+
+vi.mock('node:dns/promises', () => {
+  const lookup = async (host: string) => {
+    wire.lookups.push(host);
+    const found = await (wire.dns[host] ?? []);
+    return found.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
+  };
+  return { lookup, default: { lookup } };
+});
+
+/**
+ * Real HTTPS against a loopback test server. Only the final hop is changed: Node asks production's
+ * own `lookup` where to connect, that answer is recorded, and the socket goes to the test server.
+ */
+vi.mock('node:https', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:https')>();
+  const request = (options: RequestOptions, onResponse: (res: IncomingMessage) => void) => {
+    wire.requests.push(options);
+    const reroute: LookupFunction = (host, how, done) => {
+      if (!options.lookup) throw new Error('the checked address was not passed on');
+      options.lookup(host, how, (err, address) => {
+        const list: LookupAddress[] =
+          typeof address === 'string' ? [{ address, family: 4 }] : address;
+        wire.dialled.push(...list.map((entry) => entry.address));
+        if (how.all) done(err, [{ address: '127.0.0.1', family: 4 }]);
+        else done(err, '127.0.0.1', 4);
+      });
+    };
+    return real.request({ ...options, port: wire.port, ca: wire.cert, lookup: reroute }, (res) => {
+      onResponse(res);
+      wire.onResponse?.();
+    });
+  };
+  return { ...real, request, default: { ...real, request } };
+});
+
+import { createServer } from 'node:https';
+import { OAuthError } from '@/lib/mcp/errors';
+import { isRedirectAllowed, registerClient, resolveClient } from '@/lib/mcp/oauth-clients';
+import type { OAuthClient } from '@/lib/mcp/oauth-clients';
+import { safeFetchJson } from '@/lib/mcp/safe-fetch';
+
+let server: Server;
+let handler: RequestListener;
+let hits: { url?: string; headers: Record<string, unknown> }[];
+const URL_OK = `https://${HOST}/client.json`;
+
+const json = (value: unknown): RequestListener => (_req, res) => void res.end(JSON.stringify(value));
+const listen = (target: Server) =>
+  new Promise<number>((done) =>
+    target.listen(0, '127.0.0.1', () => done((target.address() as AddressInfo).port))
+  );
+
+beforeAll(async () => {
+  const pair = createTestCertificate(HOST);
+  wire.cert = pair.cert;
+  server = createServer(pair, (req, res) => {
+    hits.push({ url: req.url, headers: req.headers });
+    handler(req, res);
+  });
+  await listen(server);
+});
+afterAll(() => void server.close());
+
+beforeEach(() => {
+  resetMemoryFirestore();
+  hits = [];
+  handler = json({ ok: true });
+  wire.port = (server.address() as AddressInfo).port;
+  wire.dns = { [HOST]: [PUBLIC] };
+  wire.lookups = [];
+  wire.requests = [];
+  wire.dialled = [];
+  wire.onResponse = undefined;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+const metadata = (over: Record<string, unknown> = {}) => ({
+  client_id: URL_OK,
+  client_name: 'Desk Helper',
+  redirect_uris: [`https://${HOST}/callback`],
+  token_endpoint_auth_method: 'none',
+  ...over,
+});
+const registration = (over: Record<string, unknown> = {}) => ({
+  client_name: 'Desk Helper',
+  redirect_uris: ['https://desk.example/callback'],
+  token_endpoint_auth_method: 'none',
+  ...over,
+});
+const REFUSED = { name: 'OAuthError', code: 'invalid_client_metadata' };
+const refuses = (over: Record<string, unknown>) =>
+  expect(registerClient(registration(over)), JSON.stringify(over)).rejects.toMatchObject(REFUSED);
+
+describe('safeFetchJson', () => {
+  it('connects to the checked address and verifies the original host name', async () => {
+    wire.dns['other.example'] = [PUBLIC];
+    await expect(safeFetchJson(URL_OK)).resolves.toEqual({ ok: true });
+    expect(wire.dialled).toEqual([PUBLIC]);
+    expect(wire.lookups).toEqual([HOST]);
+    expect(wire.requests[0]).toMatchObject({ host: HOST, port: 443 });
+    // The port is the test server's; on 443 the header is the name alone.
+    expect(hits[0].headers.host).toBe(`${HOST}:${wire.port}`);
+
+    // Same server, a name its certificate does not cover.
+    await expect(safeFetchJson('https://other.example/client.json')).rejects.toThrow();
+    expect(hits).toHaveLength(1);
+  });
+
+  it('still verifies the certificate when the environment turns verification off', async () => {
+    wire.dns['other.example'] = [PUBLIC];
+    vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+    await expect(safeFetchJson('https://other.example/client.json')).rejects.toThrow();
+    expect(hits).toEqual([]);
+  });
+
+  it('sends no credentials', async () => {
+    await safeFetchJson(URL_OK);
+    expect(Object.keys(hits[0].headers).sort()).toEqual(['accept', 'connection', 'host']);
+    await expect(safeFetchJson(`https://user:pass@${HOST}/client.json`)).rejects.toThrow();
+    expect(hits).toHaveLength(1);
+  });
+
+  it('safeFetchJson refuses 127.0.0.1, 10.0.0.1, 169.254.169.254, ::1, fc00::1 and hosts that resolve to them', async () => {
+    for (const address of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', 'fc00::1']) {
+      const host = address.includes(':') ? `[${address}]` : address;
+      await expect(safeFetchJson(`https://${host}/x`), address).rejects.toThrow('not public');
+      wire.dns['inside.example'] = [address];
+      await expect(safeFetchJson('https://inside.example/x'), address).rejects.toThrow('not public');
+    }
+    expect(wire.requests).toEqual([]);
+  });
+
+  it('safeFetchJson refuses ::ffff:127.0.0.1, 100.64.0.1 and a host where only one address is private', async () => {
+    for (const host of ['[::ffff:127.0.0.1]', '100.64.0.1']) {
+      await expect(safeFetchJson(`https://${host}/x`), host).rejects.toThrow('not public');
+    }
+    for (const list of [[PUBLIC, '10.0.0.1'], ['10.0.0.1', PUBLIC], [PUBLIC, '::ffff:127.0.0.1']]) {
+      wire.dns[HOST] = list;
+      await expect(safeFetchJson(URL_OK), list.join()).rejects.toThrow('not public');
+    }
+    expect(wire.requests).toEqual([]);
+  });
+
+  it('refuses every other special range, in every notation', async () => {
+    const addresses = [
+      '0.0.0.0', '172.16.0.1', '172.31.255.255', '192.0.0.8', '192.0.2.1', '192.88.99.1',
+      '192.168.1.1', '198.18.0.1', '198.19.255.255', '198.51.100.1', '203.0.113.1', '224.0.0.1',
+      '240.0.0.1', '255.255.255.255', '::', '::7f00:1', '64:ff9b::7f00:1', '64:ff9b:1::1',
+      '100::1', '2001::1', '2001:2::1', '2001:db8::1', '2002:7f00:1::', '3fff::1', '5f00::1',
+      'fe80::1', 'fe80::1%lo0', '2606:4700::1%lo0', 'fec0::1', 'ff02::1', 'not-an-address',
+    ];
+    for (const address of addresses) {
+      wire.dns[HOST] = [address];
+      await expect(safeFetchJson(URL_OK), address).rejects.toThrow('not public');
+    }
+    const hosts = [
+      '2130706433', '0x7f.1', '0177.0.0.1', '127.1', '127.0.0.1.', '１２７.0.0.1',
+      '[::ffff:7f00:1]', '[0:0:0:0:0:0:0:1]', '[64:ff9b::127.0.0.1]',
+    ];
+    for (const host of hosts) {
+      await expect(safeFetchJson(`https://${host}/x`), host).rejects.toThrow('not public');
+    }
+    wire.dns[HOST] = [];
+    await expect(safeFetchJson(URL_OK)).rejects.toThrow('not public');
+    expect(wire.requests).toEqual([]);
+  });
+
+  it('accepts public addresses of both families', async () => {
+    wire.dns[HOST] = ['2606:4700::1', '172.32.0.1', '100.128.0.1'];
+    await expect(safeFetchJson(URL_OK)).resolves.toEqual({ ok: true });
+  });
+
+  it('refuses http and other ports', async () => {
+    for (const url of [`http://${HOST}/x`, `https://${HOST}:8443/x`, 'file:///etc/hosts', 'x']) {
+      await expect(safeFetchJson(url), url).rejects.toThrow('https');
+    }
+    expect(wire.lookups).toEqual([]);
+  });
+
+  describe('safeFetchJson refuses redirects, bodies over 64 KB and replies slower than 5 seconds', () => {
+    it('redirects and other statuses', async () => {
+      for (const status of [201, 301, 302, 307, 404, 500]) {
+        handler = (_req, res) => {
+          res.writeHead(status, { location: `https://${HOST}/moved` });
+          res.end('{}');
+        };
+        await expect(safeFetchJson(URL_OK), String(status)).rejects.toThrow('200');
+      }
+      expect(hits.map((hit) => hit.url)).not.toContain('/moved');
+    });
+
+    it('bodies', async () => {
+      const text = JSON.stringify('x'.repeat(64 * 1024 - 2));
+      handler = (_req, res) => void res.end(text);
+      await expect(safeFetchJson(URL_OK)).resolves.toHaveLength(64 * 1024 - 2);
+      handler = (_req, res) => void res.end(`${text} `);
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow('64 KB');
+
+      // No Content-Length and no end: only counting the bytes as they arrive can stop this.
+      let closed: Promise<unknown> = Promise.resolve();
+      handler = (_req, res) => {
+        closed = new Promise((done) => res.on('close', done));
+        res.write('x'.repeat(70 * 1024));
+      };
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow('64 KB');
+      await closed;
+    });
+
+    it('a reply that is cut short or is not JSON, without repeating it', async () => {
+      handler = (_req, res) => {
+        res.writeHead(200, { 'content-length': '100' });
+        res.write('{"ok":');
+        setImmediate(() => res.destroy());
+      };
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow();
+      handler = (_req, res) => void res.end('private words');
+      await expect(safeFetchJson(URL_OK)).rejects.toThrow(/^(?!.*private).*JSON/);
+    });
+
+    /** Fetch, wait until it is stuck, then check it ends at 5 seconds and not before. */
+    async function expectTimeout(stuck: Promise<unknown>) {
+      let settled = false;
+      const result = safeFetchJson(URL_OK).then(
+        () => 'resolved',
+        (err: Error) => err.message
+      );
+      void result.then(() => (settled = true));
+      await stuck;
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toMatch('5 seconds');
+    }
+    const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    it('slow DNS', async () => {
+      fakeTimers();
+      let answer: (addresses: string[]) => void = () => undefined;
+      wire.dns[HOST] = new Promise((done) => (answer = done));
+      await expectTimeout(Promise.resolve());
+      // An answer that arrives after the refusal must not start a connection.
+      answer([PUBLIC]);
+      await new Promise((done) => setImmediate(done));
+      expect(wire.requests).toEqual([]);
+    });
+
+    it('a connection that never finishes', async () => {
+      const silent = net.createServer();
+      const stuck = new Promise((done) => silent.on('connection', done));
+      wire.port = await listen(silent);
+      fakeTimers();
+      await expectTimeout(stuck);
+      silent.close();
+    });
+
+    it('a slow reply', async () => {
+      fakeTimers();
+      await expectTimeout(new Promise((done) => (handler = done)));
+    });
+
+    it('a slow body', async () => {
+      fakeTimers();
+      handler = (_req, res) => void res.write('{');
+      await expectTimeout(new Promise<void>((done) => (wire.onResponse = done)));
+    });
+  });
+});
+
+describe('client metadata documents', () => {
+  it('accepts a metadata document whose client_id equals its URL', async () => {
+    handler = json(metadata());
+    expect(await resolveClient(URL_OK)).toEqual({
+      clientId: URL_OK,
+      name: 'Desk Helper',
+      host: HOST,
+      redirectUris: [`https://${HOST}/callback`],
+    });
+  });
+
+  it('rejects a mismatched client_id, a non-HTTPS URL and a URL without a path', async () => {
+    handler = json(metadata({ client_id: `https://${HOST}/other.json` }));
+    expect(await resolveClient(URL_OK)).toBeNull();
+    hits = [];
+
+    // Each document would match, so only the address rules can refuse these.
+    const bad = [
+      `http://${HOST}/client.json`,
+      `https://${HOST}`,
+      `https://${HOST}/`,
+      `https://${HOST}/?a=b`,
+      `https://${HOST}/client.json#`,
+      `https://${HOST}/client.json#top`,
+      `https://user:pass@${HOST}/client.json`,
+      `https://@${HOST}/client.json`,
+      `https://${HOST}/a/../client.json`,
+      `https://${HOST}/./client.json`,
+      `https://${HOST}/a/%2e%2E/client.json`,
+      `https://${HOST}:8443/client.json`,
+      ` https://${HOST}/client.json`,
+      `https://${HOST}\\client.json`,
+      `https://${HOST}/${'a'.repeat(2048)}`,
+      'cursor://client/app',
+      '',
+    ];
+    for (const id of bad) {
+      handler = json(metadata({ client_id: id }));
+      expect(await resolveClient(id), id).toBeNull();
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it('refuses a document that is not for a public client or breaks the limits', async () => {
+    const bad = [
+      { token_endpoint_auth_method: 'private_key_jwt' },
+      { token_endpoint_auth_method: undefined, token_endpoint_auth_methods_supported: ['private_key_jwt'] },
+      { redirect_uris: [] },
+      { redirect_uris: ['javascript:alert(1)'] },
+      { client_name: 'x'.repeat(81) },
+    ];
+    for (const over of bad) {
+      handler = json(metadata(over));
+      expect(await resolveClient(URL_OK), JSON.stringify(over)).toBeNull();
+    }
+    for (const body of [null, [], 'text']) {
+      handler = json(body);
+      expect(await resolveClient(URL_OK)).toBeNull();
+    }
+  });
+
+  it('treats a document with no sign-in method as public, and shows the host when unnamed', async () => {
+    handler = json(metadata({ token_endpoint_auth_method: undefined, client_name: undefined }));
+    expect(await resolveClient(URL_OK)).toMatchObject({ name: HOST });
+  });
+
+  it('gives null when the document cannot be fetched', async () => {
+    wire.dns[HOST] = ['10.0.0.1'];
+    expect(await resolveClient(URL_OK)).toBeNull();
+  });
+});
+
+describe('registration', () => {
+  it('stores a client under a random id and finds it again', async () => {
+    const first = await registerClient(registration());
+    const second = await registerClient(registration());
+    expect(first.clientId).toMatch(/^mcp_[A-Za-z0-9_-]{43}$/);
+    expect(second.clientId).not.toBe(first.clientId);
+    expect(first).toEqual({
+      clientId: first.clientId,
+      name: 'Desk Helper',
+      host: 'desk.example',
+      redirectUris: ['https://desk.example/callback'],
+    });
+    expect(await resolveClient(first.clientId)).toEqual(first);
+    expect(await resolveClient(`mcp_${'a'.repeat(43)}`)).toBeNull();
+    expect(await resolveClient('mcp_../mcp_codes/x')).toBeNull();
+    expect(wire.lookups).toEqual([]);
+  });
+
+  it('registration rejects http redirects that are not loopback, and javascript: links', async () => {
+    const bad = [
+      'http://desk.example/callback',
+      'http://127.0.0.1.desk.example/callback',
+      'http://localhost.desk.example/callback',
+      'http://10.0.0.1/callback',
+      'javascript:alert(1)',
+      'JavaScript://x/%0aalert(1)',
+      'java\tscript://x/%0aalert(1)',
+      ' javascript://x/%0aalert(1)',
+      'data:text/html,x',
+      'data://x/y',
+      'file:///etc/passwd',
+      'blob://desk.example/x',
+      'about://blank',
+      'vbscript://x/y',
+      'view-source://desk.example/x',
+      'https://desk.example/callback#',
+      'https://desk.example/callback#x',
+      'https://user:pass@desk.example/callback',
+      'https://@desk.example/callback',
+      'https:/@desk.example/callback',
+      'http://user@localhost/callback',
+      'cursor://user:pass@app/callback',
+      'cursor://app/callback#x',
+      'https://desk.example\\@evil.example/',
+      'https://desk.example/call back',
+      '/callback',
+      '',
+      `https://desk.example/${'a'.repeat(2048)}`,
+      42,
+    ];
+    for (const uri of bad) await refuses({ redirect_uris: ['https://desk.example/ok', uri] });
+    expect(db.docs.size).toBe(0);
+  });
+
+  it('registration accepts an app link such as cursor://', async () => {
+    for (const uri of ['cursor://anysphere.cursor-mcp/oauth/callback', 'com.desk.app:/callback']) {
+      const client = await registerClient(registration({ redirect_uris: [uri] }));
+      expect(isRedirectAllowed(client, uri)).toBe(true);
+    }
+  });
+
+  it('shows where the first redirect goes', async () => {
+    const hostOf = async (uri: string) =>
+      (await registerClient(registration({ redirect_uris: [uri, 'https://second.example/'] }))).host;
+    expect(await hostOf('http://localhost:3000/cb')).toBe('localhost:3000');
+    expect(await hostOf('cursor://anysphere.cursor-mcp/cb')).toBe('anysphere.cursor-mcp');
+    expect(await hostOf('com.desk.app:/cb')).toBe('com.desk.app:');
+  });
+
+  it('accepts only public clients', async () => {
+    for (const method of ['client_secret_basic', 'client_secret_post', undefined, null]) {
+      await refuses({ token_endpoint_auth_method: method });
+    }
+  });
+
+  it('limits redirects and names', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `https://desk.example/${i}`);
+    await expect(registerClient(registration({ redirect_uris: many(10) }))).resolves.toBeTruthy();
+    await expect(registerClient(registration({ client_name: 'x'.repeat(80) }))).resolves.toBeTruthy();
+    for (const uris of [many(11), [], undefined, 'https://desk.example/']) {
+      await refuses({ redirect_uris: uris });
+    }
+    for (const name of ['x'.repeat(81), 'a\nb', 'a\u202eb', 'a\u200bb', 'a\u0000', 7, {}]) {
+      await refuses({ client_name: name });
+    }
+    for (const body of [null, [], 'text', undefined]) {
+      await expect(registerClient(body)).rejects.toBeInstanceOf(OAuthError);
+    }
+  });
+});
+
+describe('isRedirectAllowed', () => {
+  const client = (...redirectUris: string[]): OAuthClient => ({
+    clientId: 'c',
+    name: 'n',
+    host: 'h',
+    redirectUris,
+  });
+
+  it('matches redirects exactly, except the port on localhost, 127.0.0.1 and [::1]', () => {
+    const web = client('https://desk.example/cb?a=1');
+    expect(isRedirectAllowed(web, 'https://desk.example/cb?a=1')).toBe(true);
+    for (const uri of [
+      'https://desk.example/cb',
+      'https://desk.example/cb?a=1&b=2',
+      'https://desk.example/cb/?a=1',
+      'https://desk.example:443/cb?a=1',
+      'https://desk.example:8443/cb?a=1',
+      'https://DESK.example/cb?a=1',
+      'http://desk.example/cb?a=1',
+    ]) {
+      expect(isRedirectAllowed(web, uri), uri).toBe(false);
+    }
+
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+      for (const registered of [`http://${host}/cb`, `http://${host}:3000/cb`]) {
+        const local = client('https://desk.example/cb', registered);
+        for (const port of ['', ':3000', ':51004']) {
+          expect(isRedirectAllowed(local, `http://${host}${port}/cb`), host + port).toBe(true);
+        }
+        for (const uri of [
+          `http://${host}:51004/other`,
+          `http://${host}:51004/cb?x=1`,
+          `http://${host}:51004/cb#x`,
+          `https://${host}:51004/cb`,
+          `http://${host}:99999/cb`,
+          `http://${host}:1@evil.example/cb`,
+          `http://user@${host}:51004/cb`,
+          `http://${host}.evil.example/cb`,
+        ]) {
+          expect(isRedirectAllowed(local, uri), uri).toBe(false);
+        }
+      }
+    }
+    expect(isRedirectAllowed(client('http://localhost/cb'), 'http://127.0.0.1/cb')).toBe(false);
+    expect(isRedirectAllowed(client('cursor://app:1/cb'), 'cursor://app:2/cb')).toBe(false);
+  });
+});

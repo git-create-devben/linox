@@ -341,6 +341,37 @@ describe('access tokens', () => {
     expect(await verify(pair)).not.toBeNull();
   });
 
+  it('ends with the approved email, even if the account moves to another admin address', async () => {
+    const other = 'second@linox.test';
+    vi.stubEnv('ADMIN_EMAILS', `${ADMIN},${other}`);
+    const pair = await connect();
+    getUser.mockImplementation(async () => live({ email: other }));
+    expect(await verify(pair)).toBeNull();
+    await expect(refresh(pair.refreshToken)).rejects.toMatchObject(INVALID_GRANT);
+
+    // The admin claim belongs to the account, whatever its address.
+    getUser.mockImplementation(async () => live({ email: other, customClaims: { admin: true } }));
+    expect(await verify(pair)).not.toBeNull();
+    await expect(refresh(pair.refreshToken)).resolves.toBeTruthy();
+  });
+
+  it('ignores letter case and spaces when comparing the approved email', async () => {
+    const pair = await connect({ email: ` ${ADMIN.toUpperCase()} ` });
+    expect(grants()[0].email).toBe(ADMIN);
+    getUser.mockImplementation(async () => live({ email: 'Owner@Linox.test' }));
+    expect(await verify(pair)).not.toBeNull();
+    await expect(refresh(pair.refreshToken)).resolves.toBeTruthy();
+  });
+
+  it('refuses a connection that is ended during the account check', async () => {
+    const pair = await connect();
+    getUser.mockImplementation(async () => {
+      await revokeGrant(grants()[0].id, 'u1');
+      return live();
+    });
+    expect(await verify(pair)).toBeNull();
+  });
+
   it('verifyAccessToken throws when Firebase cannot be reached', async () => {
     const pair = await connect();
     getUser.mockRejectedValue(firebaseError('app/network-error'));
@@ -493,6 +524,77 @@ describe('refresh tokens', () => {
   });
 });
 
+describe('missing or malformed input', () => {
+  const INVALID_REQUEST = { name: 'OAuthError', code: 'invalid_request' };
+  const without = <T extends object>(input: T, key: string, value: unknown) =>
+    ({ ...input, [key]: value }) as T;
+
+  it('is an invalid request, and spends nothing', async () => {
+    const code = await approve();
+    const exchangeInput = {
+      code,
+      clientId: CLIENT,
+      redirectUri: REDIRECT,
+      codeVerifier: VERIFIER,
+      resource: RESOURCE,
+    };
+    const before = JSON.stringify([...db.docs]);
+    for (const value of [undefined, null, '', 7, ['x']]) {
+      for (const key of ['code', 'clientId', 'codeVerifier', 'resource']) {
+        await expect(
+          exchangeCode(without(exchangeInput, key, value)),
+          `${key} ${value}`
+        ).rejects.toMatchObject(INVALID_REQUEST);
+      }
+    }
+    for (const value of [null, 7, ['x']]) {
+      await expect(
+        exchangeCode(without(exchangeInput, 'redirectUri', value))
+      ).rejects.toMatchObject(INVALID_REQUEST);
+    }
+    expect(JSON.stringify([...db.docs])).toBe(before);
+
+    const { refreshToken } = await exchangeCode(exchangeInput);
+    const refreshInput = { refreshToken, clientId: CLIENT, resource: RESOURCE };
+    for (const value of [undefined, null, '', 7, ['x']]) {
+      for (const key of ['refreshToken', 'clientId', 'resource']) {
+        await expect(
+          refreshTokens(without(refreshInput, key, value)),
+          `${key} ${value}`
+        ).rejects.toMatchObject(INVALID_REQUEST);
+      }
+      expect(await verifyAccessToken(value as string, RESOURCE)).toBeNull();
+      expect(await verifyAccessToken(refreshToken, value as string)).toBeNull();
+    }
+    await expect(refreshTokens(refreshInput)).resolves.toBeTruthy();
+  });
+
+  it('createCode stores nothing when a value is missing', async () => {
+    const grant = {
+      uid: 'u1',
+      email: ADMIN,
+      provider: 'google' as const,
+      clientId: CLIENT,
+      clientName: 'Desk Helper',
+      scopes: ['admin:read' as const],
+    };
+    const input = { grant, redirectUri: REDIRECT, codeChallenge: CHALLENGE, resource: RESOURCE };
+    for (const value of [undefined, null, 7]) {
+      for (const key of ['grant', 'redirectUri', 'codeChallenge', 'resource']) {
+        await expect(createCode(without(input, key, value)), key).rejects.toMatchObject(INVALID_REQUEST);
+      }
+      for (const key of ['uid', 'email', 'provider', 'clientId', 'clientName', 'scopes']) {
+        await expect(
+          createCode({ ...input, grant: without(grant, key, value) }),
+          key
+        ).rejects.toMatchObject(INVALID_REQUEST);
+      }
+    }
+    expect(db.docs.size).toBe(0);
+    await expect(createCode(input)).resolves.toBeTruthy();
+  });
+});
+
 describe('clean-up', () => {
   /** Put `count` records in a collection that expire at the given moment. */
   const seed = (collection: string, name: string, count: number, expiresAt: number) => {
@@ -546,6 +648,18 @@ describe('connections', () => {
     const ended = grants().find((grant) => grant.clientName === 'Ended');
     await revokeGrant(ended?.id ?? '', 'u1');
     expect((await listGrants('u1')).map((grant) => grant.clientName)).toEqual(['New', 'Old']);
+  });
+
+  it('leaves out a connection once every refresh token must have expired', async () => {
+    const pair = await connect();
+    after(HOUR);
+    await refresh(pair.refreshToken);
+    // Refreshing counts as use, so 30 days run from here.
+    expect(grants()[0].lastUsedAt).toBe(new Date(START + HOUR).toISOString());
+    after(30 * DAY + 5 * MINUTE - 1);
+    expect(await listGrants('u1')).toHaveLength(1);
+    after(1);
+    expect(await listGrants('u1')).toEqual([]);
   });
 
   it('only the owner can end a connection, and the first end time is kept', async () => {

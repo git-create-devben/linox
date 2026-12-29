@@ -22,7 +22,7 @@ export interface OAuthClient {
 
 type Metadata = Record<string, unknown>;
 
-/** Links that run code or open local content instead of handing over to an app. */
+/** Links that run code, open local content, or reach a network or system handler, not an app. */
 const REFUSED_SCHEMES = new Set([
   'javascript:',
   'data:',
@@ -31,6 +31,28 @@ const REFUSED_SCHEMES = new Set([
   'about:',
   'vbscript:',
   'view-source:',
+  'filesystem:',
+  'jar:',
+  'chrome:',
+  'ftp:',
+  'ftps:',
+  'sftp:',
+  'smb:',
+  'ws:',
+  'wss:',
+  'ldap:',
+  'ldaps:',
+  'ssh:',
+  'telnet:',
+  'feed:',
+  'intent:',
+  'shell:',
+  'search:',
+  'search-ms:',
+  'ms-msdt:',
+  'mailto:',
+  'tel:',
+  'sms:',
 ]);
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -48,13 +70,16 @@ function isSafeRedirect(uri: unknown): uri is string {
   return protocol !== 'http:' || LOOPBACK_HOSTS.has(hostname);
 }
 
-/** Control and invisible characters could disguise a name on the consent page. */
+/**
+ * Control, invisible and blank characters (U+2800 is an empty braille cell) could disguise a name
+ * on the consent page. A letter or number is needed so there is something to read.
+ */
 function isPlainName(name: unknown): name is string {
   return (
     typeof name === 'string' &&
-    name.trim() !== '' &&
+    /[\p{L}\p{N}]/u.test(name) &&
     name.length <= MAX_NAME_LENGTH &&
-    !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/u.test(name)
+    !/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name)
   );
 }
 
@@ -197,9 +222,14 @@ export function isRedirectAllowed(client: OAuthClient, uri: string): boolean {
  * current request, once `isRedirectAllowed` has accepted it.
  */
 export function redirectDestination(uri: string): string {
-  const { protocol, hostname, host, origin } = new URL(uri);
-  if (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname)) return `this computer (${host})`;
-  if (protocol === 'https:' || protocol === 'http:') return origin;
-  // The host in an app link proves nothing, so the link is shown with its scheme.
-  return uri.split('?')[0];
+  const { protocol, hostname, origin, pathname } = new URL(uri);
+  // `httpss://claude.ai/cb` is an app link, however much it looks like a website.
+  if (protocol !== 'https:' && protocol !== 'http:') return `an app on this device (${uri})`;
+  // On a shared host the path decides who receives the code.
+  const link = `${origin}${pathname}`;
+  const hasQuery = uri.includes('?');
+  if (protocol === 'http:' && LOOPBACK_HOSTS.has(hostname)) {
+    return `this computer (${link}${hasQuery ? ' with a query' : ''})`;
+  }
+  return `${link}${hasQuery ? ' (with a query)' : ''}`;
 }

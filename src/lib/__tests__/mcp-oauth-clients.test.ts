@@ -430,9 +430,29 @@ describe('registration', () => {
   });
 
   it('registration accepts an app link such as cursor://', async () => {
-    for (const uri of ['cursor://anysphere.cursor-mcp/oauth/callback', 'com.desk.app:/callback']) {
+    const links = [
+      'cursor://anysphere.cursor-mcp/oauth/callback',
+      'vscode://vscode.github-authentication/did-authenticate',
+      'vscode-insiders://vscode.github-authentication/did-authenticate',
+      'claude://oauth/callback',
+      'com.example.app:/callback',
+    ];
+    for (const uri of links) {
       const client = await registerClient(registration({ redirect_uris: [uri] }));
       expect(isRedirectAllowed(client, uri)).toBe(true);
+    }
+  });
+
+  it('refuses links that open a network or system handler instead of an app', async () => {
+    const schemes = [
+      'ftp', 'ftps', 'sftp', 'smb', 'ws', 'wss', 'ms-msdt', 'search-ms', 'search', 'shell',
+      'intent', 'feed', 'filesystem', 'jar', 'chrome', 'ldap', 'ssh', 'telnet', 'mailto', 'tel',
+      'sms',
+    ];
+    for (const scheme of [...schemes, 'SMB']) {
+      for (const slashes of ['/', '//']) {
+        await refuses({ redirect_uris: [`${scheme}:${slashes}desk.example/cb`] });
+      }
     }
   });
 
@@ -445,7 +465,7 @@ describe('registration', () => {
     expect(await resolveClient(client.clientId)).toEqual(client);
     expect(db.docs.get(`mcp_clients/${client.clientId}`)).not.toHaveProperty('host');
     expect(isRedirectAllowed(client, uris[1])).toBe(true);
-    expect(redirectDestination(uris[1])).toBe('https://evil.example');
+    expect(redirectDestination(uris[1])).toBe('https://evil.example/cb');
   });
 
   it('registers an app that wants a secret, or names no method, as a public client', async () => {
@@ -479,6 +499,14 @@ describe('registration', () => {
     for (const name of ['x'.repeat(81), 'a\nb', 'a\u202eb', 'a\u200bb', 'a\u0000', 7, {}]) {
       await refuses({ client_name: name });
     }
+    // Looks blank or like another name: fillers, joiners, variation selectors, blank braille.
+    const disguised = ['a\u3164', '\u3164', 'a\u115f', 'a\u034f', 'a\ufe0f', 'a\u{e0100}', 'a\u2800'];
+    for (const name of [...disguised, '', ' ', '...', '\u{1f600}', '\u0301']) {
+      await refuses({ client_name: name });
+    }
+    for (const name of ['Ọjà AI', '助手', 'مساعد', '7', 'Desk & Co. (beta)']) {
+      await expect(registerClient(registration({ client_name: name })), name).resolves.toMatchObject({ name });
+    }
     for (const body of [null, [], 'text', undefined]) {
       await expect(registerClient(body)).rejects.toBeInstanceOf(OAuthError);
     }
@@ -487,17 +515,20 @@ describe('registration', () => {
 
 describe('redirectDestination', () => {
   it.each([
-    ['https://desk.example/cb?a=1', 'https://desk.example'],
-    ['https://desk.example:443/cb', 'https://desk.example'],
-    ['https://desk.example:8443/cb', 'https://desk.example:8443'],
-    ['https://xn--80ak6aa92e.com/cb', 'https://xn--80ak6aa92e.com'],
-    ['http://localhost:51004/cb', 'this computer (localhost:51004)'],
-    ['http://127.0.0.1/cb', 'this computer (127.0.0.1)'],
-    ['http://[::1]:3000/cb', 'this computer ([::1]:3000)'],
-    ['https://localhost.evil.example/cb', 'https://localhost.evil.example'],
-    ['cursor://anysphere.cursor-mcp/oauth/callback?x=1', 'cursor://anysphere.cursor-mcp/oauth/callback'],
-    ['evil://claude.ai/cb', 'evil://claude.ai/cb'],
-    ['com.desk.app:/cb?x=1', 'com.desk.app:/cb'],
+    ['https://desk.example/cb', 'https://desk.example/cb'],
+    ['https://desk.example/cb?a=1', 'https://desk.example/cb (with a query)'],
+    ['https://desk.example/cb?', 'https://desk.example/cb (with a query)'],
+    ['https://desk.example:443/~sam/cb', 'https://desk.example/~sam/cb'],
+    ['https://desk.example:8443/cb', 'https://desk.example:8443/cb'],
+    ['https://desk.example/trusted/../sam/cb', 'https://desk.example/sam/cb'],
+    ['https://xn--80ak6aa92e.com/cb', 'https://xn--80ak6aa92e.com/cb'],
+    ['https://localhost.evil.example/cb', 'https://localhost.evil.example/cb'],
+    ['http://localhost:51004/cb', 'this computer (http://localhost:51004/cb)'],
+    ['http://127.0.0.1/cb?a=1', 'this computer (http://127.0.0.1/cb with a query)'],
+    ['http://[::1]:3000/cb', 'this computer (http://[::1]:3000/cb)'],
+    ['cursor://anysphere.cursor-mcp/cb?x=1', 'an app on this device (cursor://anysphere.cursor-mcp/cb?x=1)'],
+    ['httpss://claude.ai/cb', 'an app on this device (httpss://claude.ai/cb)'],
+    ['com.example.app:/cb', 'an app on this device (com.example.app:/cb)'],
   ])('%s is shown as %s', (uri, shown) => {
     expect(redirectDestination(uri)).toBe(shown);
   });

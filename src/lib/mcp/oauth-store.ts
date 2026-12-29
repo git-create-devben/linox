@@ -20,8 +20,9 @@ const CLEAN_UP_LIMIT = 20;
 export interface McpGrant {
   id: string;
   uid: string;
+  /** The address the admin had when approving, in lower case. */
   email: string;
-  /** How the admin signed in when approving; the admin rule depends on it. */
+  /** How the admin signed in when approving. It vouches for `email` only. */
   provider: AuthProviderKind;
   clientId: string;
   clientName: string;
@@ -90,6 +91,16 @@ const createSecret = () => randomBytes(32).toString('base64url');
 const refusal = () =>
   new OAuthError('invalid_grant', 'This sign-in is no longer valid. Connect the app again.');
 
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** Inputs come from requests, so their types are only a promise. Call this before any read. */
+function requireText(...values: unknown[]): void {
+  if (!values.every(isText)) {
+    throw new OAuthError('invalid_request', 'A required value is missing or not text.');
+  }
+}
+
 /**
  * Delete a few records whose expiry is at or before `cutoff`. An expiry never changes, so a live
  * record cannot be picked. Failing here must not cost the admin a sign-in that already worked.
@@ -113,12 +124,17 @@ async function deleteExpired(collection: 'mcp_codes' | 'mcp_tokens', cutoff: num
 
 /** Remember what the admin approved, for the app to exchange within 60 seconds. */
 export async function createCode(input: CreateCodeInput): Promise<string> {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(input.codeChallenge)) {
+  const { uid, email, provider, clientId, clientName, scopes } = input.grant ?? {};
+  requireText(uid, provider, clientId, clientName, input.redirectUri, input.resource);
+  // An account with the admin claim may have no email.
+  if (typeof email !== 'string' || !Array.isArray(scopes)) {
+    throw new OAuthError('invalid_request', 'The approval is incomplete.');
+  }
+  if (!isText(input.codeChallenge) || !/^[A-Za-z0-9_-]{43}$/.test(input.codeChallenge)) {
     throw new OAuthError('invalid_request', 'code_challenge must be a SHA-256 hash (S256).');
   }
-  const { uid, email, provider, clientId, clientName, scopes } = input.grant;
   const record: UnusedCode = {
-    grant: { uid, email, provider, clientId, clientName, scopes },
+    grant: { uid, email: normalizeEmail(email), provider, clientId, clientName, scopes },
     redirectUri: input.redirectUri,
     codeChallenge: input.codeChallenge,
     resource: input.resource,
@@ -198,6 +214,10 @@ export async function exchangeCode(input: {
   codeVerifier: string;
   resource: string;
 }): Promise<TokenPair> {
+  requireText(input.code, input.clientId, input.codeVerifier, input.resource);
+  if (input.redirectUri !== undefined && typeof input.redirectUri !== 'string') {
+    throw new OAuthError('invalid_request', 'redirect_uri must be text.');
+  }
   const ref = codeRef(input.code);
   const attemptId = randomUUID();
   const newGrantId = randomUUID();
@@ -253,16 +273,24 @@ export async function exchangeCode(input: {
 
 /**
  * Is the person behind this connection still an admin? Asks Firebase every time.
+ *
+ * The stored provider proves control of the approved address only. If the account has moved to
+ * another address, even another admin's, the connection is refused. The `admin` claim belongs to
+ * the account itself, so it holds whatever the address.
+ *
  * Throws when Firebase cannot answer, so an outage is not mistaken for a refusal.
  */
 async function isLiveAdmin(grant: McpGrant): Promise<boolean> {
   try {
     const user = await getFirebaseAdminAuth().getUser(grant.uid);
     if (user.disabled) return false;
+    const email = normalizeEmail(user.email ?? '');
+    const viaClaim = user.customClaims?.admin === true;
+    if (!viaClaim && email !== grant.email) return false;
     return isAuthorizedAdminAccount({
-      email: user.email ?? '',
+      email,
       emailVerified: user.emailVerified,
-      viaClaim: user.customClaims?.admin === true,
+      viaClaim,
       provider: grant.provider,
     });
   } catch (err) {
@@ -287,6 +315,7 @@ export async function refreshTokens(input: {
   clientId: string;
   resource: string;
 }): Promise<TokenPair> {
+  requireText(input.refreshToken, input.clientId, input.resource);
   const ref = tokenRef(input.refreshToken);
 
   // The account check is a network call, so it is made before the transaction. A token already
@@ -323,6 +352,8 @@ export async function refreshTokens(input: {
     if (grant.revokedAt || now >= record.expiresAt) return null;
 
     tx.set(ref, { ...record, usedAt: now, attemptId });
+    // Refreshing is use. `listGrants` counts the refresh token's 30 days from here.
+    tx.set(grantRef(grant.id), { ...grant, lastUsedAt: new Date(now).toISOString() });
     return saveTokens(tx, tokens, grant, record.resource, now);
   });
   if (!pair) throw refusal();
@@ -348,6 +379,7 @@ async function touchGrant(id: string): Promise<McpGrant | null> {
  * Throws when Firebase cannot be reached.
  */
 export async function verifyAccessToken(token: string, resource: string): Promise<McpGrant | null> {
+  if (!isText(token) || !isText(resource)) return null;
   const snap = await tokenRef(token).get();
   if (!snap.exists) return null;
   const record = snap.data() as TokenRecord;
@@ -356,16 +388,21 @@ export async function verifyAccessToken(token: string, resource: string): Promis
   }
   const grant = await getActiveGrant(record.grantId);
   if (!grant || !(await isLiveAdmin(grant))) return null;
+  // Read again: the connection may have been ended while Firebase was answering.
   const idle = Date.now() - Date.parse(grant.lastUsedAt);
-  return idle < LAST_USED_INTERVAL_MS ? grant : touchGrant(grant.id);
+  return idle < LAST_USED_INTERVAL_MS ? getActiveGrant(grant.id) : touchGrant(grant.id);
 }
 
-/** A person's working connections, newest first. Ended ones are left out. */
+/**
+ * A person's working connections, newest first. Ended ones are left out, and so are those unused
+ * for longer than a refresh token lasts. `lastUsedAt` may be 5 minutes behind.
+ */
 export async function listGrants(uid: string): Promise<McpGrant[]> {
+  const oldest = Date.now() - REFRESH_TOKEN_LIFETIME_MS - LAST_USED_INTERVAL_MS;
   const found = await getFirebaseAdminDb().collection('mcp_grants').where('uid', '==', uid).get();
   return found.docs
     .map((doc) => doc.data() as McpGrant)
-    .filter((grant) => !grant.revokedAt)
+    .filter((grant) => !grant.revokedAt && Date.parse(grant.lastUsedAt) > oldest)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

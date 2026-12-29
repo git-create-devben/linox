@@ -115,6 +115,21 @@ function toDetail(order: LinoxOrder): OrderDetail {
   };
 }
 
+const HIDDEN_NAME = 'Name hidden: open the order to see it';
+
+/**
+ * Did the customer type an email address or a phone number as their name? NFKC turns look-alike
+ * forms such as a full-width @ into plain ones, and characters that cannot be seen are dropped.
+ */
+function holdsContactDetails(name: string): boolean {
+  const plain = name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  return plain.includes('@') || /\p{Nd}(?:[\s.\u2212\p{Pd}\p{Ps}\p{Pe}]*\p{Nd}){6}/u.test(plain);
+}
+
+/**
+ * Search paid orders. Lists never give contact details, so a name that holds them is hidden and
+ * cannot be searched. `getOrderDetail` returns it.
+ */
 export async function findOrders(input: {
   query?: string;
   status?: OrderStatus;
@@ -132,9 +147,15 @@ export async function findOrders(input: {
     .filter(
       (order) =>
         order.orderNumber.toLowerCase().includes(query) ||
-        order.customerName.toLowerCase().includes(query)
+        (!holdsContactDetails(order.customerName) &&
+          order.customerName.toLowerCase().includes(query))
     )
-    .map((order) => toSummary(order, today))
+    .map((order) => {
+      const summary = toSummary(order, today);
+      return holdsContactDetails(order.customerName)
+        ? { ...summary, customerName: HIDDEN_NAME }
+        : summary;
+    })
     .filter(
       (summary) =>
         (input.status === undefined || summary.status === input.status) &&

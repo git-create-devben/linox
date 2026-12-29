@@ -11,11 +11,54 @@ import type { McpScope } from '@/lib/mcp/config';
 import { logFailure } from '@/lib/mcp/http';
 import type { McpContext } from '@/lib/mcp/server';
 
+/** The most entries of one long list in a reply. */
+const MAX_ENTRIES = 20;
+
+/** `leftOut` says in plain words what is missing. Only the `cap` functions below make these. */
+export type ShownOverview = StoreOverview & { lowStockTotal: number; leftOut: string[] };
+export type ShownOrder = OrderDetail & {
+  timelineTotal: number;
+  messagesTotal: number;
+  leftOut: string[];
+};
+
+export function capOverview(overview: StoreOverview): ShownOverview {
+  const total = overview.lowStock.length;
+  return {
+    ...overview,
+    lowStock: overview.lowStock.slice(0, MAX_ENTRIES),
+    lowStockTotal: total,
+    leftOut:
+      total > MAX_ENTRIES
+        ? [
+            `Showing ${MAX_ENTRIES} of ${total} low-stock products. The rest were left out; use find_products with status low to see more.`,
+          ]
+        : [],
+  };
+}
+
+export function capOrder(order: OrderDetail): ShownOrder {
+  const { timeline, messages } = order;
+  const note = (total: number, things: string) =>
+    total > MAX_ENTRIES
+      ? [`Showing the newest ${MAX_ENTRIES} of ${total} ${things}. Older ones were left out.`]
+      : [];
+  return {
+    ...order,
+    // The store adds history at the end and messages at the start.
+    timeline: timeline.slice(-MAX_ENTRIES),
+    timelineTotal: timeline.length,
+    messages: messages.slice(0, MAX_ENTRIES),
+    messagesTotal: messages.length,
+    leftOut: [...note(timeline.length, 'history entries'), ...note(messages.length, 'messages')],
+  };
+}
+
 export type McpView =
-  | { kind: 'overview'; data: StoreOverview }
+  | { kind: 'overview'; data: ShownOverview }
   | { kind: 'products'; data: { products: ProductSummary[]; total: number } }
   | { kind: 'orders'; data: { orders: OrderSummary[]; total: number; partial: boolean } }
-  | { kind: 'order'; data: OrderDetail };
+  | { kind: 'order'; data: ShownOrder };
 
 const PROBLEM = 'Something went wrong. Nothing was changed.';
 
@@ -55,7 +98,7 @@ function splitCustomerText(view: McpView): { facts: object; customerText?: unkno
 
 /** Text as one line of JSON. Invisible characters are written out, so nothing can hide in it. */
 export function quote(value: unknown): string {
-  return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) =>
+  return JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (char) =>
     Array.from({ length: char.length }, (_, i) =>
       `\\u${char.charCodeAt(i).toString(16).padStart(4, '0')}`
     ).join('')

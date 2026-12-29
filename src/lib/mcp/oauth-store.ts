@@ -87,6 +87,9 @@ const grantRef = (id: string) => getFirebaseAdminDb().collection('mcp_grants').d
 
 const createSecret = () => randomBytes(32).toString('base64url');
 
+/** 32 bytes as base64url. The last character carries 4 bits, so only 16 can end a token. */
+export const ACCESS_TOKEN_RE = /^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+
 /** The same words for every cause, so a refusal does not tell a thief what to fix. */
 const refusal = () =>
   new OAuthError('invalid_grant', 'This sign-in is no longer valid. Connect the app again.');

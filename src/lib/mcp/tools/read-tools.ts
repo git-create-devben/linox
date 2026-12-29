@@ -2,16 +2,16 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { AdminActionError } from '@/lib/admin-actions/errors';
 import { findOrders, FULL_ORDER_NUMBER_RE, getOrderDetail } from '@/lib/admin-actions/orders';
-import type { OrderDetail, OrderSummary } from '@/lib/admin-actions/orders';
+import type { OrderSummary } from '@/lib/admin-actions/orders';
 import { getStoreOverview } from '@/lib/admin-actions/overview';
-import type { StoreOverview } from '@/lib/admin-actions/overview';
 import { findProducts } from '@/lib/admin-actions/products';
 import type { ProductSummary } from '@/lib/admin-actions/products';
 import { LOW_STOCK_PIECES } from '@/lib/admin-products';
 import type { ProductStatusFilter } from '@/lib/admin-products';
 import { lagosDateTime } from '@/lib/lagos-time';
 import type { McpContext } from '@/lib/mcp/server';
-import { guardTool, quote, toolResult } from '@/lib/mcp/views';
+import { capOrder, capOverview, guardTool, quote, toolResult } from '@/lib/mcp/views';
+import type { ShownOrder, ShownOverview } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
 import { isValidOrderId } from '@/lib/orders-store';
 import { ORDER_STAGES } from '@/types/orders';
@@ -88,7 +88,7 @@ const describeProduct = (product: ProductSummary) =>
     product.imageUrl && `image: ${product.imageUrl}`,
   ])}`;
 
-const describeOverview = (overview: StoreOverview) =>
+const describeOverview = (overview: ShownOverview) =>
   list(
     [
       `Sales over ${count(overview.days, 'day')}, today included (Lagos time): ${formatMoney(overview.sales)} from ${count(overview.paidOrders, 'paid order')}.`,
@@ -96,8 +96,9 @@ const describeOverview = (overview: StoreOverview) =>
       `Late orders: ${overview.late}.`,
       `Sold-out products: ${overview.soldOut}.`,
       `Image jobs waiting over 30 minutes: ${overview.stuckJobs}.`,
-      `Low stock (${LOW_STOCK_PIECES} pieces or fewer): ${overview.lowStock.length || 'none'}`,
+      `Low stock (${LOW_STOCK_PIECES} pieces or fewer): ${overview.lowStockTotal || 'none'}`,
       ...overview.lowStock.map(describeProduct),
+      ...overview.leftOut,
       overview.partial && OLDER_NOT_COUNTED,
     ],
     '\n'
@@ -115,8 +116,8 @@ const describeOrder = (order: Omit<OrderSummary, 'customerName'>) =>
     order.late && 'LATE',
   ]);
 
-type OrderFacts = Omit<OrderDetail, 'customerName' | 'email' | 'phone' | 'address' | 'items'> & {
-  items: Omit<OrderDetail['items'][number], 'id' | 'size'>[];
+type OrderFacts = Omit<ShownOrder, 'customerName' | 'email' | 'phone' | 'address' | 'items'> & {
+  items: Omit<ShownOrder['items'][number], 'id' | 'size'>[];
 };
 
 const describeOrderDetail = (order: OrderFacts) =>
@@ -155,12 +156,13 @@ const describeOrderDetail = (order: OrderFacts) =>
         (sent) =>
           `- ${list([lagos(sent.createdAt), `${sent.kind} from ${sent.sender}`, quote(sent.title), quote(sent.body), sent.readByCustomer ? 'read' : 'not read'])}`
       ),
+      ...order.leftOut,
       `Last changed: ${lagos(order.updatedAt)}`,
     ],
     '\n'
   );
 
-async function loadOrder(wanted: string): Promise<OrderDetail> {
+async function loadOrder(wanted: string): Promise<ShownOrder> {
   let id = wanted;
   if (!isValidOrderId(wanted)) {
     const { orders } = await findOrders({ query: wanted });
@@ -176,7 +178,7 @@ async function loadOrder(wanted: string): Promise<OrderDetail> {
   if (!order) {
     throw new AdminActionError('ORDER_NOT_FOUND', 'No paid order matches. Search with find_orders.');
   }
-  return order;
+  return capOrder(order);
 }
 
 export function registerReadTools(server: McpServer, ctx: McpContext): void {
@@ -190,7 +192,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       annotations: READ_ONLY,
     },
     guardTool(ctx, 'admin:read', 'store_overview', async (input: z.infer<typeof overviewInput>) => {
-      const data = await getStoreOverview(input);
+      const data = capOverview(await getStoreOverview(input));
       return toolResult(ctx, { kind: 'overview', data }, describeOverview(data));
     })
   );

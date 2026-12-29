@@ -55,6 +55,14 @@ export function preflight(methods: string, headers = 'Content-Type, MCP-Protocol
   };
 }
 
+export function tooManyRequests(retryAfterSec: number): Response {
+  return publicJson(
+    { error: 'rate_limited', error_description: 'Too many requests. Try again later.' },
+    429,
+    { 'Retry-After': String(retryAfterSec) }
+  );
+}
+
 /** Count one call. Returns the 429 reply once the limit is reached, otherwise null. */
 export async function limitPublicCall(
   key: string,
@@ -62,12 +70,7 @@ export async function limitPublicCall(
   windowMs: number
 ): Promise<Response | null> {
   const result = await checkDurableRateLimit({ key, limit, windowMs });
-  if (result.ok) return null;
-  return publicJson(
-    { error: 'rate_limited', error_description: 'Too many requests. Try again later.' },
-    429,
-    { 'Retry-After': String(result.retryAfterSec) }
-  );
+  return result.ok ? null : tooManyRequests(result.retryAfterSec);
 }
 
 /** Read a body, or null once it passes `maxBytes`, whatever length the caller declared. */

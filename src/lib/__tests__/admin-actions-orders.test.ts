@@ -323,6 +323,16 @@ describe('previewing and applying a change', () => {
     expect(emails()).toBe(0);
   });
 
+  it('promises and sends no stage email for an order without an address', async () => {
+    put(order(ID, { customerEmail: '' }));
+    expect((await previewOrderChange(ID, { status: 'shipped' })).emailsCustomer).toBe(false);
+    const applied = await applyOrderChange(ID, { status: 'shipped' }, STORED, ORIGIN);
+    expect(applied.email).toBe('not_needed');
+    const patched = await answer(await patchOrder(request({ status: 'delivered' }), context(ID)));
+    expect(patched).toMatchObject({ status: 200, keys: ['order'] });
+    expect(emails()).toBe(0);
+  });
+
   it('emails the customer about the stage, at their address', async () => {
     await applyOrderChange(ID, { status: 'shipped' }, STORED, ORIGIN);
     expect(vi.mocked(sendEmail).mock.calls[0][0]).toMatchObject({

@@ -8,7 +8,12 @@ const EMAILED_STAGES: ReadonlySet<OrderStatus> = new Set(['shipped', 'out_for_de
 
 /** Whether moving a paid order from `previous` to its current stage should email the customer. */
 export function shouldEmailStatusChange(previous: OrderStatus, order: LinoxOrder): boolean {
-  return order.paymentStatus === 'paid' && previous !== order.status && EMAILED_STAGES.has(order.status);
+  return (
+    order.paymentStatus === 'paid' &&
+    Boolean(order.customerEmail) &&
+    previous !== order.status &&
+    EMAILED_STAGES.has(order.status)
+  );
 }
 
 /** Email the receipt for a newly paid order. */

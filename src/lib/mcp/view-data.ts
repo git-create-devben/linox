@@ -24,10 +24,17 @@ interface AsOf {
   asOf?: string;
 }
 
+/** Where one page stands in a longer list, counted from 1. */
+interface Paged {
+  total: number;
+  first?: number;
+  nextPage?: number;
+}
+
 export type McpView =
   | ({ kind: 'overview'; data: ShownOverview } & AsOf)
-  | ({ kind: 'products'; data: { products: ProductSummary[]; total: number } } & AsOf)
-  | ({ kind: 'orders'; data: { orders: OrderSummary[]; total: number; partial: boolean } } & AsOf)
+  | ({ kind: 'products'; data: { products: ProductSummary[] } & Paged } & AsOf)
+  | ({ kind: 'orders'; data: { orders: OrderSummary[]; partial: boolean } & Paged } & AsOf)
   | ({ kind: 'order'; data: ShownOrder } & AsOf)
   /**
    * `approveUrl` is set when a person must approve: the page to do it on. `result` is set once
@@ -227,7 +234,7 @@ const maybe = <T>(schema: z.ZodType<T>) => schema.nullish().transform((value) =>
 const orElse = <T>(schema: z.ZodType<T>, fallback: T) =>
   schema.nullish().transform((value) => value ?? fallback);
 const maybeText = maybe(text);
-/** The views say that an empty day or time is not known. */
+/** The views say that an empty name, address, day or time is not known. */
 const textOrUnknown = orElse(text, '');
 /** Unset means no, in the store too. */
 const flagOrNo = orElse(flag, false);
@@ -278,7 +285,7 @@ const item = z.object({
 const summaryShape = {
   id: text,
   orderNumber: text,
-  customerName: text,
+  customerName: textOrUnknown,
   status: stage,
   total: number,
   itemCount: number,
@@ -342,9 +349,9 @@ const overview = z.object({
 
 const order = z.object({
   ...previewShape,
-  email: text,
+  email: textOrUnknown,
   phone: maybeText,
-  address: text,
+  address: textOrUnknown,
   messages: z.array(message),
   timelineTotal: number,
   messagesTotal: number,
@@ -401,16 +408,22 @@ const result = z.object({
   saving: z.literal(true).optional(),
 } satisfies Shape<ResultView>);
 
+const pagedShape = {
+  total: number,
+  first: maybe(number),
+  nextPage: maybe(number),
+} satisfies Shape<Paged>;
+
 const mcpView = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('overview'), data: overview, asOf: maybeText }),
   z.object({
     kind: z.literal('products'),
-    data: z.object({ products: z.array(product), total: number }),
+    data: z.object({ products: z.array(product), ...pagedShape }),
     asOf: maybeText,
   }),
   z.object({
     kind: z.literal('orders'),
-    data: z.object({ orders: z.array(z.object(summaryShape)), total: number, partial: flag }),
+    data: z.object({ orders: z.array(z.object(summaryShape)), partial: flag, ...pagedShape }),
     asOf: maybeText,
   }),
   z.object({ kind: z.literal('order'), data: order, asOf: maybeText }),

@@ -12,6 +12,13 @@ export const db = {
   afterLostReply: undefined as (() => void) | undefined,
   /** Runs once, just before the next commit is checked, to land a change mid-transaction. */
   beforeCommit: undefined as (() => void) | undefined,
+  /** Every call from now on waits for ever. */
+  hangs: false,
+};
+
+/** Never settles while `db.hangs` is set. */
+const answered = async () => {
+  if (db.hangs) await new Promise<never>(() => undefined);
 };
 
 export function resetMemoryFirestore(): void {
@@ -23,6 +30,7 @@ export function resetMemoryFirestore(): void {
   db.loseNextCommitReply = false;
   db.afterLostReply = undefined;
   db.beforeCommit = undefined;
+  db.hangs = false;
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -42,6 +50,7 @@ const remove = (path: string) => {
 const doc = (path: string) => ({
   path,
   get: async () => {
+    await answered();
     db.reads += 1;
     return read(path);
   },
@@ -75,6 +84,7 @@ const query = (name: string, shape: QueryShape) => ({
     query(name, { ...shape, order: [field, direction] }),
   limit: (max: number) => query(name, { ...shape, max }),
   get: async () => {
+    await answered();
     db.reads += 1;
     if (db.failNextQuery) {
       db.failNextQuery = false;
@@ -123,6 +133,7 @@ const batch = () => {
 };
 
 async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+  await answered();
   for (;;) {
     const seen = new Map<string, number>();
     const writes: (() => void)[] = [];
@@ -166,6 +177,7 @@ async function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
 }
 
 const getAll = async (...refs: Ref[]) => {
+  await answered();
   db.reads += 1;
   return refs.map((ref) => read(ref.path));
 };

@@ -1,5 +1,5 @@
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
-import type { McpServer } from '@modelcontextprotocol/server';
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { findOrders, getOrderDetail } from '@/lib/admin-actions/orders';
 import type { OrderSummary } from '@/lib/admin-actions/orders';
@@ -28,7 +28,8 @@ const PRODUCT_FILTERS = [
 ] as const satisfies readonly ProductStatusFilter[];
 
 const query = z.string().max(100).optional();
-const limit = z.number().int().min(1).max(50).optional();
+const limit = z.number().int().min(1).max(50);
+const page = z.number().int().min(1).default(1).describe('From 1. The reply names the next one.');
 
 const overviewInput = z.strictObject({
   days: z.number().int().min(1).max(90).default(7).describe('Days of sales, today included.'),
@@ -39,13 +40,15 @@ const productsInput = z.strictObject({
     .enum(PRODUCT_FILTERS)
     .optional()
     .describe(`low means ${LOW_STOCK_PIECES} pieces or fewer; unpriced means no price is set.`),
-  limit: limit.describe('How many to return. 50 if left out.'),
+  limit: limit.default(50).describe('How many on one page.'),
+  page,
 });
 const ordersInput = z.strictObject({
   query: query.describe('Part of an order number or customer name. Leave out for every order.'),
   status: z.enum(ORDER_STAGES.map((stage) => stage.key)).optional(),
   late: z.boolean().optional().describe('true for late orders only, false for the rest.'),
-  limit: limit.describe('How many to return. 20 if left out.'),
+  limit: limit.default(20).describe('How many on one page.'),
+  page,
 });
 const orderInput = z.strictObject({
   order: orderRef,
@@ -68,10 +71,30 @@ const now = () => new Date().toISOString();
 /** Join the parts that apply. */
 const list = (parts: (string | false | undefined)[], joiner = ', ') =>
   parts.filter(Boolean).join(joiner);
-const found = (shown: number, total: number, thing: string) =>
-  total === 0
-    ? `No ${thing}s match.`
-    : `Showing ${shown} of ${total} matching ${thing}s.${shown < total ? ' Narrow the search or raise the limit to see more.' : ''}`;
+/** Where a page stands in the whole list, for the app and the views. */
+const place = ({ page, limit }: { page: number; limit: number }, shown: number, total: number) => ({
+  ...(shown > 0 ? { first: (page - 1) * limit + 1 } : {}),
+  ...(page * limit < total ? { nextPage: page + 1 } : {}),
+});
+function found(
+  asked: { page: number; limit: number },
+  shown: number,
+  total: number,
+  thing: string
+): string {
+  if (total === 0) return `No ${thing}s match.`;
+  const { first, nextPage } = place(asked, shown, total);
+  if (first === undefined) {
+    return `There is no page ${asked.page}. The last page is ${Math.ceil(total / asked.limit)}.`;
+  }
+  return list(
+    [
+      `Showing ${first} to ${first + shown - 1} of ${total} matching ${thing}s.`,
+      nextPage !== undefined && `Ask for page ${nextPage} to see more.`,
+    ],
+    ' '
+  );
+}
 
 const describeProduct = (product: ProductSummary) =>
   `- ${list([
@@ -168,6 +191,9 @@ async function loadOrder(wanted: string): Promise<ShownOrder> {
 }
 
 export function registerReadTools(server: McpServer, ctx: McpContext): void {
+  const guard = <Input>(name: string, run: (input: Input) => Promise<CallToolResult>) =>
+    guardTool(ctx, { name, scope: 'admin:read', work: 'read' }, run);
+
   registerAppTool(
     server,
     'store_overview',
@@ -179,7 +205,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       annotations: READ_ONLY,
       _meta: cardMeta(ctx),
     },
-    guardTool(ctx, 'admin:read', 'store_overview', async (input: z.infer<typeof overviewInput>) => {
+    guard('store_overview', async (input: z.infer<typeof overviewInput>) => {
       const asOf = now();
       const data = capOverview(await getStoreOverview(input));
       return toolResult(ctx, { kind: 'overview', data, asOf }, describeOverview(data));
@@ -191,16 +217,18 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     'find_products',
     {
       title: 'Find products',
-      description: 'Search every product by name or state, with price, discount, stock and sizes.',
+      description:
+        'Search every product by name or state, with price, discount, stock and sizes. Long lists come in pages.',
       inputSchema: productsInput,
       annotations: READ_ONLY,
       _meta: cardMeta(ctx),
     },
-    guardTool(ctx, 'admin:read', 'find_products', async (input: z.infer<typeof productsInput>) => {
+    guard('find_products', async (input: z.infer<typeof productsInput>) => {
       const asOf = now();
-      const data = await findProducts(input);
+      const { products, total } = await findProducts(input);
+      const data = { products, total, ...place(input, products.length, total) };
       const text = [
-        found(data.products.length, data.total, 'product'),
+        found(input, products.length, total, 'product'),
         ...data.products.map(describeProduct),
       ].join('\n');
       return toolResult(ctx, { kind: 'products', data, asOf }, text);
@@ -212,17 +240,19 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     'find_orders',
     {
       title: 'Find orders',
-      description: 'Search paid orders by number, customer name, stage or lateness. Newest first.',
+      description:
+        'Search paid orders by number, customer name, stage or lateness. Newest first, in pages.',
       inputSchema: ordersInput,
       annotations: READ_ONLY,
       _meta: cardMeta(ctx),
     },
-    guardTool(ctx, 'admin:read', 'find_orders', async (input: z.infer<typeof ordersInput>) => {
+    guard('find_orders', async (input: z.infer<typeof ordersInput>) => {
       const asOf = now();
-      const data = await findOrders(input);
+      const { orders, total, partial } = await findOrders(input);
+      const data = { orders, total, partial, ...place(input, orders.length, total) };
       const text = list(
         [
-          found(data.orders.length, data.total, 'order'),
+          found(input, orders.length, total, 'order'),
           ...data.orders.map((order) => `- ${describeOrder(order)}`),
           data.partial && OLDER_NOT_COUNTED,
         ],
@@ -243,7 +273,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       annotations: READ_ONLY,
       _meta: cardMeta(ctx),
     },
-    guardTool(ctx, 'admin:read', 'show_order', async (input: z.infer<typeof orderInput>) => {
+    guard('show_order', async (input: z.infer<typeof orderInput>) => {
       const asOf = now();
       const data = await loadOrder(input.order);
       return toolResult(ctx, { kind: 'order', data, asOf }, describeOrderDetail(data));

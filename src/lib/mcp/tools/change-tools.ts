@@ -264,8 +264,11 @@ const showResult = (ctx: McpContext, data: ResultView) =>
 
 /** Call only for a connection with `admin:write`. */
 export function registerChangeTools(server: McpServer, ctx: McpContext): void {
-  const guard = <Input>(name: string, run: (input: Input) => Promise<CallToolResult>) =>
-    guardTool(ctx, 'admin:write', name, run);
+  const guard = <Input>(
+    name: string,
+    work: 'prepare' | 'save' | 'cancel' | 'read',
+    run: (input: Input) => Promise<CallToolResult>
+  ) => guardTool(ctx, { name, scope: 'admin:write', work }, run);
   const caller = { uid: ctx.grant.uid, grantId: ctx.grant.id, origin: ctx.origin };
 
   registerAppTool(
@@ -278,7 +281,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: { ...PREPARES, destructiveHint: true },
       _meta: cardMeta(ctx),
     },
-    guard('change_products', ({ products }: z.infer<typeof productsInput>) =>
+    guard('change_products', 'prepare', ({ products }: z.infer<typeof productsInput>) =>
       propose(ctx, { type: 'products', edits: products, expected: {} })
     )
   );
@@ -293,7 +296,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: PREPARES,
       _meta: cardMeta(ctx),
     },
-    guard('change_order', async ({ order, ...patch }: z.infer<typeof orderInput>) =>
+    guard('change_order', 'prepare', async ({ order, ...patch }: z.infer<typeof orderInput>) =>
       propose(ctx, {
         type: 'order',
         id: await resolveOrderId(order),
@@ -313,7 +316,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: PREPARES,
       _meta: cardMeta(ctx),
     },
-    guard('message_customer', async ({ order, ...message }: z.infer<typeof messageInput>) =>
+    guard('message_customer', 'prepare', async ({ order, ...message }: z.infer<typeof messageInput>) =>
       propose(ctx, {
         type: 'message',
         id: await resolveOrderId(order),
@@ -333,7 +336,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: PREPARES,
       _meta: cardMeta(ctx),
     },
-    guard('log_order', (input: z.infer<typeof offlineInput>) =>
+    guard('log_order', 'prepare', (input: z.infer<typeof offlineInput>) =>
       propose(ctx, {
         type: 'offline-order',
         input: {
@@ -362,7 +365,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: SAVES,
       _meta: cardMeta(ctx),
     },
-    guard('apply_change', async ({ id }: z.infer<typeof applyInput>) =>
+    guard('apply_change', 'save', async ({ id }: z.infer<typeof applyInput>) =>
       showResult(ctx, await applyProposal({ ...caller, id, via: 'assistant' }))
     )
   );
@@ -379,7 +382,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: { ...PREPARES, idempotentHint: true },
       _meta: CARD_ONLY,
     },
-    guard('cancel_change', async ({ id }: z.infer<typeof applyInput>) => {
+    guard('cancel_change', 'cancel', async ({ id }: z.infer<typeof applyInput>) => {
       await cancelProposal(id, caller.uid, caller.grantId);
       return showResult(ctx, cancelledResult(id));
     })
@@ -395,7 +398,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       _meta: CARD_ONLY,
     },
-    guard('check_change', async ({ id }: z.infer<typeof applyInput>) => {
+    guard('check_change', 'read', async ({ id }: z.infer<typeof applyInput>) => {
       const found = await getProposal(id, caller.uid, caller.grantId);
       if (!found) throw proposalNotFound();
       // The contact details stay behind: they are for the signed-in page only.

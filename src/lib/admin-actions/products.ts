@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { AdminActionError } from '@/lib/admin-actions/errors';
+import { takePage } from '@/lib/admin-actions/paging';
 import {
   getProductSizing,
   listAdminProducts,
@@ -334,6 +335,8 @@ function changeStudio(product: StudioProduct, edit: UpdateEdit): StudioProduct {
   return normalizeStudioProduct(next);
 }
 
+const isRunway = ({ id }: ProductSummary) => id.startsWith('runway:');
+
 async function loadStudio(needed: boolean): Promise<StudioProduct[]> {
   return needed ? getStudioProducts({ includeUnpublished: true }) : [];
 }
@@ -344,13 +347,20 @@ export async function findProducts(input: {
   query?: string;
   status?: ProductStatusFilter;
   limit?: number;
+  /** From 1. */
+  page?: number;
 }): Promise<{ products: ProductSummary[]; total: number }> {
   const [config, studio] = await Promise.all([getHomePageForEdit(), loadStudio(true)]);
   const query = input.query?.trim().toLowerCase() ?? '';
   const { ids } = input;
-  const all = [...[...homeCatalog(config).values()].flat(), ...studio.map(studioEntry)].map(
-    (entry) => entry.summary
-  );
+  const home = [...homeCatalog(config).values()].flat().map((entry) => entry.summary);
+  // These are stored by id, and a database may return such records in any order.
+  const runway = home.filter(isRunway).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const all = [
+    ...runway,
+    ...home.filter((summary) => !isRunway(summary)),
+    ...studio.map((product) => studioEntry(product).summary),
+  ];
   const chosen = ids ? ids.flatMap((id) => all.filter((summary) => summary.id === id)) : all;
   const matches = chosen
     .filter(
@@ -358,7 +368,7 @@ export async function findProducts(input: {
         summary.name.toLowerCase().includes(query) && matchesStatus(summary, input.status ?? 'all')
     );
   return {
-    products: matches.slice(0, Math.max(1, input.limit ?? DEFAULT_LIMIT)),
+    products: takePage(matches, input.page, input.limit ?? DEFAULT_LIMIT),
     total: matches.length,
   };
 }

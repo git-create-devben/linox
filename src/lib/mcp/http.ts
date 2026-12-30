@@ -23,11 +23,36 @@ function safeCode(err: unknown): string | number | null {
   return typeof code === 'string' && /^[\w/-]{1,40}$/.test(code) ? code : null;
 }
 
+/** The caller went away before its request was read or answered, so nobody hears the reply. */
+class CallerGoneError extends Error {
+  constructor() {
+    super('The caller hung up.');
+    this.name = 'CallerGoneError';
+  }
+}
+
+/** `ResponseAborted` is what Next.js calls it. */
+const isCutOff = (err: unknown) =>
+  safeCode(err) === 'ECONNRESET' ||
+  (err instanceof Error && (err.name === 'AbortError' || err.name === 'ResponseAborted'));
+
+/**
+ * Did this error only happen because the caller left? A cut connection alone does not say so: it
+ * may be our own, to the database.
+ */
+const isCallerGone = ({ signal }: Request, err: unknown) =>
+  err instanceof CallerGoneError ||
+  (signal.aborted && (err === signal.reason || isCutOff(err)));
+
 /**
  * Log which step failed, the kind of error and its code. Its message could quote a token or an
  * address.
  */
 export function logFailure(step: string, err: unknown): void {
+  if (err instanceof CallerGoneError) {
+    console.info(`[LINOX MCP] ${step}: the caller hung up before it got an answer.`);
+    return;
+  }
   const kind = err instanceof Error ? err.name : typeof err;
   const code = safeCode(err);
   console.error(`[LINOX MCP] ${step} failed:`, kind, ...(code === null ? [] : [code]));
@@ -45,6 +70,11 @@ export function publicRoute<Rest extends unknown[]>(
     } catch (err) {
       if (err instanceof OAuthError) {
         return publicJson({ error: err.code, error_description: err.message }, 400);
+      }
+      if (isCallerGone(req, err)) {
+        logFailure(step, new CallerGoneError());
+        // Nobody reads it. The host's own log then shows no server failure either.
+        return publicJson({ error: 'client_closed_request' }, 499);
       }
       logFailure(step, err);
       return publicJson({ error: 'server_error' }, 503);
@@ -89,7 +119,10 @@ export async function readLimited(req: Request, maxBytes: number): Promise<Buffe
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch((err: unknown) => {
+      // The body comes from the caller alone, so nothing of ours can have cut it off.
+      throw isCutOff(err) || req.signal.aborted ? new CallerGoneError() : err;
+    });
     if (done) return Buffer.concat(chunks);
     size += value.byteLength;
     if (size > maxBytes) {

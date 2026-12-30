@@ -7,6 +7,7 @@ import { AdminActionError } from '@/lib/admin-actions/errors';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
 import type { StoreOverview } from '@/lib/admin-actions/overview';
 import type { McpScope } from '@/lib/mcp/config';
+import { MAY_BE_SAVED } from '@/lib/mcp/activity';
 import { logFailure } from '@/lib/mcp/http';
 import type { McpContext } from '@/lib/mcp/server';
 import { splitCustomerText } from '@/lib/mcp/view-data';
@@ -88,11 +89,61 @@ const toolError = (text: string): CallToolResult => ({
   isError: true,
 });
 
-/** Wrap a tool: check its permission, and turn failures into words that give nothing away. */
+const READ_LIMIT_MS = 40 * 1000;
+const CHANGE_LIMIT_MS = 50 * 1000;
+
+/**
+ * When a tool stops waiting, and what it then says. Most apps give up after 60 seconds without any
+ * words at all. The work behind it may still finish, so only a tool that cannot save anything says
+ * that nothing was saved.
+ */
+const GIVE_UP = {
+  read: {
+    afterMs: READ_LIMIT_MS,
+    text: 'LINØX could not load this in time. Try again, and do not use older figures instead.',
+  },
+  prepare: {
+    afterMs: CHANGE_LIMIT_MS,
+    text: 'LINØX took too long to prepare this change. Nothing was saved. Try again.',
+  },
+  save: {
+    afterMs: CHANGE_LIMIT_MS,
+    text: `LINØX took too long to answer. This change ${MAY_BE_SAVED}. Saving the same change again tells what became of it; it is never saved twice.`,
+  },
+  cancel: {
+    afterMs: CHANGE_LIMIT_MS,
+    text: `LINØX took too long to answer, so it is not known whether this change was cancelled. It ${MAY_BE_SAVED}.`,
+  },
+} as const;
+
+/** Wait for the work of a tool, but not for ever. */
+async function withinLimit<T>(work: keyof typeof GIVE_UP, run: Promise<T>): Promise<T> {
+  const { afterMs, text } = GIVE_UP[work];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeIsUp = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AdminActionError('TIMED_OUT', text)), afterMs);
+  });
+  try {
+    return await Promise.race([run, timeIsUp]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface GuardedTool {
+  name: string;
+  scope: McpScope;
+  /** What it does, which decides how long it may take and what is known if it takes longer. */
+  work: keyof typeof GIVE_UP;
+}
+
+/**
+ * Wrap a tool: check its permission, limit its time, and turn failures into words that give
+ * nothing away.
+ */
 export function guardTool<Input>(
   ctx: McpContext,
-  scope: McpScope,
-  name: string,
+  { name, scope, work }: GuardedTool,
   run: (input: Input) => Promise<CallToolResult>
 ) {
   return async (input: Input): Promise<CallToolResult> => {
@@ -100,7 +151,7 @@ export function guardTool<Input>(
       if (!ctx.grant.scopes.includes(scope)) {
         throw new AdminActionError('NOT_ALLOWED', 'The admin did not allow this app to do that.');
       }
-      return await run(input);
+      return await withinLimit(work, run(input));
     } catch (err) {
       if (err instanceof AdminActionError) return toolError(`${err.message} (${err.code})`);
       logFailure(`Tool ${name}`, err);

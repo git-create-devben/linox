@@ -78,6 +78,19 @@ beforeEach(async () => {
 });
 
 describe('finding products', () => {
+  it('pages hold every product once, in whatever order the database returns records', async () => {
+    const { total } = await findProducts({});
+    const seen: string[] = [];
+    for (let page = 1; page <= total; page += 1) {
+      patchStored((doc) => {
+        doc.runwayProducts = Object.fromEntries(Object.entries(doc.runwayProducts).reverse());
+      });
+      seen.push(...(await findProducts({ page, limit: 1 })).products.map(({ id }) => id));
+    }
+    expect(seen).toHaveLength(total);
+    expect(new Set(seen).size).toBe(total);
+  });
+
   it('finds a product in either store by part of its name', async () => {
     const home = await findProducts({ query: 'dome' });
     expect(home.products.map((p) => p.id)).toEqual([CAP]);

@@ -69,12 +69,13 @@ const handle = publicRoute('MCP request', async (req) => {
   if (!authorization) return challenge(origin, 401);
   const token = /^Bearer +(\S+)$/i.exec(authorization)?.[1] ?? '';
   if (!ACCESS_TOKEN_RE.test(token)) return challenge(origin, 401, 'invalid_token');
-  const grant = await verifyAccessToken(token, mcpResourceUrl(origin));
+  const count: { refused: Response | null } = { refused: null };
+  const grant = await verifyAccessToken(token, mcpResourceUrl(origin), async ({ id }) => {
+    count.refused = await limitPublicCall(`mcp:calls:${id}`, CALLS_PER_MINUTE, 60 * 1000);
+  });
   if (!grant) return challenge(origin, 401, 'invalid_token');
   if (!grant.scopes.includes('admin:read')) return challenge(origin, 403, 'insufficient_scope');
-
-  const limited = await limitPublicCall(`mcp:calls:${grant.id}`, CALLS_PER_MINUTE, 60 * 1000);
-  if (limited) return limited;
+  if (count.refused) return count.refused;
 
   // Only this route reads the body. The MCP library gets a copy without the token.
   const headers = new Headers(req.headers);

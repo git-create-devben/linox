@@ -359,8 +359,15 @@ async function touchGrant(id: string): Promise<McpGrant | null> {
 /**
  * The connection behind an access token, or null if the token must be refused.
  * Throws when Firebase cannot be reached.
+ *
+ * `alongside` runs together with the check of the account, to save a round trip. The last look at
+ * the connection comes after both.
  */
-export async function verifyAccessToken(token: string, resource: string): Promise<McpGrant | null> {
+export async function verifyAccessToken(
+  token: string,
+  resource: string,
+  alongside?: (grant: McpGrant) => Promise<void>
+): Promise<McpGrant | null> {
   if (!isText(token) || !isText(resource)) return null;
   const snap = await tokenRef(token).get();
   if (!snap.exists) return null;
@@ -369,7 +376,9 @@ export async function verifyAccessToken(token: string, resource: string): Promis
     return null;
   }
   const grant = await getActiveGrant(record.grantId);
-  if (!grant || !(await isLiveAdmin(grant))) return null;
+  if (!grant) return null;
+  const [isAdmin] = await Promise.all([isLiveAdmin(grant), alongside?.(grant)]);
+  if (!isAdmin) return null;
   // Read again: the connection may have been ended while Firebase was answering.
   const idle = Date.now() - Date.parse(grant.lastUsedAt);
   return idle < LAST_USED_INTERVAL_MS ? getActiveGrant(grant.id) : touchGrant(grant.id);

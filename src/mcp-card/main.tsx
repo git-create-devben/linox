@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { McpViewRenderer } from '@/components/mcp/McpViewRenderer';
 import type { OnAction } from '@/components/mcp/ProposalView';
 import { GIVE_UP_AFTER_MS } from '@/lib/mcp/approval-answer';
-import { checkChange, readView, sendAnswer } from '@/mcp-card/card-calls';
+import { checkChange, createCheckQueue, readView, sendAnswer } from '@/mcp-card/card-calls';
 import type { CallTool } from '@/mcp-card/card-calls';
 import {
   cardProps,
@@ -20,8 +20,8 @@ import {
 import './card.css';
 
 const SILENT_AFTER_MS = 20_000;
-/** For an app that never said it opens links, and may not answer at all. */
-const UNSURE_LINK_MS = 5_000;
+/** Some apps never answer, even after they opened the page. The button must not wait for them. */
+const OPEN_LINK_MS = 5_000;
 
 /** The LINØX address, written into the page by the server. */
 const SITE = String(JSON.parse(document.getElementById('linox-site')?.textContent ?? '""'));
@@ -38,9 +38,8 @@ async function tellAi(app: App, text: string): Promise<void> {
 
 /** False when the app refused or gave no answer. Then the page may be open or not. */
 async function openPage(app: App, url: string): Promise<boolean> {
-  const timeout = app.getHostCapabilities()?.openLinks ? GIVE_UP_AFTER_MS : UNSURE_LINK_MS;
   try {
-    return !(await app.openLink({ url }, { timeout })).isError;
+    return !(await app.openLink({ url }, { timeout: OPEN_LINK_MS })).isError;
   } catch {
     return false;
   }
@@ -49,7 +48,7 @@ async function openPage(app: App, url: string): Promise<boolean> {
 function Card() {
   const [state, dispatch] = useReducer(reduceCard, INITIAL_CARD);
   const [context, setContext] = useState<McpUiHostContext>({});
-  const checking = useRef<string | null>(null);
+  const [checks] = useState(createCheckQueue);
   const isOpening = useRef(false);
 
   const { app, error } = useApp({
@@ -75,11 +74,11 @@ function Card() {
 
   const checkId = changeId(state.view);
   const check = async () => {
-    if (!app || !checkId || checking.current === checkId) return;
-    checking.current = checkId;
+    const isLatest = app && checkId ? checks.start(checkId) : null;
+    if (!checkId || !isLatest) return;
     dispatch({ type: 'checking', id: checkId });
     const outcome = await checkChange(checkId, call, SITE);
-    if (checking.current === checkId) checking.current = null;
+    if (!isLatest()) return;
     dispatch(
       'problem' in outcome
         ? { type: 'checkFailed', id: checkId, problem: outcome.problem }
@@ -101,6 +100,7 @@ function Card() {
     if (!app || !change?.approveUrl || isOpening.current) return;
     const { id } = change.data;
     isOpening.current = true;
+    checks.away();
     dispatch({ type: 'opening', id });
     dispatch({ type: (await openPage(app, change.approveUrl)) ? 'opened' : 'notOpened', id });
     isOpening.current = false;
@@ -152,15 +152,22 @@ function Card() {
   useEffect(() => {
     if (!isAnsweredElsewhere) return;
     const look = () => {
-      if (document.visibilityState === 'visible') void latest.current.check();
+      if (document.visibilityState !== 'visible') {
+        checks.away();
+        return;
+      }
+      checks.back();
+      void latest.current.check();
     };
     document.addEventListener('visibilitychange', look);
     window.addEventListener('focus', look);
+    window.addEventListener('blur', checks.away);
     return () => {
       document.removeEventListener('visibilitychange', look);
       window.removeEventListener('focus', look);
+      window.removeEventListener('blur', checks.away);
     };
-  }, [isAnsweredElsewhere]);
+  }, [isAnsweredElsewhere, checks]);
 
   const actions = { answer, check: () => void check(), review: () => void review() };
   const props = cardProps(state, actions, SITE);

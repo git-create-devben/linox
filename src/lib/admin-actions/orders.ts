@@ -4,6 +4,7 @@
  * functions refuse anything the person who approved the preview did not see.
  */
 import { AdminActionError } from '@/lib/admin-actions/errors';
+import { takePage } from '@/lib/admin-actions/paging';
 import { isOrderLate } from '@/lib/admin-products';
 import {
   notifyOrderMessage,
@@ -88,11 +89,12 @@ const MAX_MESSAGE_BODY = 1000;
 const MAX_ORDER_LINES = 40;
 const STALE_MESSAGE = 'This order changed after the preview. Preview the change again.';
 
+/** An old order may lack a name, whatever the type says. */
 function toSummary(order: LinoxOrder, today: string): OrderSummary {
   return {
     id: order.id,
     orderNumber: order.orderNumber,
-    customerName: order.customerName,
+    customerName: order.customerName ?? '',
     status: order.status,
     total: order.subtotal,
     itemCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
@@ -159,6 +161,8 @@ export async function findOrders(input: {
   status?: OrderStatus;
   late?: boolean;
   limit?: number;
+  /** From 1. */
+  page?: number;
 }): Promise<{ orders: OrderSummary[]; total: number; partial: boolean }> {
   const query = input.query?.trim().toLowerCase() ?? '';
   const orderNumber = query.toUpperCase();
@@ -171,25 +175,24 @@ export async function findOrders(input: {
     : await readPaidOrders();
   const today = lagosDay(new Date());
   const matches = orders
+    .map((order) => toSummary(order, today))
     .filter(
-      (order) =>
-        order.orderNumber.toLowerCase().includes(query) ||
-        (!holdsContactDetails(order.customerName) &&
-          order.customerName.toLowerCase().includes(query))
+      ({ orderNumber: number, customerName }) =>
+        number.toLowerCase().includes(query) ||
+        (!holdsContactDetails(customerName) && customerName.toLowerCase().includes(query))
     )
-    .map((order) => {
-      const summary = toSummary(order, today);
-      return holdsContactDetails(order.customerName)
+    .map((summary) =>
+      holdsContactDetails(summary.customerName)
         ? { ...summary, customerName: HIDDEN_NAME }
-        : summary;
-    })
+        : summary
+    )
     .filter(
       (summary) =>
         (input.status === undefined || summary.status === input.status) &&
         (input.late === undefined || summary.late === input.late)
     );
   return {
-    orders: matches.slice(0, Math.max(1, input.limit ?? DEFAULT_LIMIT)),
+    orders: takePage(matches, input.page, input.limit ?? DEFAULT_LIMIT),
     total: matches.length,
     partial: limitReached,
   };

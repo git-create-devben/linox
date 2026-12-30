@@ -30,6 +30,19 @@ export function showTime(instant: string): string {
 export const count = (amount: number, one: string, many = `${one}s`) =>
   `${amount} ${amount === 1 ? one : many}`;
 
+/** How much of a list is shown, in one line. */
+export function shownWords(
+  { total, first = 1 }: { total: number; first?: number },
+  shown: number,
+  thing: string
+): string {
+  if (shown === 0) return total > 0 ? `No ${thing}s on this page.` : `No ${thing}s to show.`;
+  if (shown >= total) return count(total, thing);
+  return first > 1
+    ? `Showing ${first} to ${first + shown - 1} of ${total} ${thing}s.`
+    : `Showing ${shown} of ${total} ${thing}s.`;
+}
+
 export const stageLabel = (status: OrderStatus) =>
   ORDER_STAGES.find(({ key }) => key === status)?.label ?? status;
 

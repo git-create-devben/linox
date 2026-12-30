@@ -79,6 +79,42 @@ export async function sendAnswer(
   return { status: 'failed', message: NO_REPLY, refresh: false };
 }
 
+/**
+ * One check of a change at a time. The approval page can settle the change while a check is on its
+ * way, so a check from before the person came back never stands in for a new look.
+ */
+export function createCheckQueue() {
+  let running: string | null = null;
+  let latest = 0;
+  let isAway = false;
+  return {
+    /**
+     * Begin a check, or null when one is on its way that will do. Call the function it gives when
+     * the answer is there: false means that a newer check has begun, so this answer is dropped.
+     */
+    start(id: string): (() => boolean) | null {
+      if (running === id) return null;
+      running = id;
+      latest += 1;
+      const own = latest;
+      return () => {
+        if (own !== latest) return false;
+        running = null;
+        return true;
+      };
+    },
+    /** The person may be on the approval page from now on. */
+    away() {
+      isAway = true;
+    },
+    /** Browsers tell of one return more than once, so only the first counts. */
+    back() {
+      if (isAway) running = null;
+      isAway = false;
+    },
+  };
+}
+
 /** Ask how a change stands now. */
 export async function checkChange(
   id: string,

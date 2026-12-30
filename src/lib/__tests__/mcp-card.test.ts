@@ -33,7 +33,7 @@ import { splitCustomerText, toMcpView } from '@/lib/mcp/view-data';
 import type { McpView, ShownOrder } from '@/lib/mcp/view-data';
 import { loadView } from '@/lib/mcp/view-page';
 import type { PhotoCrop } from '@/lib/photo-crop';
-import { checkChange, photoAddress, readView, sendAnswer } from '@/mcp-card/card-calls';
+import { checkChange, createCheckQueue, photoAddress, readView, sendAnswer } from '@/mcp-card/card-calls';
 import { cardProps, INITIAL_CARD, mayBeAnsweredElsewhere, noteToSend, reduceCard } from '@/mcp-card/card-state';
 import type { CardEvent, CardState } from '@/mcp-card/card-state';
 import type { LinoxOrder } from '@/types/orders';
@@ -485,6 +485,26 @@ describe('reading a result', () => {
     });
   });
 
+  it('an old order without a name, email or address does not blank the card', () => {
+    const nameless = { ...fullOrder, customerName: null, email: null, address: null };
+    const { messages: _, email: _e, phone: _p, address: _a, ...before } = nameless;
+    const old = [
+      { kind: 'order', data: nameless },
+      { kind: 'orders', data: { orders: [{ ...summary, customerName: null }], total: 1, partial: false } },
+      { kind: 'proposal', data: proposal({ preview: { type: 'order', before, after: before } as never }) },
+    ] as unknown as McpView[];
+    for (const view of old) {
+      const read = toMcpView(wire(view));
+      expect(read, view.kind).not.toBeNull();
+      // The signed-in page draws the stored values themselves.
+      for (const drawn of [read ?? views[0], view]) {
+        const html = renderToStaticMarkup(createElement(McpViewRenderer, { view: drawn }));
+        expect(html, view.kind).toMatch(/Customer:<\/span> <bdi>Not known/);
+        expect(html, view.kind).not.toMatch(/undefined|null/);
+      }
+    }
+  });
+
   it('draws a change to an old order as the signed-in page does', () => {
     const { messages: _, email: _e, phone: _p, address: _a, ...before } = oldOrder(null);
     const after = { ...before, status: 'delivered', estimatedDelivery: '2027-02-01' };
@@ -540,6 +560,24 @@ describe('reading a result', () => {
     expect(reply.content[0].text).toContain('delivery date not known');
     expect(reply.content[0].text).not.toMatch(/undefined|null|by undefined/);
     expect(toMcpView(reply.structuredContent)).not.toBeNull();
+  });
+
+  it('the tools can tell of an old order without a name or contact details', async () => {
+    const nameless = { ...storedOrder, customerName: null, customerEmail: null, shippingAddress: null };
+    db.docs.set(`orders/${ID}`, nameless);
+    const app = await connect();
+    const calls: [string, Record<string, unknown>][] = [
+      ['find_orders', {}],
+      ['find_orders', { query: 'LNX' }],
+      ['show_order', { order: ID }],
+      ['change_order', { order: ID, estimatedDelivery: '2099-02-01' }],
+    ];
+    for (const [name, args] of calls) {
+      const reply = await call(app, name, args);
+      expect(reply.isError, name).toBeFalsy();
+      expect(toMcpView(reply.structuredContent), name).not.toBeNull();
+    }
+    expect((await call(app, 'find_orders', { query: 'null' })).structuredContent).toMatchObject({ total: 0 });
   });
 
   it('gives null for data it does not know', () => {
@@ -849,6 +887,41 @@ describe('the card', () => {
     const props = cardProps(run([received(done)]), actions, ORIGIN);
     expect(props).not.toHaveProperty('onAction');
     expect(show(run([received(done)]))).not.toContain('<button');
+  });
+});
+
+describe('one check at a time', () => {
+  it('a second look during a check asks nothing', () => {
+    const queue = createCheckQueue();
+    const isLatest = queue.start('p1');
+    expect(queue.start('p1')).toBeNull();
+    expect(isLatest?.()).toBe(true);
+    expect(queue.start('p1')).not.toBeNull();
+  });
+
+  it('a check from before the approval page never swallows the look on coming back', () => {
+    const queue = createCheckQueue();
+    const early = queue.start('p1');
+    queue.away();
+    // The app may answer that the page opened while the person is still there.
+    expect(queue.start('p1')).toBeNull();
+    queue.back();
+    const look = queue.start('p1');
+    expect(look).not.toBeNull();
+    // Browsers tell of one return twice.
+    queue.back();
+    expect(queue.start('p1')).toBeNull();
+    // The early answer may miss what happened there, so it no longer counts.
+    expect(early?.()).toBe(false);
+    expect(look?.()).toBe(true);
+  });
+
+  it('an answer still counts when no newer check has started', () => {
+    const queue = createCheckQueue();
+    const early = queue.start('p1');
+    queue.away();
+    queue.back();
+    expect(early?.()).toBe(true);
   });
 });
 

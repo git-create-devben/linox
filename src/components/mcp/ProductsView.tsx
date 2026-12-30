@@ -1,5 +1,5 @@
 import React from 'react';
-import { count, shopperPrice, stockWords } from '@/components/mcp/view-words';
+import { shopperPrice, shownWords, stockWords } from '@/components/mcp/view-words';
 import { AsOf, Photo, Said, Tag } from '@/components/mcp/ViewParts';
 import type { ProductSummary } from '@/lib/admin-actions/products';
 import { formatMoney } from '@/lib/money';
@@ -50,23 +50,19 @@ export function ProductCard({ product }: { product: ProductSummary }) {
 export function ProductsView({
   products,
   total,
+  first,
   asOf,
 }: {
   products: ProductSummary[];
   total: number;
+  first?: number;
   asOf?: string;
 }) {
   return (
     <>
       <h1 tabIndex={-1}>Products</h1>
       <AsOf time={asOf} />
-      <p>
-        {products.length === 0
-          ? 'No products to show.'
-          : products.length < total
-            ? `Showing ${products.length} of ${total} products.`
-            : count(total, 'product')}
-      </p>
+      <p>{shownWords({ total, first }, products.length, 'product')}</p>
       <ul className="mcpv-grid">
         {products.map((product, i) => (
           <ProductCard key={i} product={product} />

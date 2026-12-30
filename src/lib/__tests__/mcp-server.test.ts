@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetMemoryFirestore } from './helpers/memory-firestore';
 
@@ -6,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   user: {} as Record<string, unknown>,
   firestoreDown: false,
   authDown: false,
+  /** Runs while Firebase is asked whether the person is still an admin. */
+  onAuth: undefined as (() => Promise<void>) | undefined,
 }));
 
 vi.mock('@/lib/firebase-admin', async () => {
@@ -18,6 +21,7 @@ vi.mock('@/lib/firebase-admin', async () => {
     getFirebaseAdminAuth: () => ({
       getUser: async () => {
         if (mocks.authDown) throw new Error('secret-host unreachable');
+        await mocks.onAuth?.();
         return mocks.user;
       },
     }),
@@ -30,6 +34,8 @@ import type { McpScope } from '@/lib/mcp/config';
 import { createCode, exchangeCode, revokeGrant } from '@/lib/mcp/oauth-store';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
 import * as mcpServer from '@/lib/mcp/server';
+import { registerChangeTools } from '@/lib/mcp/tools/change-tools';
+import { registerReadTools } from '@/lib/mcp/tools/read-tools';
 import { quote } from '@/lib/mcp/views';
 import type { LinoxOrder } from '@/types/orders';
 
@@ -193,6 +199,7 @@ beforeEach(() => {
   resetMemoryFirestore();
   mocks.firestoreDown = false;
   mocks.authDown = false;
+  mocks.onAuth = undefined;
   mocks.user = { uid: 'u1', email: 'owner@linox.test', emailVerified: true };
   vi.stubEnv('MCP_ENABLED', 'true');
   vi.stubEnv('APP_URL', ORIGIN);
@@ -487,6 +494,8 @@ describe('inputs', () => {
       ['find_orders', { status: 'pending' }],
       ['find_orders', { includeEmail: true }],
       ['find_orders', { limit: 2.5 }],
+      ['find_orders', { page: 0 }],
+      ['find_products', { page: 1.5 }],
       ['show_order', {}],
       ['show_order', { order: '123456' }],
       ['show_order', { order: 'orders/../users/x' }],
@@ -892,5 +901,233 @@ describe('card support', () => {
     expect((await initialize(token, {})).status).toBe(200);
     expect(grants()[0].uiSupported).toBe(true);
     expect(logged.mock.calls).toEqual([['[LINOX MCP] Saving card support failed:', 'Error']]);
+  });
+});
+
+describe('paging', () => {
+  const at = (i: number) => new Date(Date.parse(STORED) - Math.floor(i / 10) * 60_000).toISOString();
+  const orderId = (i: number) => `ord-${String(i).padStart(20, '0')}`;
+  interface Page {
+    total: number;
+    first?: number;
+    nextPage?: number;
+    orders: { id: string }[];
+    products: { id: string }[];
+  }
+  const page = async (tool: string, args: Record<string, unknown>, token: string) => {
+    const { structuredContent, text } = await call(tool, args, token);
+    return { ...(structuredContent as unknown as Page), text };
+  };
+
+  it('find_orders gives every order once, and says which are shown and what comes next', async () => {
+    for (let i = 0; i < 45; i += 1) put({ id: orderId(i), createdAt: at(i) });
+    const token = await connect();
+    const pages = [];
+    for (const number of [1, 2, 3]) pages.push(await page('find_orders', { page: number }, token));
+    expect(pages.map(({ first, nextPage, total }) => [first, nextPage, total])).toEqual([
+      [1, 2, 45],
+      [21, 3, 45],
+      [41, undefined, 45],
+    ]);
+    expect(pages[1].text).toContain('Showing 21 to 40 of 45 matching orders. Ask for page 3 to see more.');
+    expect(pages[2].text).toContain('Showing 41 to 45 of 45 matching orders.');
+    expect(pages[2].text).not.toMatch(/Ask for page/);
+    expect(new Set(pages.flatMap(({ orders }) => orders.map(({ id }) => id))).size).toBe(45);
+  });
+
+  it('find_products gives every product once', async () => {
+    putShirts(Array.from({ length: 80 }, (_, i) => ({ name: `Piece-${i}`, price: '₦1,000', spriteIndex: i + 1 })));
+    const token = await connect();
+    const pages = [];
+    for (const number of [1, 2]) pages.push(await page('find_products', { query: 'piece-', page: number, limit: 50 }, token));
+    expect(pages.map(({ products }) => products.length)).toEqual([50, 30]);
+    expect(new Set(pages.flatMap(({ products }) => products.map(({ id }) => id))).size).toBe(80);
+    expect(pages[0].text).toContain('Showing 1 to 50 of 80 matching products. Ask for page 2 to see more.');
+  });
+
+  it('a page past the end says so and names the last one', async () => {
+    put();
+    const shown = await page('find_orders', { page: 4 }, await connect());
+    expect(shown).toMatchObject({ total: 1, orders: [] });
+    expect(shown.nextPage).toBeUndefined();
+    expect(shown.text).toContain('There is no page 4. The last page is 1.');
+  });
+});
+
+describe('the checks at the door', () => {
+  it('the admin check and the rate limit run together', async () => {
+    const token = await connect();
+    const counted = () => [...db.docs.keys()].some((key) => key.startsWith('rate_limits/'));
+    expect(counted()).toBe(false);
+    let wasCounted = false;
+    // One after the other, this would wait in vain.
+    mocks.onAuth = async () => {
+      for (let i = 0; i < 50 && !counted(); i += 1) await new Promise((done) => setTimeout(done, 1));
+      wasCounted = counted();
+    };
+    expect((await post(message('ping'), token)).status).toBe(200);
+    expect(wasCounted).toBe(true);
+  });
+
+  it('a connection ended during those checks is refused, and nothing runs for it', async () => {
+    const token = await connect();
+    const build = vi.spyOn(mcpServer, 'buildMcpHandler');
+    mocks.onAuth = async () => void (await revokeGrant(grants()[0].id, 'u1'));
+    expect((await post(message('ping'), token)).status).toBe(401);
+    // Also when it ends while the call is being counted.
+    const other = await connect();
+    mocks.onAuth = undefined;
+    const { id } = grants().filter((grant) => !grant.revokedAt)[0];
+    db.beforeCommit = () => {
+      const path = `mcp_grants/${id}`;
+      db.docs.set(path, { ...(db.docs.get(path) as McpGrant), revokedAt: STORED });
+    };
+    expect((await post(message('ping'), other)).status).toBe(401);
+    expect(build).not.toHaveBeenCalled();
+  });
+});
+
+describe('an app that hangs up', () => {
+  const broken = (token: string, err: Error, signal?: AbortSignal) =>
+    route.POST(
+      new Request(RESOURCE, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: new ReadableStream({ pull: (controller) => controller.error(err) }),
+        duplex: 'half',
+        signal,
+      } as RequestInit)
+    );
+  const reset = () => Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+
+  it('is logged as that, not as a server failure', async () => {
+    const said = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const token = await connect();
+    await broken(token, reset());
+    await broken(token, new DOMException('gone', 'AbortError'));
+    const gone = new AbortController();
+    vi.spyOn(mcpServer, 'buildMcpHandler').mockImplementation(() => async () => {
+      gone.abort();
+      throw gone.signal.reason;
+    });
+    await route.POST(
+      new Request(RESOURCE, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(message('ping')),
+        signal: gone.signal,
+      })
+    );
+    expect(logged).not.toHaveBeenCalled();
+    expect(said.mock.calls).toEqual(
+      Array(3).fill(['[LINOX MCP] MCP request: the caller hung up before it got an answer.'])
+    );
+  });
+
+  it('a connection that the database dropped is still a server failure', async () => {
+    const token = await connect();
+    vi.spyOn(mcpServer, 'buildMcpHandler').mockImplementation(() => async () => {
+      throw reset();
+    });
+    expect((await post(message('ping'), token)).status).toBe(503);
+    expect(logged.mock.calls).toEqual([['[LINOX MCP] MCP request failed:', 'Error', 'ECONNRESET']]);
+  });
+
+  it('a server failure is logged as one even if the app has gone too', async () => {
+    const token = await connect();
+    const gone = new AbortController();
+    vi.spyOn(mcpServer, 'buildMcpHandler').mockImplementation(() => async () => {
+      gone.abort();
+      throw new TypeError('ours');
+    });
+    await route.POST(
+      new Request(RESOURCE, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify(message('ping')),
+        signal: gone.signal,
+      })
+    );
+    expect(logged.mock.calls).toEqual([['[LINOX MCP] MCP request failed:', 'TypeError']]);
+  });
+});
+
+describe('time limits', () => {
+  type Handler = (input: Record<string, unknown>) => Promise<ToolResult>;
+  /** The tools themselves, without the protocol around them. */
+  async function tools(ui = false): Promise<Record<string, Handler>> {
+    await connect();
+    const found: Record<string, Handler> = {};
+    const server = {
+      registerTool: (name: string, _config: unknown, run: Handler) => void (found[name] = run),
+    } as unknown as McpServer;
+    const ctx = { grant: grants()[0], origin: ORIGIN, ui };
+    registerReadTools(server, ctx);
+    registerChangeTools(server, ctx);
+    return found;
+  }
+  const PROPOSAL = '00000000-0000-4000-8000-000000000000';
+  /** What a tool says once the database has gone silent, and how long that took. */
+  async function giveUp(run: Handler, input: Record<string, unknown>) {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    db.hangs = true;
+    const start = Date.now();
+    let took = 0;
+    const answer = run(input).then((result) => {
+      took = Date.now() - start;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const { isError, content, structuredContent } = await answer;
+    vi.useRealTimers();
+    db.hangs = false;
+    expect(isError).toBe(true);
+    expect(structuredContent).toBeUndefined();
+    return { took, text: content[0].text };
+  }
+
+  it('a tool that reads gives up after 40 seconds and warns against older figures', async () => {
+    const all = await tools(true);
+    const calls: [string, Record<string, unknown>][] = [
+      ['store_overview', { days: 7 }],
+      ['find_products', {}],
+      ['find_orders', {}],
+      ['show_order', { order: ID }],
+      ['check_change', { id: PROPOSAL }],
+    ];
+    for (const [name, input] of calls) {
+      const { took, text } = await giveUp(all[name], input);
+      expect(took, name).toBe(40_000);
+      expect(text, name).toMatch(/could not load.*try again.*older figures/i);
+    }
+  });
+
+  it('a tool that prepares gives up after 50 seconds, and nothing was saved', async () => {
+    const all = await tools();
+    const { took, text } = await giveUp(all.change_products, {
+      products: [{ id: 'rail:shirts:1', action: 'update', price: 1 }],
+    });
+    expect(took).toBe(50_000);
+    expect(text).toMatch(/nothing was saved/i);
+  });
+
+  it('a save or cancel that takes too long never says that nothing was saved', async () => {
+    const all = await tools(true);
+    for (const name of ['apply_change', 'cancel_change']) {
+      const { took, text } = await giveUp(all[name], { id: PROPOSAL });
+      expect(took, name).toBe(50_000);
+      expect(text, name).toContain('may have been saved, check before retrying');
+      expect(text, name).not.toMatch(/nothing was/i);
+    }
+  });
+
+  it('leaves no timer behind once a tool has answered', async () => {
+    put();
+    const { find_orders: find } = await tools();
+    const [set, clear] = [vi.spyOn(globalThis, 'setTimeout'), vi.spyOn(globalThis, 'clearTimeout')];
+    expect((await find({ page: 1, limit: 20 })).isError).toBeFalsy();
+    const at = set.mock.calls.findIndex(([, ms]) => ms === 40_000);
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(clear).toHaveBeenCalledWith(set.mock.results[at].value);
   });
 });

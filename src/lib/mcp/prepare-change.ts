@@ -124,7 +124,12 @@ async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<Prepare
   };
 }
 
-const contactOf = ({ email, phone, address }: Contact): Contact => ({ email, phone, address });
+/** An old order may lack an email or address, whatever the types say. */
+const contactOf = ({ email, phone, address }: Contact): Contact => ({
+  email: email ?? '',
+  phone,
+  address: address ?? '',
+});
 
 /**
  * One side of an order preview. Text already on the order may repeat the customer's contact

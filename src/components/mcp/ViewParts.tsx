@@ -28,10 +28,13 @@ export const Said = ({ children }: { children: string }) => (
   </>
 );
 
+/** Old orders may lack a value, or hold null where the types promise text. */
+const orUnknown = (value: string | null) => value || 'Not known';
+
 /** A name can be typed to read like a sentence of the page, so it never stands inside one. */
 export const Customer = ({ name }: { name: string }) => (
   <p>
-    <span className="mcpv-mute">Customer:</span> <Said>{name}</Said>
+    <span className="mcpv-mute">Customer:</span> <Said>{orUnknown(name)}</Said>
   </p>
 );
 
@@ -209,9 +212,9 @@ export function ContactDetails({
   contact: { email: string; phone?: string; address: string };
 }) {
   const facts: [string, string][] = [
-    ['Email', email],
+    ['Email', orUnknown(email)],
     ['Phone', phone || 'None given'],
-    ['Address', address],
+    ['Address', orUnknown(address)],
   ];
   return (
     <dl className="mcpv-facts">

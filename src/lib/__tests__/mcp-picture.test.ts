@@ -125,7 +125,7 @@ const after: OrderPreview = {
   ...preview,
   status: 'out_for_delivery',
   estimatedDelivery: '2027-01-05',
-  timeline: [...preview.timeline, { id: 'n', status: 'out_for_delivery', title: 'Out for delivery', note: 'Ẹ kú àárọ̀. It is on its way → be home.', at: STORED, actor: 'admin' }],
+  timeline: [...preview.timeline, { id: 'n', status: 'out_for_delivery', title: 'Out for Delivery', note: 'Ẹ kú àárọ̀. It is on its way → be home.', at: STORED, actor: 'admin' }],
 };
 const views: Record<string, McpView> = {
   overview: {
@@ -318,10 +318,11 @@ describe('a prepared change', () => {
 
   it('holds the facts of the approval page', () => {
     const change = words(views['change-order']);
-    for (const text of ['Out for delivery', '5 Jan 2027', 'GIG Logistics', 'Paid for but out of stock', 'The customer will be emailed', 'be home', 'history is on the LINØX page', 'Good to know']) {
+    for (const text of ['Out for Delivery', '5 Jan 2027', 'GIG Logistics', 'Paid for but out of stock', 'The customer will be emailed', 'Note: added, on the LINØX page', 'history is on the LINØX page', 'Good to know']) {
       expect(change).toContain(text);
     }
-    expect(words(views['change-message'])).toContain('because of the rain');
+    expect(words(views['change-message'])).toContain('Message: added, on the LINØX page');
+    expect(words(views['change-message'])).toContain('Estimated delivery: 2027-01-05');
     expect(words(views['change-offline-order'])).toContain('Total: ₦40,000');
     expect(words(views['change-offline-order'])).toContain('are on the LINØX page');
     expect(words(views['change-products'])).toContain('shares this price');
@@ -347,6 +348,23 @@ describe('a prepared change', () => {
     const drawn = words(proposal({ preview: { type: 'order', before: preview, after: { ...after, carrier: 'Musa 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' } } }));
     expect(drawn).not.toMatch(/0?8099998888/);
     expect(drawn).toContain('Carrier tracking: Hidden: contact details');
+  });
+
+  it('never draws the text of a message or note, whatever it is given', () => {
+    const typed = 'Leave it with the tailor';
+    const noted = { ...after, timeline: after.timeline.map((event) => ({ ...event, title: typed, note: typed })) };
+    for (const status of ['pending', 'applied', 'cancelled'] as const) {
+      for (const preview of [
+        { type: 'message', before: noted, after: { ...noted, timeline: [...noted.timeline, { ...noted.timeline[1], id: 'new' }] }, title: typed, body: typed },
+        { type: 'order', before: { ...after, timeline: [] }, after: noted },
+      ] satisfies ProposalView['preview'][]) {
+        const drawn = words(proposal({ status, preview }));
+        expect(drawn, status).not.toContain(typed);
+        expect(drawn, status).toContain('Out for Delivery');
+        expect(drawn, status).toContain(status === 'pending' ? 'Note: added, on the LINØX page' : 'Note: added. The LINØX page of the order has it once it is saved.');
+      }
+    }
+    expect(JSON.stringify([words(views['change-message']), words(views['change-order'])])).not.toMatch(/because of the rain|About your order|be home/);
   });
 
   it('checks each note once more before it is drawn', () => {
@@ -648,7 +666,8 @@ describe('in an answer', () => {
       expect(words(view)).not.toMatch(PRIVATE);
       expect(options).toMatchObject({ site: ORIGIN });
     }
-    expect(words(drawn.mock.calls[0][0])).toContain('Pictures never show contact details');
+    expect(words(drawn.mock.calls[0][0])).toContain('Message: added, on the LINØX page');
+    expect(words(drawn.mock.calls[1][0])).toContain('Pictures never show contact details');
     drawn.mockClear();
     await call('change_order', { order: ID, status: 'shipped', statusNote: 'Coming to Marina Road today', carrier: 'Musa 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' });
     expect(words(drawn.mock.calls[0][0])).not.toMatch(PRIVATE);

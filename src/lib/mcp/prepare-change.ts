@@ -22,11 +22,10 @@ import {
   isHidden,
   keepName,
   keepReference,
-  keepText,
   mentionsContact,
 } from '@/lib/mcp/contact-details';
 import type { Contact } from '@/lib/mcp/contact-details';
-import { keepDiff, keepItems, keepOrders, keptEmailLines } from '@/lib/mcp/kept-form';
+import { keepDiff, keepItems, keepOrders, KEPT_MESSAGE, keptEmailLines } from '@/lib/mcp/kept-form';
 import type { Change, OrderPreview, ProposalView } from '@/lib/mcp/proposals';
 import { quote } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
@@ -47,7 +46,7 @@ export interface PreparedChange {
   notes: string[];
   /** For the history: what was asked for, with no customer text. */
   summary: string;
-  /** The same preview for keeping: no contact details, even in new text. */
+  /** The same preview for keeping: no contact details, and no text of a message or note. */
   kept: KeptPreview;
 }
 
@@ -251,8 +250,7 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
         type: 'message',
         before: keptBefore,
         after: keptAfter,
-        title: keepText(title, contact),
-        body: keepText(body, contact),
+        ...KEPT_MESSAGE,
         ...emailText,
       },
       notes: keepNotes(notes),
@@ -306,12 +304,12 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
   assertContactKeptApart(input, contact);
   const { customerName, items, total } = order;
   const preview = { type: 'offline-order' as const, customerName, items, total };
-  const notesOn = (note: string | undefined) => [
+  const notesOn = (note: string) => [
     'The order will be recorded as already paid. Stock will not be reduced.',
     'The customer will not be emailed.',
     `${contact.phone ? 'The email, phone and address were given' : 'The email and address were given, but no phone'}. They stay out of the chat, so check them before approving.`,
     `Delivery by ${order.estimatedDelivery}.`,
-    `Note the customer sees on the order: ${quote(note)}`,
+    `Note the customer sees on the order: ${note}`,
     ...(input.discountNaira ? [`Discount taken off: ${formatMoney(input.discountNaira)}.`] : []),
   ];
   return {
@@ -319,16 +317,15 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
     emailsCustomer: false,
     preview,
     actionLabel: 'Log paid order',
-    notes: notesOn(input.initialNote),
+    notes: notesOn(quote(input.initialNote)),
     summary: `Log paid order: ${formatMoney(total)}.`,
-    // The check above refuses whole contact details. Here a part of the address goes too.
     kept: {
       preview: {
         ...preview,
         customerName: keepName(customerName, contact),
         items: keepItems(items, contact),
       },
-      notes: keepNotes(notesOn(input.initialNote && keepText(input.initialNote, contact))),
+      notes: keepNotes(notesOn('on the LINØX page.')),
     },
   };
 }

@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, resetMemoryFirestore } from './helpers/memory-firestore';
 
@@ -17,6 +19,7 @@ vi.mock('@/lib/studio-asset-storage', () => ({ deleteProductAssets: vi.fn() }));
 
 import { revalidatePath } from 'next/cache';
 import { POST } from '@/app/api/mcp/route';
+import { McpViewRenderer } from '@/components/mcp/McpViewRenderer';
 import { sendEmail } from '@/lib/email/send-email';
 import { HOMEPAGE_DOC_PATH } from '@/lib/homepage-store';
 import { listActivity } from '@/lib/mcp/activity';
@@ -1169,14 +1172,62 @@ describe('what is kept', () => {
     expect(after).toMatchObject({ carrier: now, trackingNumber: now, trackingUrl: was });
   });
 
-  it('a part of the address in a note or message is not kept', async () => {
-    put({ shippingAddress: '12 Marina Road, Lekki, Lagos' });
+  it('no text of a message or note is kept, and what is left says that it was added', async () => {
+    const typed = 'Leave it with the tailor';
+    put({
+      shippingAddress: '15 Palm Grove, Lagos',
+      timeline: [{ id: 'e1', status: 'confirmed', title: typed, note: typed, at: STORED, actor: 'admin' }],
+    });
     const app = await connect();
-    const { id, text } = await call(app, 'message_customer', { order: ID, body: 'The rider is coming to 12 Marina Road, Lekki today.' });
-    expect(text).toContain('12 Marina Road, Lekki today');
-    await applyProposal({ id, uid: 'u1', via: 'page', origin: ORIGIN });
-    const kept = JSON.stringify([...db.docs].filter(([path]) => /^mcp_(activity|proposals)\//.test(path)));
-    expect(kept).not.toContain('Marina');
+    const settle: ((id: string) => Promise<unknown>)[] = [page, (id) => cancelProposal(id, 'u1')];
+    for (const end of settle) {
+      for (const [tool, args] of [
+        ['message_customer', { title: typed, body: typed }],
+        ['change_order', { status: 'preparing', statusNote: typed }],
+      ] as const) {
+        put({ timeline: [{ id: 'e1', status: 'confirmed', title: typed, note: typed, at: STORED, actor: 'admin' }] });
+        const { id } = await call(app, tool, { order: ID, ...args });
+        await end(id);
+        const shown = await getProposal(id, 'u1');
+        const html = renderToStaticMarkup(
+          createElement(McpViewRenderer, { view: { kind: 'proposal', data: shown!.view, result: shown!.result } })
+        );
+        expect(html).toContain('Order Confirmed');
+        expect(html).toContain('Note: on the LINØX page of the order.');
+        expect(html).toContain(
+          tool === 'message_customer'
+            ? 'The LINØX page of the order has this text once it is saved.'
+            : 'Note: added. The LINØX page of the order has it once it is saved.'
+        );
+        expect(html).not.toMatch(/undefined|null|<bdi><\/bdi>/);
+      }
+    }
+    const { id } = await call(app, 'log_order', { ...OFFLINE, note: typed });
+    expect(JSON.stringify((proposal(id) as { kept: unknown }).kept)).not.toContain(typed);
+    await page(id);
+    for (const [path, value] of db.docs) {
+      if (/^mcp_(activity|proposals)\//.test(path)) expect(JSON.stringify(value), path).not.toContain(typed);
+    }
+  });
+
+  it('until then the person and the app see every text in full', async () => {
+    const [title, body, note] = ['Small delay', 'We come to\n\n1 Marina Road.', 'Handed to Musa at Palm Grove'];
+    const app = await connect({ ui: true });
+    for (const [tool, args, said] of [
+      ['message_customer', { title, body }, [title, '1 Marina Road.']],
+      ['change_order', { status: 'preparing', statusNote: note }, [note]],
+      ['log_order', { ...OFFLINE, note }, [note]],
+    ] as const) {
+      const { id, text, data, meta } = await call(app, tool, tool === 'log_order' ? args : { order: ID, ...args });
+      const shown = await getProposal(id, 'u1');
+      const html = renderToStaticMarkup(
+        createElement(McpViewRenderer, { view: { kind: 'proposal', data: shown!.view } })
+      );
+      for (const part of said) {
+        for (const place of [text, JSON.stringify(data), html]) expect(place, tool).toContain(part);
+      }
+      expect(meta, tool).toBeDefined();
+    }
   });
 
   it('the history entry is stored together with the claim', async () => {

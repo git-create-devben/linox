@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ProductSummary } from '@/lib/admin-actions/products';
 import {
   HIDDEN_TEXT,
   holdsAnyContact,
-  keepItemName,
+  keepCarrier,
   keepName,
   keepReference,
   keepText,
 } from '@/lib/mcp/contact-details';
 import { logFailure } from '@/lib/mcp/http';
+import { keepDiff } from '@/lib/mcp/kept-form';
 
 describe('holdsAnyContact', () => {
   it('counts a phone number that only begins like a date, an order number or an amount', () => {
@@ -121,88 +123,69 @@ describe('what pictures and the history keep', () => {
   const ada = { email: 'ada@example.test', phone: '08031234567', address: '12 Marina Road, Lekki, Lagos' };
   const at = (address: string) => ({ ...ada, address });
 
-  it('hides a part of the address that names a house or a street', () => {
-    for (const text of [
-      'The rider is coming to 12 Marina Road, Lekki today.',
-      'Left at 12, MARINA  road.',
-      'He waits on Marina Rd',
-      'No. 12 Marina-Road',
-      '12 Marina, by the gate',
-    ]) {
-      expect(keepText(text, ada), text).toBe(HIDDEN_TEXT);
-    }
-    const cases: [string, string][] = [
-      ['12 Marina Road Lekki Lagos', 'Come to 12 Marina Road'],
-      ['12 Marina Road Lekki Lagos', 'Come to Marina Road'],
-      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'At flat 4'],
-      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'At Rose House'],
-      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'On Oba Akran Avenue'],
-      ['No 5, Admiralty Way, Lekki', 'Near Admiralty Way'],
-      ['12 Marina, Lagos', 'He waits on Marina'],
-      ['12, Marina, Lagos', 'He waits on Marina'],
-      ['Opposite Shoprite, Ikeja', 'He is opposite Shoprite'],
-    ];
-    for (const [address, text] of cases) expect(keepText(text, at(address)), text).toBe(HIDDEN_TEXT);
-  });
+  const ODEKU = '15 Adeola Odeku Street, Victoria Island, Lagos';
 
-  it('one distinctive word of the address is enough', () => {
-    const odeku = '15 Adeola Odeku Street, Victoria Island, Lagos';
+  it('hides a courier value that shares one word with the address', () => {
     const cases: [string, string][] = [
-      [odeku, 'The rider waits at Adeola Odeku, Victoria Island.'],
-      [odeku, 'Near ODÈKU Street'],
-      ['12 Marina Road', 'He waits on Marina'],
-      ['12 Marina Road Lekki Lagos', 'He waits on Marina'],
-      ['Plot 1415 Adetokunbo Ademola Street, Wuse 2, Abuja', 'On Adetokunbo Ademola'],
-      ['Silverbird Galleria, Ahmadu Bello Way', 'At Silverbird Galleria'],
-      ['Silverbird Galleria, Ahmadu Bello Way', 'On Ahmadu Bello'],
-      ['Room 12, Moremi Hall, Unilag', 'At Moremi Hall'],
-      ['Room 12, Moremi Hall, Unilag', 'Room 12 is locked'],
-      ['Rose House, Adeola Odeku, Victoria Island, Lagos', 'At Odeku'],
-      ['12 Allen Avenue, Ikeja', 'Come to 12 Allen'],
-      ['Block 7, Unity Estate, Lagos', 'At block 7'],
-      ['Block 7, Unity Estate, Lagos', 'At Unity Estate'],
-      ['12 Lagos Street, Yaba', 'On Lagos Street'],
-      ['3 Ola Ayo, Yaba', 'By Ola Ayo'],
-      ['Flat 3, Adeola Odeku', 'By Adeola Odeku'],
+      ['12 Marina Road, Lekki, Lagos', 'Lagos Courier'],
+      ['12 Marina Road, Lekki, Lagos', 'He waits on MARINA'],
+      ['15 Palm Grove, Lagos', 'At Palm Grove'],
+      ['3, 1st Avenue, Festac', '1st Avenue'],
+      ['Suite 4, Second Floor, Adeola Odeku', 'Adeola Odeku'],
+      [ODEKU, 'Near ODÈKU'],
+      ['7b Ọba Akran Ave', 'Oba express'],
+      ['12 Marina Road', '12Marina'],
+      ['12 Marina Road', 'https://track.test/m%61rina'],
+      ['12 Ola, Yaba', '12 Ola'],
+      ['12 Ng, Yaba', '12, ng'],
     ];
     for (const [address, text] of cases) {
-      expect(keepText(text, at(address)), `${address}: ${text}`).toBe(HIDDEN_TEXT);
+      expect(keepCarrier(text, at(address)), `${address}: ${text}`).toBe(HIDDEN_TEXT);
       expect(keepReference(text, at(address)), `${address}: ${text}`).toBe(HIDDEN_TEXT);
     }
-    const plain: [string, string][] = [
-      [odeku, 'Rider near Victoria Island'],
-      [odeku, 'Your order is on the street, close to you.'],
-      ['12 Allen Avenue, Ikeja, Lagos', 'Rider in Ikeja, Lagos'],
-      ['12 Allen Avenue Ikeja Lagos', 'Rider in Ikeja, Lagos'],
-      ['12 Allen Avenue, Lekki Phase 1, Lagos State, Nigeria', 'Rider in Lekki Phase 1, Lagos State'],
-      ['Block 7, Unity Estate, Lagos', 'Out for delivery today. Please keep your phone on.'],
-      ['5 Black Market Road, Aba', 'The black shirt was sent to the market today.'],
-    ];
-    for (const [address, text] of plain) expect(keepText(text, at(address)), `${address}: ${text}`).toBe(text);
-  });
-
-  it('a name that shares a word with the address stays, but not a way to the door', () => {
-    const odeku = at('15 Adeola Odeku Street, Victoria Island, Lagos');
-    expect(keepName('Adeola Odeku', odeku)).toBe('Adeola Odeku');
-    expect(keepItemName('Marina Tee', ada)).toBe('Marina Tee');
-    expect(keepName('Ada, 15 Adeola Odeku', odeku)).not.toContain('Odeku');
-    expect(keepItemName('To Marina Road', ada)).toBe(HIDDEN_TEXT);
-    expect(keepItemName('Ask 08099998888', ada)).toBe(HIDDEN_TEXT);
-  });
-
-  it('leaves a town, a state or an ordinary note alone', () => {
-    for (const text of [
-      'Out for delivery in Lagos.',
-      'The rider is in Lekki, Lagos.',
-      'It is on the road.',
-      '12 pieces, packed in one box.',
-      'Arrives 2026-12-29.',
+    for (const [address, text] of [
+      ['12 Marina Road, Lekki, Lagos', 'GIG Logistics'],
+      ['12 Marina Road, Lekki, Lagos', 'https://track.test/12'],
+      ['12 Ng, Yaba', 'ng 12'],
+      ['', 'Any courier'],
     ]) {
-      expect(keepText(text, ada), text).toBe(text);
+      expect(keepCarrier(text, at(address)), `${address}: ${text}`).toBe(text);
+      expect(keepReference(text, at(address)), `${address}: ${text}`).toBe(text);
     }
+  });
+
+  it('a name may share words with the address, but not the house number and the next word', () => {
+    const odeku = at(ODEKU);
+    for (const name of ['Adeola Odeku', 'Victoria Lagos']) expect(keepName(name, odeku)).toBe(name);
+    for (const name of ['Marina Tee', 'To Marina Road', '12 Tees', 'Lagos Tee']) expect(keepText(name, ada)).toBe(name);
+    for (const name of ['Ada, 15 Adeola', 'Ada 15, ADÉOLA', 'Ada 15Adeola', ODEKU]) {
+      expect(keepName(name, odeku), name).not.toBe(name);
+      expect(keepText(name, odeku), name).toBe(HIDDEN_TEXT);
+    }
+    expect(keepText('Ask 08099998888', ada)).toBe(HIDDEN_TEXT);
     expect(keepText('Arrives in Lagos', at('Lagos'))).toBe('Arrives in Lagos');
-    expect(keepText('Arrives in Lagos', at('Ikeja, 101241 Lagos'))).toBe('Arrives in Lagos');
-    expect(keepText('Any note', at(''))).toBe('Any note');
+  });
+
+  it('a hidden name on either side takes the id and photo from both', () => {
+    const id = 'studio:adm-shirts-chi-example-test-ab12';
+    const product = (name: string): ProductSummary => ({
+      id, name, places: ['Shirts'], price: 1, discountPct: 0, sizes: ['M'], soldOut: false, hidden: false,
+      imageUrl: '/site/chi-example-test-x.webp', crop: { sheet: '/site/chi-example-test-s.webp', index: 1 },
+    });
+    for (const [was, now, named] of [
+      ['chi@example.test', 'Plain Tee', 'Plain Tee'],
+      ['Plain Tee', 'chi@example.test', 'Plain Tee'],
+      ['Plain Tee', 'Plain Tee', 'chi@example.test'],
+    ]) {
+      const { places: _places, ...rest } = product(named);
+      const diff = { ...rest, linked: false, fingerprint: 'f', before: product(was), after: product(now) };
+      const kept = keepDiff(diff);
+      expect(JSON.stringify(kept)).not.toMatch(/chi.example/);
+      expect([kept.id, kept.before.id, kept.after?.id]).toEqual(['', '', '']);
+      expect(keepDiff(kept)).toEqual(kept);
+    }
+    const plain = { ...product('Tee'), linked: false, fingerprint: 'f', before: product('Tee'), after: null };
+    expect(keepDiff(plain)).toEqual(plain);
   });
 
   it('hides any whole mobile number and contact link in a tracking number or link', () => {

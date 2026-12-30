@@ -1,6 +1,7 @@
 /**
  * What a picture says, as plain data. A picture may be forwarded or kept by anyone, so it never
- * holds an email, phone or address, and it says in words what it leaves out.
+ * holds an email, phone or address, nor the text of a message or note about an order. It says in
+ * words what it leaves out.
  */
 import {
   count,
@@ -25,13 +26,13 @@ import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
 import {
   contactOf,
   isHidden,
-  keepItemName,
+  keepCarrier,
   keepName,
   keepReference,
   keepText,
   NOBODY,
 } from '@/lib/mcp/contact-details';
-import { keepDiff, keepOrders, keepProduct, keptEmailLines } from '@/lib/mcp/kept-form';
+import { keepDiff, keepOrders, keepProduct, KEPT_MESSAGE, keptEmailLines } from '@/lib/mcp/kept-form';
 import type { PhotoRef } from '@/lib/mcp/picture-photos';
 import type { OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import type { McpView, ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
@@ -216,7 +217,7 @@ class Composer {
       type: 'entry',
       photo: this.photo(item),
       blocks: [
-        strong(keepItemName(item.name, contact)),
+        strong(keepText(item.name, contact)),
         ...when(item.size, fact('Size', keepText(item.size ?? '', contact))),
         ...when(item.category, fact('Category', keepText(item.category ?? '', contact))),
         line(`${item.quantity} × ${formatMoney(item.price)}`),
@@ -235,7 +236,7 @@ class Composer {
         lines: [
           ...shortage
             .slice(0, this.most)
-            .map(({ name, pieces }) => `${keepItemName(name, contact)}: ${count(pieces, 'piece')}`),
+            .map(({ name, pieces }) => `${keepText(name, contact)}: ${count(pieces, 'piece')}`),
           ...(left > 0 ? [`and ${left} more`] : []),
         ],
       },
@@ -260,7 +261,7 @@ class Composer {
       heading('Items'),
       ...this.items(order.items, contact),
       heading('Courier'),
-      ...when(carrier, fact('Courier', keepText(carrier ?? '', contact))),
+      ...when(carrier, fact('Courier', keepCarrier(carrier ?? '', contact))),
       ...when(
         trackingNumber,
         fact('Tracking number', keepReference(trackingNumber ?? '', contact))
@@ -317,7 +318,7 @@ class Composer {
         ),
         ...this.some(added, ({ title, note }) => ({
           type: 'entry',
-          blocks: [strong(title), ...when(note, line(note ?? ''))],
+          blocks: [strong(title), ...when(note, line(isPending ? 'Note: added, on the LINØX page' : (note ?? '')))],
         }))
       ),
       mute('The order’s history is on the LINØX page.'),
@@ -350,15 +351,16 @@ class Composer {
         return this.orderChange(before, after, isPending, when(emailsCustomer, emailHeading, email));
       }
       case 'message': {
-        const { title, body, emailDelivery } = preview;
+        const { emailDelivery } = preview;
         const [before, after] = keepOrders(preview.before, preview.after);
         return this.orderChange(before, after, isPending, [
           emailsCustomer ? emailHeading : heading('Message on the customer’s order page'),
           {
             type: 'entry',
             blocks: [
-              strong(keepText(title)),
-              line(keepText(body)),
+              ...(isPending
+                ? [strong('Message: added, on the LINØX page')]
+                : [strong(KEPT_MESSAGE.title), line(KEPT_MESSAGE.body)]),
               ...when(emailsCustomer && emailDelivery, line(emailDelivery ?? '')),
             ],
           },
@@ -388,7 +390,7 @@ class Composer {
             error ?? (unsure ? 'Not confirmed as saved. Check the LINØX page.' : 'Not saved');
           return {
             type: 'entry',
-            blocks: [strong(keepItemName(name)), line(ok ? 'Saved' : keepText(problem))],
+            blocks: [strong(keepText(name)), line(ok ? 'Saved' : keepText(problem))],
           };
         },
         (left) => {

@@ -1,6 +1,6 @@
 /** Keeps a customer's email, phone and address out of previews and history. */
 import { HIDDEN_NAME, holdsContactDetails, plainText } from '@/lib/admin-actions/orders';
-import { givesAwayAddress, joinWords } from '@/lib/mcp/address-match';
+import { joinWords, namesDoor, sharesWord } from '@/lib/mcp/address-match';
 
 export interface Contact {
   email: string;
@@ -127,8 +127,8 @@ function holdsOwnNumber(text: string, contact: Contact): boolean {
   return phone.length === MIN_MOBILE_DIGITS && digits(text).includes(phone);
 }
 
-/** Any email, whole phone number or contact link, and this customer's details, even in part. */
-function holdsReachable(text: string, contact: Contact, isName = false): boolean {
+/** Any email, whole phone number or contact link, and this customer's own details. */
+function holdsReachable(text: string, contact: Contact): boolean {
   const plain = decoded(text);
   return (
     /\S\s*@\s*\S/.test(plain) ||
@@ -139,25 +139,25 @@ function holdsReachable(text: string, contact: Contact, isName = false): boolean
     plain.split(/[/?&=#]/).some((piece) => MOBILE_RE.test(piece)) ||
     mentionsContact(plain, contact) ||
     holdsOwnNumber(plain, contact) ||
-    givesAwayAddress(plain, contact.address, isName)
+    namesDoor(plain, contact.address)
   );
 }
 
-/** Any text that people type. */
+/** Names, sizes and other short texts. They may share a word with the address. */
 export const keepText = (text: string, contact = NOBODY) =>
   holdsReachable(text, contact) || holdsAnyContact(text) ? HIDDEN_TEXT : text;
 
-/** The name of a product, which may share a word with the address. */
-export const keepItemName = (name: string, contact = NOBODY) =>
-  holdsReachable(name, contact, true) || holdsAnyContact(name) ? HIDDEN_TEXT : name;
+/** Anything typed as a courier may say where the parcel goes, so one word of the address hides it. */
+export const keepCarrier = (text: string, contact = NOBODY) =>
+  sharesWord(decoded(text), contact.address) ? HIDDEN_TEXT : keepText(text, contact);
 
 /** Tracking numbers and links, and our own sentences around checked text: they hold long numbers. */
 export const keepReference = (text: string, contact = NOBODY) =>
-  holdsReachable(text, contact) ? HIDDEN_TEXT : text;
+  sharesWord(decoded(text), contact.address) || holdsReachable(text, contact) ? HIDDEN_TEXT : text;
 
 /** The name of a customer, who may live in a street of the same name. */
 export const keepName = (name: string, contact = NOBODY) =>
-  holdsReachable(name, contact, true) || holdsContactDetails(name) ? HIDDEN_NAME : name;
+  holdsReachable(name, contact) || holdsContactDetails(name) ? HIDDEN_NAME : name;
 
 /** In an id or a file name, other letters and digits may follow a number directly. */
 const MOBILE_IN_PATH_RE = /(?<!\d)(?:(?:00)?234[-_. ]?0?|0)[-_. ]?[789](?:[-_. ]?\d){9}/;

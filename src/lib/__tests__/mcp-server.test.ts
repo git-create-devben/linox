@@ -559,7 +559,12 @@ describe('orders', () => {
     const token = await connect();
     const byId = await call('show_order', { order: ID }, token);
     const byNumber = await call('show_order', { order: 'lnx-2612-123456' }, token);
-    expect(byNumber).toEqual(byId);
+    // The same but for the moment of reading.
+    const { structuredContent } = byId;
+    expect(byNumber).toEqual({
+      ...byId,
+      structuredContent: { ...structuredContent, asOf: expect.any(String) },
+    });
     expect(byId.structuredContent).toMatchObject({
       kind: 'order',
       order: { id: ID, total: 40000, items: [{ name: 'Tee', quantity: 2, price: 20000 }] },

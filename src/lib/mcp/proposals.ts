@@ -164,11 +164,16 @@ export function isSensitive(
 const statusOf = (record: ProposalRecord): ProposalStatus =>
   record.status === 'pending' && Date.now() >= record.expiresAt ? 'expired' : record.status;
 
-const toView = (record: ProposalRecord): ProposalView => ({
-  ...record.view,
-  status: statusOf(record),
-  expiresAt: new Date(record.expiresAt).toISOString(),
-});
+function toView(record: ProposalRecord): ProposalView {
+  const status = statusOf(record);
+  return {
+    ...record.view,
+    // Nobody can approve it now, so it is shown as it would be kept, without contact details.
+    ...(status === 'expired' ? record.kept : null),
+    status,
+    expiresAt: new Date(record.expiresAt).toISOString(),
+  };
+}
 
 /** What is known about an approval that was already given, or null if there was none. */
 function resultOf(id: string, record: ProposalRecord): ResultView | null {

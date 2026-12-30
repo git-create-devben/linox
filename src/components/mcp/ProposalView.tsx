@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Shortage } from '@/components/mcp/OrderView';
-import { ResultItems } from '@/components/mcp/ResultView';
+import { CheckAgain, ResultItems } from '@/components/mcp/ResultView';
 import {
   count,
   createGate,
@@ -56,7 +56,7 @@ export interface Recheck {
 export interface Review {
   open: () => void;
   isOpened: boolean;
-  /** The page's address, set when the app would not open it. */
+  /** The page's address, set when it is not known whether the app opened it. */
   address?: string;
 }
 
@@ -366,22 +366,15 @@ export function ProposalView({
       <Banner
         words={
           isUnchecked && recheck
-            ? uncheckedWords(recheck.busy)
+            ? uncheckedWords(recheck.busy, review !== undefined)
             : proposalWords(proposal, result, isTimeUp)
         }
         focusRef={banner}
       >
-        {recheck && <p role="alert">{recheck.problem}</p>}
-        {recheck && (result?.saving || isTimeUp || recheck.isOffered) && (
-          <button
-            type="button"
-            className="mcpv-btn"
-            aria-disabled={recheck.busy}
-            onClick={() => !recheck.busy && recheck.run()}
-          >
-            {recheck.busy ? 'Checking…' : 'Check again'}
-          </button>
-        )}
+        <CheckAgain
+          recheck={recheck}
+          isOffered={Boolean(result?.saving || isTimeUp || recheck?.isOffered)}
+        />
       </Banner>
       {result && <ResultItems items={result.items} />}
       <Preview
@@ -414,18 +407,18 @@ export function ProposalView({
               {review && <p>A person must approve this on LINØX, signed in as an admin.</p>}
               {review?.address && (
                 <p>
-                  This app did not open the page. Copy this address into your browser:{' '}
+                  If the page did not open, copy this address into your browser:{' '}
                   <strong>{review.address}</strong>
                 </p>
               )}
               <p>Only save this if you asked for it.</p>
               <div className="mcpv-actions">
                 {review ? (
+                  // Never locked: it only opens a page, and that page asks the server itself.
                   <button
                     type="button"
                     className="mcpv-btn mcpv-btn--primary"
-                    aria-disabled={isLocked}
-                    onClick={() => !isLocked && review.open()}
+                    onClick={review.open}
                   >
                     Review and approve on LINØX
                   </button>

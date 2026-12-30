@@ -1,6 +1,6 @@
 import React from 'react';
 import { count, shopperPrice, stockWords } from '@/components/mcp/view-words';
-import { Photo, Said, Tag } from '@/components/mcp/ViewParts';
+import { AsOf, Photo, Said, Tag } from '@/components/mcp/ViewParts';
 import type { ProductSummary } from '@/lib/admin-actions/products';
 import { formatMoney } from '@/lib/money';
 
@@ -47,10 +47,19 @@ export function ProductCard({ product }: { product: ProductSummary }) {
   );
 }
 
-export function ProductsView({ products, total }: { products: ProductSummary[]; total: number }) {
+export function ProductsView({
+  products,
+  total,
+  asOf,
+}: {
+  products: ProductSummary[];
+  total: number;
+  asOf?: string;
+}) {
   return (
     <>
       <h1 tabIndex={-1}>Products</h1>
+      <AsOf time={asOf} />
       <p>
         {products.length === 0
           ? 'No products to show.'

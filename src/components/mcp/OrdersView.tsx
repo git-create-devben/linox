@@ -1,6 +1,6 @@
 import React from 'react';
-import { count, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
-import { Customer, Tag } from '@/components/mcp/ViewParts';
+import { count, deliveryWords, showTime, stageLabel } from '@/components/mcp/view-words';
+import { AsOf, Customer, Tag } from '@/components/mcp/ViewParts';
 import type { OrderSummary } from '@/lib/admin-actions/orders';
 import { formatMoney } from '@/lib/money';
 
@@ -8,14 +8,17 @@ export function OrdersView({
   orders,
   total,
   partial,
+  asOf,
 }: {
   orders: OrderSummary[];
   total: number;
   partial: boolean;
+  asOf?: string;
 }) {
   return (
     <>
       <h1 tabIndex={-1}>Orders</h1>
+      <AsOf time={asOf} />
       <p>
         {orders.length === 0
           ? 'No orders to show.'
@@ -43,7 +46,7 @@ export function OrdersView({
               <strong>{formatMoney(order.total)}</strong>, {count(order.itemCount, 'piece')}
             </p>
             <p className="mcpv-mute">
-              Ordered {showTime(order.createdAt)}. Delivery by {showDay(order.estimatedDelivery)}.
+              Ordered {showTime(order.createdAt)}. {deliveryWords(order)}.
             </p>
           </li>
         ))}

@@ -21,7 +21,8 @@ export const cardMeta = (ctx: McpContext): { ui?: { resourceUri: string } } =>
 
 export function registerCard(server: McpServer, { origin }: McpContext): void {
   const ui: McpUiResourceMeta = {
-    // Photos from the site, and nothing else: no connections, no frames, no permissions.
+    // Files from the site only, and no connections, frames or permissions. Apps read
+    // `resourceDomains` as images, scripts, styles, fonts and media alike; the card loads photos.
     csp: { resourceDomains: [origin], connectDomains: [], frameDomains: [] },
     prefersBorder: false,
   };

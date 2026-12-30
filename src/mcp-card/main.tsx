@@ -8,12 +8,13 @@ import { McpViewRenderer } from '@/components/mcp/McpViewRenderer';
 import type { OnAction } from '@/components/mcp/ProposalView';
 import { GIVE_UP_AFTER_MS } from '@/lib/mcp/approval-answer';
 import { checkChange, readView, sendAnswer } from '@/mcp-card/card-calls';
-import type { CallTool, ProposalCard } from '@/mcp-card/card-calls';
+import type { CallTool } from '@/mcp-card/card-calls';
 import {
   cardProps,
+  changeId,
   INITIAL_CARD,
   mayBeAnsweredElsewhere,
-  outcomeNote,
+  noteToSend,
   reduceCard,
 } from '@/mcp-card/card-state';
 import './card.css';
@@ -26,16 +27,16 @@ const UNSURE_LINK_MS = 5_000;
 const SITE = String(JSON.parse(document.getElementById('linox-site')?.textContent ?? '""'));
 
 /** Tell the AI what became of the change, if the app takes such notes. Nothing depends on it. */
-async function tellAi(app: App, { data, result }: ProposalCard): Promise<void> {
+async function tellAi(app: App, text: string): Promise<void> {
   if (!app.getHostCapabilities()?.updateModelContext) return;
   try {
-    const text = outcomeNote(data.actionLabel, data, result);
     await app.updateModelContext({ content: [{ type: 'text', text }] });
   } catch {
     // The chat goes on without it.
   }
 }
 
+/** False when the app refused or gave no answer. Then the page may be open or not. */
 async function openPage(app: App, url: string): Promise<boolean> {
   const timeout = app.getHostCapabilities()?.openLinks ? GIVE_UP_AFTER_MS : UNSURE_LINK_MS;
   try {
@@ -72,22 +73,18 @@ function Card() {
     return app.callServerTool({ name, arguments: args }, limits);
   };
 
+  const checkId = changeId(state.view);
   const check = async () => {
-    if (!app || !change || checking.current === change.data.id) return;
-    const { id } = change.data;
-    checking.current = id;
-    dispatch({ type: 'checking', id });
-    const outcome = await checkChange(id, call, SITE);
-    if (checking.current === id) checking.current = null;
-    if ('problem' in outcome) {
-      dispatch({ type: 'checkFailed', id, problem: outcome.problem });
-      return;
-    }
-    dispatch({ type: 'checked', view: outcome.view });
-    // Approved or refused on the page that this card opened.
-    if (isAnsweredElsewhere && outcome.view.data.status !== 'pending') {
-      void tellAi(app, outcome.view);
-    }
+    if (!app || !checkId || checking.current === checkId) return;
+    checking.current = checkId;
+    dispatch({ type: 'checking', id: checkId });
+    const outcome = await checkChange(checkId, call, SITE);
+    if (checking.current === checkId) checking.current = null;
+    dispatch(
+      'problem' in outcome
+        ? { type: 'checkFailed', id: checkId, problem: outcome.problem }
+        : { type: 'checked', view: outcome.view }
+    );
   };
 
   const answer: OnAction = async (decision) => {
@@ -97,15 +94,15 @@ function Card() {
       if (outcome.refresh) void check();
       throw new Error(outcome.message);
     }
-    const { result } = outcome;
-    dispatch({ type: 'answered', result });
-    void tellAi(app, { ...change, data: { ...change.data, status: result.status }, result });
+    dispatch({ type: 'answered', result: outcome.result });
   };
 
   const review = async () => {
     if (!app || !change?.approveUrl || isOpening.current) return;
+    const { id } = change.data;
     isOpening.current = true;
-    dispatch({ type: (await openPage(app, change.approveUrl)) ? 'opened' : 'refused' });
+    dispatch({ type: 'opening', id });
+    dispatch({ type: (await openPage(app, change.approveUrl)) ? 'opened' : 'notOpened', id });
     isOpening.current = false;
   };
 
@@ -135,6 +132,21 @@ function Card() {
   useEffect(() => {
     if (app && isNeeded) void latest.current.check();
   }, [app, isNeeded, state.turn]);
+
+  // An app may answer only once the person is back, when the moment to look has passed.
+  const isOpened = state.review === 'opened';
+  useEffect(() => {
+    if (isOpened) void latest.current.check();
+  }, [isOpened]);
+
+  const note = noteToSend(state);
+  const outcome = note?.outcome;
+  const text = note?.text;
+  useEffect(() => {
+    if (!app || !outcome || !text) return;
+    dispatch({ type: 'told', outcome });
+    void tellAi(app, text);
+  }, [app, outcome, text]);
 
   // Back from the approval page, the card shows what happened there.
   useEffect(() => {

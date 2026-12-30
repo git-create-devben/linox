@@ -75,7 +75,8 @@ export interface OrderTimelineEvent {
   title: string;
   note?: string;
   at: string;
-  actor: 'system' | 'admin' | 'carrier';
+  /** Always written. Optional for those who read it, since an old order may lack it. */
+  actor?: 'system' | 'admin' | 'carrier';
 }
 
 export interface OrderMessage {

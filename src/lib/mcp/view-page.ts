@@ -50,8 +50,9 @@ async function loadOverview(part: string | undefined): Promise<LoadedView> {
   const asked = part !== undefined && /^\d{1,2}$/.test(part) ? Number(part) : 0;
   const isUsable = asked >= 1 && asked <= MAX_DAYS;
   const days = isUsable ? asked : DEFAULT_DAYS;
+  const asOf = new Date().toISOString();
   return {
-    view: { kind: 'overview', data: capOverview(await getStoreOverview({ days })) },
+    view: { kind: 'overview', data: capOverview(await getStoreOverview({ days })), asOf },
     notes:
       isUsable || part === undefined
         ? []
@@ -63,22 +64,24 @@ async function loadOverview(part: string | undefined): Promise<LoadedView> {
 export async function loadView(kind: ViewKind, parts: string[]): Promise<LoadedView | null> {
   const asked = [...new Set(parts.map(decode))];
   const ids = asked.slice(0, MAX_LINK_IDS);
+  // Taken before the reading, so that it never claims more than is known.
+  const asOf = new Date().toISOString();
   switch (kind) {
     case 'overview':
       return loadOverview(asked[0]);
     case 'products': {
       const data = ids.length ? await findProducts({ ids }) : { products: [], total: 0 };
-      return { view: { kind, data }, notes: describeGaps('product', asked, data.products) };
+      return { view: { kind, data, asOf }, notes: describeGaps('product', asked, data.products) };
     }
     case 'orders': {
       const data = ids.length
         ? await findOrders({ ids })
         : { orders: [], total: 0, partial: false };
-      return { view: { kind, data }, notes: describeGaps('order', asked, data.orders) };
+      return { view: { kind, data, asOf }, notes: describeGaps('order', asked, data.orders) };
     }
     case 'order': {
       const order = asked.length === 1 ? await getOrderDetail(asked[0]) : null;
-      return order && { view: { kind, data: capOrder(order) }, notes: [] };
+      return order && { view: { kind, data: capOrder(order), asOf }, notes: [] };
     }
   }
 }

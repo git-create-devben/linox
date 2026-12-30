@@ -35,13 +35,13 @@ export interface McpViewProps {
 function Shown({ view, contact, clientName, onAction, recheck, review }: McpViewProps) {
   switch (view.kind) {
     case 'overview':
-      return <OverviewView overview={view.data} />;
+      return <OverviewView overview={view.data} asOf={view.asOf} />;
     case 'products':
-      return <ProductsView {...view.data} />;
+      return <ProductsView {...view.data} asOf={view.asOf} />;
     case 'orders':
-      return <OrdersView {...view.data} />;
+      return <OrdersView {...view.data} asOf={view.asOf} />;
     case 'order':
-      return <OrderView order={view.data} />;
+      return <OrderView order={view.data} asOf={view.asOf} />;
     case 'proposal':
       return (
         <ProposalView
@@ -57,7 +57,7 @@ function Shown({ view, contact, clientName, onAction, recheck, review }: McpView
         />
       );
     case 'result':
-      return <ResultView result={view.data} />;
+      return <ResultView result={view.data} recheck={recheck} />;
   }
 }
 

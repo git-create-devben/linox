@@ -1,8 +1,8 @@
 /** What the card shows, step by step. Plain code, so every step can be tested. */
 import type { McpViewProps } from '@/components/mcp/McpViewRenderer';
 import type { OnAction } from '@/components/mcp/ProposalView';
-import { proposalWords } from '@/components/mcp/view-words';
-import type { ProposalView, ResultView } from '@/lib/mcp/proposals';
+import { proposalWords, resultWords } from '@/components/mcp/view-words';
+import type { ResultView } from '@/lib/mcp/proposals';
 import type { McpView } from '@/lib/mcp/view-data';
 import { photoAddress } from '@/mcp-card/card-calls';
 import type { ProposalCard } from '@/mcp-card/card-calls';
@@ -19,8 +19,10 @@ export interface CardState {
   /** Counts the tool results, so that each one is checked. */
   turn: number;
   check: { isNeeded: boolean; isBusy: boolean; hasFailed: boolean; problem: string };
-  /** The approval page: not opened, opened, or not opened because the app would not do it. */
-  review: 'closed' | 'opened' | 'refused';
+  /** The approval page. `notOpened` also covers an app that gave no answer, so it may be open. */
+  review: 'closed' | 'opening' | 'opened' | 'notOpened';
+  /** The last outcome that the AI knows of, from the tool's result or from this card. */
+  told: string | null;
 }
 
 export type CardEvent =
@@ -32,8 +34,8 @@ export type CardEvent =
   | { type: 'checked'; view: ProposalCard }
   | { type: 'checkFailed'; id: string; problem: string }
   | { type: 'answered'; result: ResultView }
-  | { type: 'opened' }
-  | { type: 'refused' };
+  | { type: 'opening' | 'opened' | 'notOpened'; id: string }
+  | { type: 'told'; outcome: string };
 
 const NO_CHECK = { isNeeded: false, isBusy: false, hasFailed: false, problem: '' };
 
@@ -43,6 +45,7 @@ export const INITIAL_CARD: CardState = {
   turn: 0,
   check: NO_CHECK,
   review: 'closed',
+  told: null,
 };
 
 const isPending = (view: McpView | null): view is ProposalCard =>
@@ -54,6 +57,19 @@ const isOlder = (next: ProposalCard, shown: ProposalCard) => {
   const [from, to] = [STEP[shown.data.status], STEP[next.data.status]];
   return to < from || (from === 2 && shown.result != null && next.result == null);
 };
+
+/** The change that a check can be about: a prepared one, or one that was still being saved. */
+export function changeId(view: McpView | null): string | null {
+  if (view?.kind === 'proposal') return view.data.id;
+  return view?.kind === 'result' && view.data.saving ? view.data.proposalId : null;
+}
+
+/** How a change ended, or stands after an answer. Null while it waits for one. */
+function outcomeOf(view: McpView | null): string | null {
+  if (view?.kind === 'result') return resultWords(view.data).title;
+  if (view?.kind !== 'proposal' || view.data.status === 'pending') return null;
+  return proposalWords(view.data, view.result ?? null).title;
+}
 
 export function reduceCard(state: CardState, event: CardEvent): CardState {
   const { view } = state;
@@ -68,6 +84,7 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
         turn: state.turn + 1,
         check: { ...NO_CHECK, isNeeded: isOpen, isBusy: isOpen },
         review: 'closed',
+        told: outcomeOf(event.view),
       };
     }
     case 'silent':
@@ -75,16 +92,21 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
     case 'stopped':
       return view ? state : { ...state, notice: STOPPED };
     case 'checking':
-      return shown?.data.id === event.id
+      return changeId(view) === event.id
         ? { ...state, check: { ...state.check, isBusy: true, problem: '' } }
         : state;
     case 'checked':
-      if (shown?.data.id !== event.view.data.id) return state;
-      return { ...state, view: isOlder(event.view, shown) ? shown : event.view, check: NO_CHECK };
+      if (changeId(view) !== event.view.data.id) return state;
+      return {
+        ...state,
+        // A result that was still saving gives way to the change itself, which holds its outcome.
+        view: shown && isOlder(event.view, shown) ? shown : event.view,
+        check: NO_CHECK,
+      };
     case 'checkFailed':
-      if (shown?.data.id !== event.id) return state;
+      if (changeId(view) !== event.id) return state;
       // Once the outcome is known, a failed check has nothing left to say.
-      return STEP[shown.data.status] === 2
+      return shown && STEP[shown.data.status] === 2
         ? { ...state, check: NO_CHECK }
         : { ...state, check: { ...state.check, isBusy: false, hasFailed: true, problem: event.problem } };
     case 'answered': {
@@ -93,13 +115,16 @@ export function reduceCard(state: CardState, event: CardEvent): CardState {
       const next = { ...shown, data: { ...shown.data, status: result.status }, result };
       return isOlder(next, shown) ? state : { ...state, view: next, check: NO_CHECK };
     }
+    case 'opening':
     case 'opened':
-    case 'refused':
-      return { ...state, review: event.type };
+    case 'notOpened':
+      return shown?.data.id === event.id ? { ...state, review: event.type } : state;
+    case 'told':
+      return { ...state, told: event.outcome };
   }
 }
 
-/** Has the approval page been offered, so that the change may be answered there at any moment? */
+/** From the press on, the change may be answered on the LINØX page at any moment. */
 export const mayBeAnsweredElsewhere = ({ view, review }: CardState) =>
   isPending(view) && review !== 'closed';
 
@@ -121,35 +146,42 @@ export function cardProps(
   const { view, check, review } = state;
   if (!view) return null;
   const shared = { view, photoAddress: (address: string) => photoAddress(address, site) };
-  if (view.kind !== 'proposal') return shared;
+  if (changeId(view) === null) return shared;
+  const recheck = {
+    run: actions.check,
+    busy: check.isBusy,
+    isNeeded: check.isNeeded,
+    // It stays while a new try is on its way, so that the button does not jump away.
+    isOffered: mayBeAnsweredElsewhere(state) || check.hasFailed,
+    problem: check.problem,
+  };
+  if (view.kind !== 'proposal') return { ...shared, recheck };
   return {
     ...shared,
     onAction: actions.answer,
-    recheck: {
-      run: actions.check,
-      busy: check.isBusy,
-      isNeeded: check.isNeeded,
-      // It stays while a new try is on its way, so that the button does not jump away.
-      isOffered: mayBeAnsweredElsewhere(state) || check.hasFailed,
-      problem: check.problem,
-    },
+    recheck,
     ...(view.data.sensitive
       ? {
           review: {
             open: actions.review,
             isOpened: review === 'opened',
-            address: review === 'refused' ? view.approveUrl : undefined,
+            address: review === 'notOpened' ? view.approveUrl : undefined,
           },
         }
       : {}),
   };
 }
 
-/** One line for the AI. The result's own summary can hold names, so it stays out. */
-export function outcomeNote(
-  actionLabel: string,
-  proposal: Pick<ProposalView, 'status' | 'expiresAt'>,
-  result: ResultView | null | undefined
-): string {
-  return `LINØX card: “${actionLabel}”. Outcome: ${proposalWords(proposal, result ?? null).title}.`;
+/**
+ * What the AI does not know yet about the change on this card, or null. Any new outcome counts,
+ * whoever caused it. The result's own summary can hold names, so it stays out.
+ */
+export function noteToSend({ view, told }: CardState): { outcome: string; text: string } | null {
+  const outcome = outcomeOf(view);
+  if (view?.kind !== 'proposal' || outcome === null || outcome === told) return null;
+  const { id, actionLabel } = view.data;
+  return {
+    outcome,
+    text: `LINØX card: change ${id} (“${actionLabel}”). Outcome: ${outcome}. This says nothing about any other change.`,
+  };
 }

@@ -60,7 +60,11 @@ const count = (amount: number, one: string, many = `${one}s`) =>
   `${amount} ${amount === 1 ? one : many}`;
 const stageLabel = (status: OrderStatus) =>
   ORDER_STAGES.find((stage) => stage.key === status)?.label ?? status;
-const lagos = (instant: string) => lagosDateTime(new Date(instant));
+/** An old order may lack a time, which must not stop the rest from being told. */
+const lagos = (instant: string) =>
+  Number.isNaN(Date.parse(instant)) ? 'unknown time' : lagosDateTime(new Date(instant));
+/** Taken before the store is read, so that a card never claims to be newer than its data. */
+const now = () => new Date().toISOString();
 /** Join the parts that apply. */
 const list = (parts: (string | false | undefined)[], joiner = ', ') =>
   parts.filter(Boolean).join(joiner);
@@ -107,7 +111,7 @@ const describeOrder = (order: Omit<OrderSummary, 'customerName'>) =>
     formatMoney(order.total),
     count(order.itemCount, 'piece'),
     `ordered ${lagos(order.createdAt)}`,
-    `delivery by ${order.estimatedDelivery}`,
+    order.estimatedDelivery ? `delivery by ${order.estimatedDelivery}` : 'delivery date not known',
     order.late && 'LATE',
   ]);
 
@@ -144,7 +148,7 @@ const describeOrderDetail = (order: OrderFacts) =>
       `History (Lagos time):${order.timeline.length ? '' : ' none'}`,
       ...order.timeline.map(
         (event) =>
-          `- ${list([lagos(event.at), stageLabel(event.status), quote(event.title), event.note && quote(event.note), `by ${event.actor}`])}`
+          `- ${list([lagos(event.at), stageLabel(event.status), quote(event.title), event.note && quote(event.note), event.actor && `by ${event.actor}`])}`
       ),
       `Messages to the customer:${order.messages.length ? '' : ' none'}`,
       ...order.messages.map(
@@ -176,8 +180,9 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'store_overview', async (input: z.infer<typeof overviewInput>) => {
+      const asOf = now();
       const data = capOverview(await getStoreOverview(input));
-      return toolResult(ctx, { kind: 'overview', data }, describeOverview(data));
+      return toolResult(ctx, { kind: 'overview', data, asOf }, describeOverview(data));
     })
   );
 
@@ -192,12 +197,13 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'find_products', async (input: z.infer<typeof productsInput>) => {
+      const asOf = now();
       const data = await findProducts(input);
       const text = [
         found(data.products.length, data.total, 'product'),
         ...data.products.map(describeProduct),
       ].join('\n');
-      return toolResult(ctx, { kind: 'products', data }, text);
+      return toolResult(ctx, { kind: 'products', data, asOf }, text);
     })
   );
 
@@ -212,6 +218,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'find_orders', async (input: z.infer<typeof ordersInput>) => {
+      const asOf = now();
       const data = await findOrders(input);
       const text = list(
         [
@@ -221,7 +228,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
         ],
         '\n'
       );
-      return toolResult(ctx, { kind: 'orders', data }, text);
+      return toolResult(ctx, { kind: 'orders', data, asOf }, text);
     })
   );
 
@@ -237,8 +244,9 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
       _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'show_order', async (input: z.infer<typeof orderInput>) => {
+      const asOf = now();
       const data = await loadOrder(input.order);
-      return toolResult(ctx, { kind: 'order', data }, describeOrderDetail(data));
+      return toolResult(ctx, { kind: 'order', data, asOf }, describeOrderDetail(data));
     })
   );
 }

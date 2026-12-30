@@ -3,6 +3,7 @@
  * MCP server reads it. Runs before dev, build, lint and test. Any problem stops it with an error.
  */
 import { randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,8 +15,40 @@ const ENTRY = `import '@/mcp-card/main';`;
 /** `cardHtml` in card-resource.ts puts the address of the site here. */
 const SITE_PLACE = '"__LINOX_SITE__"';
 
-/** Packages that belong to the server or the store. Sent to an app, they could give things away. */
-const NOT_ALLOWED = /node_modules\/(next|firebase[\w-]*|@firebase|@google-cloud)\//;
+/** All that may be in the page. Every app can read it, so code of the server stays out. */
+const ALLOWED_FILES = [
+  'src/mcp-card/',
+  'src/components/mcp/',
+  'src/styles/mcp-views.css',
+  'src/lib/email/order-email-templates.ts',
+  'src/lib/lagos-time.ts',
+  'src/lib/mcp/approval-answer.ts',
+  'src/lib/mcp/view-data.ts',
+  'src/lib/money.ts',
+  'src/lib/photo-crop.ts',
+  'src/types/orders.ts',
+];
+const ALLOWED_PACKAGES = [
+  '@modelcontextprotocol/client',
+  '@modelcontextprotocol/core',
+  '@modelcontextprotocol/ext-apps',
+  'react',
+  'react-dom',
+  'scheduler',
+  'zod',
+];
+const ENTRY_NAME = 'card-entry.tsx';
+/** React looks for `process.emit`, which browsers lack. Any other use would read settings. */
+const PROCESS = /\bprocess\b(?!\.emit\b|=="object")/;
+
+/** @param {string} file */
+function isAllowed(file) {
+  if (file === ENTRY_NAME) return true;
+  const [, name] = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file) ?? [];
+  return name === undefined
+    ? ALLOWED_FILES.some((known) => (known.endsWith('/') ? file.startsWith(known) : file === known))
+    : ALLOWED_PACKAGES.includes(name);
+}
 
 /**
  * Bundle some code, the card's own by default, into one HTML page.
@@ -24,7 +57,7 @@ const NOT_ALLOWED = /node_modules\/(next|firebase[\w-]*|@firebase|@google-cloud)
  */
 export async function buildCard(source = ENTRY) {
   const { outputFiles, metafile, warnings } = await build({
-    stdin: { contents: source, resolveDir: ROOT, sourcefile: 'card-entry.tsx', loader: 'tsx' },
+    stdin: { contents: source, resolveDir: ROOT, sourcefile: ENTRY_NAME, loader: 'tsx' },
     absWorkingDir: ROOT,
     tsconfig: path.join(ROOT, 'tsconfig.json'),
     outdir: 'card',
@@ -41,9 +74,11 @@ export async function buildCard(source = ENTRY) {
     define: { 'process.env.NODE_ENV': '"production"' },
     logLevel: 'silent',
   });
-  const inputs = Object.keys(metafile.inputs);
-  // esbuild marks a Node module that a package turns off for browsers as "(disabled)".
-  const wrong = inputs.filter((file) => NOT_ALLOWED.test(file) || file.startsWith('(disabled)'));
+  // Files that were read but left nothing in the page do not count.
+  const used = Object.values(metafile.outputs).flatMap(({ inputs }) =>
+    Object.keys(inputs).filter((file) => inputs[file].bytesInOutput > 0)
+  );
+  const wrong = used.filter((file) => !isAllowed(file));
   if (wrong.length > 0) throw new Error(`The card may not hold ${wrong.join(', ')}`);
   if (warnings.length > 0) {
     throw new Error(`The card has warnings: ${warnings.map(({ text }) => text).join('; ')}`);
@@ -51,7 +86,7 @@ export async function buildCard(source = ENTRY) {
 
   const read = (ending) => outputFiles.find((file) => file.path.endsWith(ending))?.text.trim() ?? '';
   const code = read('.js');
-  if (code.includes('process.env')) throw new Error('The card may not read process.env');
+  if (PROCESS.test(code)) throw new Error('The card may not read process.env');
 
   // Written so that they mean the same in code but do not end the element they stand in.
   const script = code.replace(/<\/(?=script)/gi, '<\\/').replaceAll('<!--', '\\x3c!--');
@@ -68,10 +103,11 @@ export async function buildCard(source = ENTRY) {
   ].join('\n');
 }
 
+/** @returns {Promise<string>} */
 async function writeCard() {
   const html = await buildCard();
   const content = `// Made by scripts/build-mcp-card.mjs. Do not edit.\nexport const CARD_PAGE: string =\n  ${JSON.stringify(html)};\n`;
-  if ((await readFile(OUTPUT, 'utf8').catch(() => '')) === content) return;
+  if ((await readFile(OUTPUT, 'utf8').catch(() => '')) === content) return html;
   // Lint and test may run at the same time, and neither may see half a file.
   const draft = `${OUTPUT}.${randomUUID()}.tmp`;
   try {
@@ -80,6 +116,16 @@ async function writeCard() {
   } finally {
     await rm(draft, { force: true });
   }
+  return html;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await writeCard();
+// Node gives the path as it was typed, which may lead through a link.
+const [, started] = process.argv;
+if (
+  started &&
+  existsSync(started) &&
+  realpathSync(started) === realpathSync(fileURLToPath(import.meta.url))
+) {
+  const html = await writeCard();
+  console.log(`The card is ready: ${Math.ceil(Buffer.byteLength(html) / 1024)} KB.`);
+}

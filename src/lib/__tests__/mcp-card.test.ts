@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -29,9 +31,10 @@ import { applyProposal } from '@/lib/mcp/proposals';
 import type { OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import { splitCustomerText, toMcpView } from '@/lib/mcp/view-data';
 import type { McpView, ShownOrder } from '@/lib/mcp/view-data';
+import { loadView } from '@/lib/mcp/view-page';
 import type { PhotoCrop } from '@/lib/photo-crop';
 import { checkChange, photoAddress, readView, sendAnswer } from '@/mcp-card/card-calls';
-import { cardProps, INITIAL_CARD, outcomeNote, reduceCard } from '@/mcp-card/card-state';
+import { cardProps, INITIAL_CARD, mayBeAnsweredElsewhere, noteToSend, reduceCard } from '@/mcp-card/card-state';
 import type { CardEvent, CardState } from '@/mcp-card/card-state';
 import type { LinoxOrder } from '@/types/orders';
 
@@ -231,7 +234,14 @@ describe('the bundle', () => {
       `import { getFirestore } from 'firebase-admin/firestore'; console.log(getFirestore);`,
       `import { readFileSync } from 'node:fs'; console.log(readFileSync);`,
       `import crypto from 'crypto'; console.log(crypto);`,
+      `import { McpServer } from '@modelcontextprotocol/server'; console.log(McpServer);`,
+      `import { createMcpHandler } from 'mcp-handler'; console.log(createMcpHandler);`,
+      `import { getProposal } from '@/lib/mcp/proposals'; console.log(getProposal);`,
+      `import { addDays } from '@/lib/orders-store'; console.log(addDays);`,
+      `import { sendEmail } from '@/lib/email/send-email'; console.log(sendEmail);`,
       `console.log(process.env.SESSION_SECRET);`,
+      `const { env } = process; console.log(env.SESSION_SECRET);`,
+      `console.log(globalThis.process?.env);`,
       `import '@/no/such/file';`,
       `const broken = ;`,
     ]) {
@@ -262,7 +272,7 @@ describe('the resource', () => {
     expect(text).toContain(`<script type="application/json" id="linox-site">"${ORIGIN}"</script>`);
   });
 
-  it('the card may load images only from the LINØX address', async () => {
+  it('the card may load files only from the LINØX address, and connect to nothing', async () => {
     const app = await connect();
     const ui = {
       csp: { resourceDomains: [ORIGIN], connectDomains: [], frameDomains: [] },
@@ -404,10 +414,11 @@ describe('reading a result', () => {
         days: 7, sales: 1, paidOrders: 2, byStage, late: 3, lowStock: [product], soldOut: 4, stuckJobs: 5,
         partial: true, lowStockTotal: 21, leftOut: ['x'],
       },
+      asOf: STORED,
     },
-    { kind: 'products', data: { products: [product], total: 9 } },
-    { kind: 'orders', data: { orders: [summary, { ...summary, id: 'ord-2', customerName: 'Chi' }], total: 2, partial: true } },
-    { kind: 'order', data: fullOrder },
+    { kind: 'products', data: { products: [product], total: 9 }, asOf: STORED },
+    { kind: 'orders', data: { orders: [summary, { ...summary, id: 'ord-2', customerName: 'Chi' }], total: 2, partial: true }, asOf: STORED },
+    { kind: 'order', data: fullOrder, asOf: STORED },
     ...previews.map((preview): McpView => ({ kind: 'proposal', data: proposal({ preview }) })),
     { ...sensitive, result },
     { kind: 'result', data: result },
@@ -446,6 +457,89 @@ describe('reading a result', () => {
     expect(shown).toMatchObject({
       data: { customerName: 'Ada Obi', address: '1 Marina Road', items: [{ id: 'rail-shirts-1-M-BLACK', size: 'M' }, { id: 'rw-2-L-RED' }] },
     });
+  });
+
+  /** Stored orders are passed on as they are, so an old one can lack fields or hold null. */
+  const oldOrder = (gone: null | undefined) => ({
+    ...fullOrder,
+    items: [{ ...item, category: gone, imageUrl: gone, crop: undefined }],
+    timeline: [{ ...fullOrder.timeline[0], note: gone, actor: gone }],
+    messages: [{ ...fullOrder.messages[0], sender: gone, kind: gone, readByCustomer: gone }],
+    phone: gone, carrier: gone, trackingNumber: gone, trackingUrl: gone, stockShortage: gone,
+    previousEstimatedDelivery: gone, estimatedDelivery: gone, deliveryExtended: gone, trackingMode: gone,
+    createdAt: gone, updatedAt: gone,
+  });
+
+  it('draws an old order that lacks fields, and says what is not known', () => {
+    for (const gone of [null, undefined]) {
+      const view = toMcpView(wire({ kind: 'order', data: oldOrder(gone) } as unknown as McpView));
+      expect(view, String(gone)).not.toBeNull();
+      const html = renderToStaticMarkup(createElement(McpViewRenderer, { view: view ?? views[0] }));
+      expect(html).toContain('Delivery date not known');
+      expect(html).toContain('unknown time');
+      expect(html).not.toMatch(/undefined|null|, by |Delayed|Delivery by/);
+    }
+    const strange = { ...fullOrder, timeline: [{ ...fullOrder.timeline[0], actor: 'robot' }] };
+    expect(toMcpView(wire({ kind: 'order', data: strange } as unknown as McpView))).toMatchObject({
+      data: { timeline: [{ title: 't', actor: undefined }] },
+    });
+  });
+
+  it('draws a change to an old order as the signed-in page does', () => {
+    const { messages: _, email: _e, phone: _p, address: _a, ...before } = oldOrder(null);
+    const after = { ...before, status: 'delivered', estimatedDelivery: '2027-02-01' };
+    const view = toMcpView(
+      wire({ kind: 'proposal', data: proposal({ preview: { type: 'order', before, after } as never }) })
+    );
+    const html = renderToStaticMarkup(createElement(McpViewRenderer, { view: view ?? views[0] }));
+    expect(html).toMatch(/Not known.*1 Feb 2027/);
+    expect(html).not.toMatch(/undefined|null/);
+  });
+
+  it('never fills in what a person approves or relies on', () => {
+    const order = wire(views[3]).order as object;
+    for (const field of ['id', 'orderNumber', 'status', 'total', 'itemCount', 'late']) {
+      expect(toMcpView({ ...wire(views[3]), order: { ...order, [field]: null } }), field).toBeNull();
+    }
+    for (const field of ['id', 'status', 'sensitive', 'emailsCustomer', 'expiresAt', 'actionLabel', 'notes']) {
+      expect(toMcpView({ ...wire(ordinary), [field]: null }), field).toBeNull();
+    }
+    for (const field of ['price', 'discountPct', 'soldOut', 'hidden', 'name']) {
+      const diffs = [{ id: 'x', name: 'x', linked: false, before: product, after: { ...product, [field]: null }, fingerprint: 'f' }];
+      expect(toMcpView({ ...wire(ordinary), preview: { type: 'products', diffs } }), field).toBeNull();
+    }
+  });
+
+  it('says when the store data was read, in the card and on the signed-in page', async () => {
+    const app = await connect();
+    const calls: [string, Record<string, unknown>, Parameters<typeof loadView>][] = [
+      ['store_overview', {}, ['overview', []]],
+      ['find_products', {}, ['products', ['rail:shirts:1']]],
+      ['find_orders', {}, ['orders', [ID]]],
+      ['show_order', { order: ID }, ['order', [ID]]],
+    ];
+    for (const [name, args, link] of calls) {
+      const inCard = toMcpView((await call(app, name, args)).structuredContent);
+      const onPage = (await loadView(...link))?.view;
+      for (const view of [inCard, onPage]) {
+        expect(view, name).toMatchObject({ asOf: NOW.toISOString() });
+        const html = renderToStaticMarkup(createElement(McpViewRenderer, { view: view ?? views[4] }));
+        expect(html, name).toContain('As of 29 Dec 2026, 11:00, Lagos time.');
+      }
+    }
+    const { asOf: _, ...older } = wire(views[1]);
+    const view = toMcpView(older);
+    expect(renderToStaticMarkup(createElement(McpViewRenderer, { view: view ?? views[4] }))).not.toContain('As of');
+  });
+
+  it('the tools can tell of an old order that lacks its dates', async () => {
+    const { createdAt: _, estimatedDelivery: _e, updatedAt: _u, ...old } = storedOrder;
+    db.docs.set(`orders/${ID}`, { ...old, timeline: [{ id: 'e1', status: 'confirmed', title: 'Confirmed' }] });
+    const reply = await call(await connect(), 'show_order', { order: ID });
+    expect(reply.isError).toBeFalsy();
+    expect(reply.content[0].text).toContain('delivery date not known');
+    expect(reply.content[0].text).not.toMatch(/undefined|null|by undefined/);
+    expect(toMcpView(reply.structuredContent)).not.toBeNull();
   });
 
   it('gives null for data it does not know', () => {
@@ -562,12 +656,6 @@ describe('answering from the card', () => {
     }
     expect(await checkChange('p1', refusal('It was not found. (PROPOSAL_NOT_FOUND)'), ORIGIN)).toEqual({ problem: 'It was not found.' });
   });
-
-  it('tells the AI the action and the outcome, and nothing a customer wrote', () => {
-    expect(outcomeNote('Save price', { status: 'applied', expiresAt: '' }, null)).toBe('LINØX card: “Save price”. Outcome: Saved.');
-    const said = outcomeNote('Log paid order', { status: 'applied', expiresAt: '' }, { ...result, summary: 'Ada Obi', items: [] });
-    expect(said).not.toContain('Ada');
-  });
 });
 
 describe('the card', () => {
@@ -610,6 +698,7 @@ describe('the card', () => {
     const failed = run([{ type: 'checkFailed', id: 'p1', problem: 'LINØX did not answer.' }], fresh);
     expect(show(failed)).toContain('LINØX did not answer.');
     expect(buttons(show(failed))).toEqual(['Check again', 'Save price (off)', 'Don’t save (off)']);
+    expect(show(failed)).toContain('the buttons do not work yet');
     const again = run([{ type: 'checking', id: 'p1' }], failed);
     expect(buttons(show(again))).toContain('Checking… (off)');
     expect(buttons(show(run([checked(ordinary)], again)))).toEqual(['Save price', 'Don’t save']);
@@ -623,7 +712,7 @@ describe('the card', () => {
   it('a sensitive change has a way to LINØX and never a save button', () => {
     const states: CardState[] = [];
     const events: CardEvent[] = [
-      received(sensitive), checked(sensitive), { type: 'opened' }, { type: 'refused' },
+      received(sensitive), checked(sensitive), { type: 'opened', id: 'p1' }, { type: 'notOpened', id: 'p1' },
       { type: 'checking', id: 'p1' }, { type: 'checkFailed', id: 'p1', problem: 'No.' }, checked(sensitive),
     ];
     events.reduce((state, event) => {
@@ -638,7 +727,91 @@ describe('the card', () => {
     // Once opened, it may be answered there at any moment.
     expect(buttons(show(states[2]))).toEqual(['Check again', 'Review and approve on LINØX', 'Don’t save']);
     expect(show(states[2])).not.toContain(APPROVE);
+    // No answer from the app is no refusal, so the words are true in both cases.
     expect(show(states[3])).toContain(APPROVE);
+    expect(show(states[3])).toContain('If the page did not open, copy this address');
+    expect(show(states[3])).not.toMatch(/did not open the page/);
+  });
+
+  it('the way to LINØX works before the check, during it and after it failed', () => {
+    const fresh = run([received(sensitive)]);
+    const failed = run([{ type: 'checkFailed', id: 'p1', problem: 'No.' }], fresh);
+    expect(buttons(show(fresh))).toEqual(['Review and approve on LINØX', 'Don’t save (off)']);
+    expect(buttons(show(failed))).toEqual(['Check again', 'Review and approve on LINØX', 'Don’t save (off)']);
+    for (const state of [fresh, failed]) {
+      expect(show(state)).toMatch(/LINØX page/);
+      expect(show(state)).not.toMatch(/the buttons (work as soon|do not work)/i);
+    }
+    for (const status of ['applied', 'applying', 'cancelled', 'expired', 'failed'] as const) {
+      expect(buttons(show(run([checked(settled(sensitive, status))], fresh)))).not.toContain('Review and approve on LINØX');
+    }
+  });
+
+  it('may be answered elsewhere from the press on, not only once the app has replied', () => {
+    const ready = run([received(sensitive), checked(sensitive)]);
+    expect(mayBeAnsweredElsewhere(ready)).toBe(false);
+    const pressed = run([{ type: 'opening', id: 'p1' }], ready);
+    expect(mayBeAnsweredElsewhere(pressed)).toBe(true);
+    expect(show(pressed)).not.toContain(APPROVE);
+    for (const type of ['opened', 'notOpened'] as const) {
+      expect(mayBeAnsweredElsewhere(run([{ type, id: 'p1' }], pressed))).toBe(true);
+      expect(run([{ type, id: 'p2' }], pressed)).toEqual(pressed);
+    }
+    expect(mayBeAnsweredElsewhere(run([checked(settled(sensitive, 'applied'))], pressed))).toBe(false);
+  });
+
+  it('tells the AI which change it means, and nothing a customer wrote', () => {
+    const saved = run([received(ordinary), checked(settled(ordinary, 'applied', { ...result, saving: undefined, summary: 'Ada Obi', items: [] }))]);
+    expect(noteToSend(saved)).toEqual({
+      outcome: 'Saved',
+      text: 'LINØX card: change p1 (“Save price”). Outcome: Saved. This says nothing about any other change.',
+    });
+  });
+
+  it('tells the AI each new outcome once, however it came to be known', () => {
+    const saving: ResultView = { ...result, status: 'applying', items: [] };
+    const saved: ResultView = { ...result, saving: undefined, items: [] };
+    /** The outcomes that the AI is told, as main.tsx does it. */
+    const told = (events: CardEvent[]) => {
+      const sent: string[] = [];
+      events.reduce((before, event) => {
+        const state = reduceCard(before, event);
+        const note = noteToSend(state);
+        if (!note) return state;
+        sent.push(note.outcome);
+        return reduceCard(state, { type: 'told', outcome: note.outcome });
+      }, INITIAL_CARD);
+      return sent;
+    };
+    const open = [received(ordinary), checked(ordinary)];
+    expect(told(open)).toEqual([]);
+    expect(told([...open, { type: 'answered', result: saved }, checked(settled(ordinary, 'applied', saved))])).toEqual(['Saved']);
+    expect(told([...open, { type: 'answered', result: saving }, checked(settled(ordinary, 'applying', saving)), checked(settled(ordinary, 'applied', saved))])).toEqual(['Still saving', 'Saved']);
+    // "Don't save" was refused because the change is already saved, and the check says so.
+    expect(told([...open, { type: 'checking', id: 'p1' }, checked(settled(ordinary, 'applied', saved))])).toEqual(['Saved']);
+    // The AI got this result itself, and only what follows is new to it.
+    const own: McpView = { kind: 'result', data: saving };
+    expect(told([received(own)])).toEqual([]);
+    expect(told([received(own), checked(settled(ordinary, 'applying', saving)), checked(settled(ordinary, 'applied', saved))])).toEqual(['Saved']);
+    expect(told([received({ kind: 'result', data: saved })])).toEqual([]);
+  });
+
+  it('a result that is still saving can be checked again', () => {
+    const saving: ResultView = { ...result, status: 'applying', items: [] };
+    const state = run([received({ kind: 'result', data: saving })]);
+    expect(buttons(show(state))).toEqual(['Check again']);
+    const asking = run([{ type: 'checking', id: 'p1' }], state);
+    expect(buttons(show(asking))).toEqual(['Checking… (off)']);
+    const failed = run([{ type: 'checkFailed', id: 'p1', problem: 'LINØX did not answer.' }], asking);
+    expect(show(failed)).toContain('LINØX did not answer.');
+    expect(buttons(show(failed))).toEqual(['Check again']);
+    const saved = checked(settled(ordinary, 'applied', { ...result, saving: undefined, items: [] }));
+    expect(show(run([saved], failed))).toContain('Saved “Tee”.');
+    expect(buttons(show(run([saved], failed)))).toEqual([]);
+    const other = checked({ ...ordinary, data: proposal({ id: 'p2', status: 'applied' }) });
+    expect(run([other], state)).toEqual(state);
+    const settledResult = run([received({ kind: 'result', data: { ...result, saving: undefined } })]);
+    expect(run([saved], settledResult)).toEqual(settledResult);
   });
 
   it('an answer shows its result, and a slower check cannot bring the buttons back', () => {
@@ -672,9 +845,10 @@ describe('the card', () => {
   });
 
   it('nothing but a change can be answered', () => {
-    const props = cardProps(run([received({ kind: 'result', data: result })]), actions, ORIGIN);
+    const done: McpView = { kind: 'result', data: { ...result, saving: undefined } };
+    const props = cardProps(run([received(done)]), actions, ORIGIN);
     expect(props).not.toHaveProperty('onAction');
-    expect(show(run([received({ kind: 'result', data: result })]))).not.toContain('<button');
+    expect(show(run([received(done)]))).not.toContain('<button');
   });
 });
 
@@ -706,6 +880,20 @@ describe('check_change', () => {
     expect((await call(app, 'check_change', { id: second })).structuredContent).toMatchObject({ status: 'expired' });
   });
 
+  it('hides contact details in a change once its time ran out, as when it is settled', async () => {
+    const app = await connect();
+    const prepared = await call(app, 'change_order', {
+      order: ID, status: 'shipped', statusNote: 'The rider will call 08031234567',
+    });
+    const id = idOf(prepared);
+    expect(JSON.stringify(await call(app, 'check_change', { id }))).toMatch(PRIVATE);
+    vi.advanceTimersByTime(15 * 60 * 1000);
+    const late = await call(app, 'check_change', { id });
+    expect(late.structuredContent).toMatchObject({ status: 'expired', preview: { type: 'order' } });
+    expect(JSON.stringify(late)).not.toMatch(PRIVATE);
+    expect(toMcpView(late.structuredContent)).not.toBeNull();
+  });
+
   it('answers only the connection that prepared the change, if it may change things', async () => {
     const app = await connect();
     const id = idOf(await priceChange(app));
@@ -720,6 +908,18 @@ describe('check_change', () => {
 });
 
 describe('the build', () => {
+  it('runs when it is started through a link', () => {
+    const root = path.resolve(__dirname, '../../..');
+    const folder = mkdtempSync(path.join(tmpdir(), 'linox-card-'));
+    try {
+      symlinkSync(root, path.join(folder, 'repo'));
+      const script = path.join(folder, 'repo/scripts/build-mcp-card.mjs');
+      expect(execFileSync(process.execPath, [script], { encoding: 'utf8' })).toMatch(/card is ready/i);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it('the generated file is kept out of git and made before everything that needs it', () => {
     const root = path.resolve(__dirname, '../../..');
     expect(readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('src/lib/mcp/card.generated.ts');

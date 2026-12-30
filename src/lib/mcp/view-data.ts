@@ -19,11 +19,16 @@ export type ShownOrder = OrderDetail & {
   leftOut: string[];
 };
 
+/** When the server read the data, as an ISO time. A card may be opened again much later. */
+interface AsOf {
+  asOf?: string;
+}
+
 export type McpView =
-  | { kind: 'overview'; data: ShownOverview }
-  | { kind: 'products'; data: { products: ProductSummary[]; total: number } }
-  | { kind: 'orders'; data: { orders: OrderSummary[]; total: number; partial: boolean } }
-  | { kind: 'order'; data: ShownOrder }
+  | ({ kind: 'overview'; data: ShownOverview } & AsOf)
+  | ({ kind: 'products'; data: { products: ProductSummary[]; total: number } } & AsOf)
+  | ({ kind: 'orders'; data: { orders: OrderSummary[]; total: number; partial: boolean } } & AsOf)
+  | ({ kind: 'order'; data: ShownOrder } & AsOf)
   /**
    * `approveUrl` is set when a person must approve: the page to do it on. `result` is set once
    * someone has.
@@ -73,16 +78,19 @@ function splitPreview(preview: ProposalView['preview']): { facts: object; custom
   }
 }
 
+const timeOf = ({ asOf }: AsOf): AsOf => (asOf ? { asOf } : {});
+
 /** Separate what customers typed from what the store knows. */
 export function splitCustomerText(view: McpView): { facts: object; customerText?: unknown } {
   switch (view.kind) {
     case 'overview':
     case 'products':
-      return { facts: view.data };
+      return { facts: { ...view.data, ...timeOf(view) } };
     case 'orders':
       return {
         facts: {
           ...view.data,
+          ...timeOf(view),
           orders: view.data.orders.map(({ customerName: _, ...order }) => order),
         },
         customerText: view.data.orders.map(({ id, customerName }) => ({ id, name: customerName })),
@@ -92,6 +100,7 @@ export function splitCustomerText(view: McpView): { facts: object; customerText?
       return {
         facts: {
           order: { ...order, items: withoutChoices(items) },
+          ...timeOf(view),
         },
         customerText: {
           name: customerName,
@@ -158,12 +167,17 @@ function joinPreview(preview: Loose, { name, items }: Loose): Loose {
 /** The opposite of `splitCustomerText`. The result still has to be checked. */
 function joinCustomerText({ kind, customerText, ...facts }: Loose): Loose {
   const text = record(customerText);
+  const { asOf, ...data } = facts;
   switch (kind) {
+    case 'overview':
+    case 'products':
+      return { kind, data, asOf };
     case 'orders':
       return {
         kind,
+        asOf,
         data: {
-          ...facts,
+          ...data,
           orders: zip(facts.orders, customerText, (order, { id, name }) =>
             order.id === id ? { ...order, customerName: name } : null
           ),
@@ -174,6 +188,7 @@ function joinCustomerText({ kind, customerText, ...facts }: Loose): Loose {
       const order = record(facts.order);
       return {
         kind,
+        asOf,
         data: {
           ...order,
           customerName: name,
@@ -198,13 +213,28 @@ function joinCustomerText({ kind, customerText, ...facts }: Loose): Loose {
 type Shape<T> = { [Key in keyof T]-?: z.ZodType<T[Key]> };
 
 const text = z.string();
-const maybeText = text.optional();
 const number = z.number();
 const flag = z.boolean();
 
+/*
+ * Stored orders are passed on as they are, and an old one may lack a field or hold null. The
+ * signed-in page still draws it, so the card does too. Ids, stages, amounts and whatever else a
+ * person approves by are never filled in.
+ */
+/** Null means the same as absent. */
+const maybe = <T>(schema: z.ZodType<T>) => schema.nullish().transform((value) => value ?? undefined);
+/** For a field that no decision depends on. */
+const orElse = <T>(schema: z.ZodType<T>, fallback: T) =>
+  schema.nullish().transform((value) => value ?? fallback);
+const maybeText = maybe(text);
+/** The views say that an empty day or time is not known. */
+const textOrUnknown = orElse(text, '');
+/** Unset means no, in the store too. */
+const flagOrNo = orElse(flag, false);
+
 const stage = z.enum(ORDER_STAGES.map(({ key }) => key));
 const proposalStatus = z.enum(['pending', 'applying', 'applied', 'failed', 'cancelled', 'expired']);
-const crop = z.object({ sheet: text, index: number } satisfies Shape<PhotoCrop>).optional();
+const crop = maybe(z.object({ sheet: text, index: number } satisfies Shape<PhotoCrop>));
 
 const productShape = {
   id: text,
@@ -214,12 +244,12 @@ const productShape = {
   places: z.array(text),
   price: number,
   discountPct: number,
-  pieces: number.optional(),
+  pieces: maybe(number),
   sizes: z.array(text),
-  offSizes: z.array(text).optional(),
+  offSizes: maybe(z.array(text)),
   soldOut: flag,
   hidden: flag,
-  processing: z.enum(['queued', 'processing', 'ready', 'failed']).optional(),
+  processing: maybe(z.enum(['queued', 'processing', 'ready', 'failed'])),
 } satisfies Shape<ProductSummary>;
 const product = z.object(productShape);
 
@@ -252,8 +282,8 @@ const summaryShape = {
   status: stage,
   total: number,
   itemCount: number,
-  createdAt: text,
-  estimatedDelivery: text,
+  createdAt: textOrUnknown,
+  estimatedDelivery: textOrUnknown,
   late: flag,
 } satisfies Shape<OrderSummary>;
 
@@ -262,34 +292,37 @@ const timelineEvent = z.object({
   status: stage,
   title: text,
   note: maybeText,
-  at: text,
-  actor: z.enum(['system', 'admin', 'carrier']),
+  at: textOrUnknown,
+  // Left out when it is not known, since the history names it.
+  actor: z.enum(['system', 'admin', 'carrier']).optional().catch(undefined),
 } satisfies Shape<OrderTimelineEvent>);
 
 const message = z.object({
   id: text,
-  sender: z.enum(['admin', 'system']),
-  kind: z.enum(['update', 'delay', 'note']),
+  // No view shows these two.
+  sender: orElse(z.enum(['admin', 'system']), 'admin'),
+  kind: orElse(z.enum(['update', 'delay', 'note']), 'update'),
   title: text,
   body: text,
-  createdAt: text,
-  readByCustomer: flag,
+  createdAt: textOrUnknown,
+  readByCustomer: flagOrNo,
 } satisfies Shape<OrderMessage>);
 
 const previewShape = {
   ...summaryShape,
   items: z.array(item),
   timeline: z.array(timelineEvent),
-  deliveryExtended: flag,
+  deliveryExtended: flagOrNo,
   previousEstimatedDelivery: maybeText,
-  trackingMode: z.enum(['manual', 'carrier']),
+  // Only a courier is ever named, so the views read anything else as manual.
+  trackingMode: orElse(z.enum(['manual', 'carrier']), 'manual'),
   carrier: maybeText,
   trackingNumber: maybeText,
   trackingUrl: maybeText,
-  stockShortage: z
-    .array(z.object({ name: text, pieces: number } satisfies Shape<StockShortage>))
-    .optional(),
-  updatedAt: text,
+  stockShortage: maybe(
+    z.array(z.object({ name: text, pieces: number } satisfies Shape<StockShortage>))
+  ),
+  updatedAt: textOrUnknown,
 } satisfies Shape<OrderPreview>;
 const orderPreview = z.object(previewShape);
 
@@ -369,16 +402,18 @@ const result = z.object({
 } satisfies Shape<ResultView>);
 
 const mcpView = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('overview'), data: overview }),
+  z.object({ kind: z.literal('overview'), data: overview, asOf: maybeText }),
   z.object({
     kind: z.literal('products'),
     data: z.object({ products: z.array(product), total: number }),
+    asOf: maybeText,
   }),
   z.object({
     kind: z.literal('orders'),
     data: z.object({ orders: z.array(z.object(summaryShape)), total: number, partial: flag }),
+    asOf: maybeText,
   }),
-  z.object({ kind: z.literal('order'), data: order }),
+  z.object({ kind: z.literal('order'), data: order, asOf: maybeText }),
   z.object({
     kind: z.literal('proposal'),
     data: proposal,

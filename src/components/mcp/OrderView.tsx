@@ -1,6 +1,6 @@
 import React from 'react';
-import { count, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
-import { ContactDetails, Customer, Items, Notes, Said, Tag, Timeline } from '@/components/mcp/ViewParts';
+import { count, deliveryWords, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
+import { AsOf, ContactDetails, Customer, Items, Notes, Said, Tag, Timeline } from '@/components/mcp/ViewParts';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
 import type { ShownOrder } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
@@ -45,11 +45,12 @@ function Courier({ order }: { order: ShownOrder }) {
   );
 }
 
-export function OrderView({ order }: { order: ShownOrder }) {
+export function OrderView({ order, asOf }: { order: ShownOrder; asOf?: string }) {
   const step = ORDER_STAGE_INDEX[order.status];
   return (
     <>
       <h1 tabIndex={-1}>Order {order.orderNumber}</h1>
+      <AsOf time={asOf} />
       <Customer name={order.customerName} />
       <p>
         <strong>{formatMoney(order.total)}</strong>,{' '}
@@ -66,7 +67,7 @@ export function OrderView({ order }: { order: ShownOrder }) {
           ))}
         </div>
         <p>
-          Stage {step + 1} of {ORDER_STAGES.length}. Delivery by {showDay(order.estimatedDelivery)}
+          Stage {step + 1} of {ORDER_STAGES.length}. {deliveryWords(order)}
           {order.previousEstimatedDelivery &&
             `, moved from ${showDay(order.previousEstimatedDelivery)}`}
           .

@@ -15,6 +15,10 @@ export function showDay(day: string): string {
   return `${date} ${MONTHS[month - 1]} ${year}`;
 }
 
+/** When an order arrives. Old orders may have no date. */
+export const deliveryWords = ({ estimatedDelivery: day }: { estimatedDelivery?: string }) =>
+  day ? `Delivery by ${showDay(day)}` : 'Delivery date not known';
+
 /** An instant in Lagos, as 29 Dec 2026, 11:15. */
 export function showTime(instant: string): string {
   const time = Date.parse(instant);
@@ -103,19 +107,28 @@ export function proposalWords(
   }
 }
 
-/** For a change that may be old, until the server has said how it stands. */
-export const uncheckedWords = (isChecking: boolean): Words =>
-  isChecking
-    ? {
-        tone: 'plain',
-        title: 'Checking this change',
-        text: 'The buttons work as soon as LINØX has answered.',
-      }
-    : {
-        tone: 'warn',
-        title: 'This change could not be checked',
-        text: 'It may already be saved or cancelled, so the buttons do not work yet.',
-      };
+/**
+ * For a change that may be old, until the server has said how it stands. With `hasReview` the way
+ * to the LINØX page works all the same, since that page asks the server itself.
+ */
+export function uncheckedWords(isChecking: boolean, hasReview = false): Words {
+  if (isChecking) {
+    return {
+      tone: 'plain',
+      title: 'Checking this change',
+      text: hasReview
+        ? 'You can open the LINØX page already. “Don’t save” works as soon as LINØX has answered.'
+        : 'The buttons work as soon as LINØX has answered.',
+    };
+  }
+  return {
+    tone: 'warn',
+    title: 'This change could not be checked',
+    text: hasReview
+      ? 'It may already be saved or cancelled. The LINØX page shows how it stands. “Don’t save” does not work yet.'
+      : 'It may already be saved or cancelled, so the buttons do not work yet.',
+  };
+}
 
 /** One value that changes, or several that belong together. */
 export interface Change {
@@ -166,7 +179,7 @@ export const unseenChange = (before: ProductSummary, after: ProductSummary) =>
 
 const ORDER_FIELDS: Field<OrderPreview>[] = [
   ['Stage', (order) => stageLabel(order.status)],
-  ['Delivery by', (order) => showDay(order.estimatedDelivery)],
+  ['Delivery by', ({ estimatedDelivery: day }) => (day ? showDay(day) : 'Not known')],
   [
     'Earlier delivery date',
     ({ previousEstimatedDelivery: day }) => (day ? showDay(day) : 'None'),

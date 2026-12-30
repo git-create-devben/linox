@@ -1,11 +1,12 @@
 import React from 'react';
 import { ProductCard } from '@/components/mcp/ProductsView';
 import { count } from '@/components/mcp/view-words';
+import { AsOf } from '@/components/mcp/ViewParts';
 import type { ShownOverview } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGES } from '@/types/orders';
 
-export function OverviewView({ overview }: { overview: ShownOverview }) {
+export function OverviewView({ overview, asOf }: { overview: ShownOverview; asOf?: string }) {
   const { days, sales, paidOrders, late, soldOut, stuckJobs, byStage, partial } = overview;
   const { lowStock, lowStockTotal } = overview;
   const most = Math.max(1, ...ORDER_STAGES.map(({ key }) => byStage[key]));
@@ -19,6 +20,7 @@ export function OverviewView({ overview }: { overview: ShownOverview }) {
   return (
     <>
       <h1 tabIndex={-1}>Store overview</h1>
+      <AsOf time={asOf} />
       <p>Sales and paid orders cover {count(days, 'day')}, today included, in Lagos time.</p>
       {partial && (
         <p className="mcpv-banner mcpv-banner--warn">

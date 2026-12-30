@@ -35,6 +35,10 @@ export const Customer = ({ name }: { name: string }) => (
   </p>
 );
 
+/** Store data goes out of date, and a card in an old chat still shows it. */
+export const AsOf = ({ time }: { time?: string }) =>
+  time ? <p className="mcpv-mute">As of {showTime(time)}, Lagos time.</p> : null;
+
 /** Where a photo loads from. Nothing means that it may not load. */
 export type PhotoAddress = (address: string) => string | undefined;
 export const PhotoAddressContext = createContext<PhotoAddress>((address) => address);
@@ -190,7 +194,8 @@ export function Timeline({ events }: { events: OrderTimelineEvent[] }) {
             </p>
           )}
           <p className="mcpv-mute">
-            {showTime(event.at)}, {stageLabel(event.status)}, by {event.actor}
+            {showTime(event.at)}, {stageLabel(event.status)}
+            {event.actor && `, by ${event.actor}`}
           </p>
         </li>
       ))}

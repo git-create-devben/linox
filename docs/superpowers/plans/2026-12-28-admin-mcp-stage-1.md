@@ -612,6 +612,32 @@ Rules:
 **Interfaces:**
 - Produces: `renderPicture(view: McpView): Promise<Buffer | null>`; `GET` and `DELETE /api/admin/ai/connections`.
 
+Rules:
+
+*Pictures*
+- Only for calls from apps without cards (`ctx.ui` false), and only for successful results that have a view. The picture is added after the text; text, `structuredContent` and the link stay as they are. Every visual result also names its LINØX page through `viewLink`, for every app.
+- The PNG is 1200 pixels wide, as tall as its content up to a fixed limit, light theme, with text large enough to read when a chat shows it about 350 pixels wide. At most 6 entries, then "and N more". It says in words what it leaves out.
+- A picture can be saved and passed on, so it never holds an email, phone or address, also not in an offline order's preview. It says that they are on the LINØX page. Customer names may be shown.
+- A picture of a prepared change shows the same facts as the approval page, or says that more is on the page. It never looks approved or saved unless it is, has no drawn buttons, and says "Not saved yet".
+- Photos load only from the LINØX site: same origin, no redirects, at most 5 MB each and 3 seconds for all together. Uploaded and linked addresses on other hosts are not fetched (the server must never fetch an address an admin or app chose). Sheet photos are cropped and all photos resized with `sharp`. A photo that fails becomes a plain "No photo" tile.
+- The font has ₦, Ø, → and Yoruba, Igbo and Hausa letters. A character it lacks, such as an emoji, must not trigger a download: `next/og` fetches missing glyphs and emoji from outside by default, so prevent that and test that no outside address is called. Direction and invisible characters are dropped from drawn text.
+- Drawing takes at most 5 seconds and never makes a tool fail. At most 1 MB; if larger, reduce colours or leave it out.
+
+*Connected apps ("AI access" in the panel)*
+- `GET` lists the signed-in admin's own connections and history. `DELETE { id }` disconnects one of them. Same guards as the approval route: same origin for DELETE, cookie session only, admin, `no-store`, 404 while the MCP is off. The section does not appear while it is off.
+- Each connection shows the app's name as untrusted quoted text, its website or app link host, "View only" or "View and make changes", connected and last-used dates in Lagos time. No tokens or hashes ever leave the server.
+- Disconnect asks once in place, says what it does, and works at once: the next call gets 401 and its pending changes can no longer be saved. If it fails, say so and keep the row.
+- "View and make changes" is explained honestly: sensitive changes always wait for a person on LINØX; ordinary changes, such as a price or stock on up to 10 products, are saved when the app says the admin agreed, which LINØX cannot check.
+- History lists the latest 50 changes made through AI apps by any admin, newest first: when, which admin, which app, what, and the outcome in words. "May have been saved" is a warning.
+- The address to copy is `<origin>/api/mcp`, with a Copy button that reports success or failure and steps for connecting in at most four short lines.
+- Follow the look and patterns of the other admin sections, from 320 pixels wide, by keyboard and with a screen reader.
+
+*Leftovers from real use (their own commit, first)*
+- An app that hangs up (`ECONNRESET`, aborted request) is logged as that, not as a server failure.
+- After the grant is read, the admin check and the rate limit run together. The last look at the grant stays last, and nothing runs for a refused call.
+- `find_products` and `find_orders` take `page` (from 1), and the reply says which entries are shown, the total and the next page. Order is stable between pages. The most per page stays 50.
+- A tool that reads gives up after 40 seconds with a plain "could not load" answer that asks to try again and not to use older figures. A tool that prepares or saves gives up after 50 seconds and never says that nothing was saved unless that is certain: "may have been saved, check before retrying". The work behind it may finish; its result stays readable by asking again.
+
 - [ ] **Step 1: Write failing tests** named:
   - `apps without cards get text, a PNG and a link`
   - `apps with cards get no PNG`

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HIDDEN_TEXT, holdsAnyContact, keepReference, keepText } from '@/lib/mcp/contact-details';
+import {
+  HIDDEN_TEXT,
+  holdsAnyContact,
+  keepItemName,
+  keepName,
+  keepReference,
+  keepText,
+} from '@/lib/mcp/contact-details';
 import { logFailure } from '@/lib/mcp/http';
 
 describe('holdsAnyContact', () => {
@@ -138,6 +145,51 @@ describe('what pictures and the history keep', () => {
     for (const [address, text] of cases) expect(keepText(text, at(address)), text).toBe(HIDDEN_TEXT);
   });
 
+  it('one distinctive word of the address is enough', () => {
+    const odeku = '15 Adeola Odeku Street, Victoria Island, Lagos';
+    const cases: [string, string][] = [
+      [odeku, 'The rider waits at Adeola Odeku, Victoria Island.'],
+      [odeku, 'Near ODÈKU Street'],
+      ['12 Marina Road', 'He waits on Marina'],
+      ['12 Marina Road Lekki Lagos', 'He waits on Marina'],
+      ['Plot 1415 Adetokunbo Ademola Street, Wuse 2, Abuja', 'On Adetokunbo Ademola'],
+      ['Silverbird Galleria, Ahmadu Bello Way', 'At Silverbird Galleria'],
+      ['Silverbird Galleria, Ahmadu Bello Way', 'On Ahmadu Bello'],
+      ['Room 12, Moremi Hall, Unilag', 'At Moremi Hall'],
+      ['Room 12, Moremi Hall, Unilag', 'Room 12 is locked'],
+      ['Rose House, Adeola Odeku, Victoria Island, Lagos', 'At Odeku'],
+      ['12 Allen Avenue, Ikeja', 'Come to 12 Allen'],
+      ['Block 7, Unity Estate, Lagos', 'At block 7'],
+      ['Block 7, Unity Estate, Lagos', 'At Unity Estate'],
+      ['12 Lagos Street, Yaba', 'On Lagos Street'],
+      ['3 Ola Ayo, Yaba', 'By Ola Ayo'],
+      ['Flat 3, Adeola Odeku', 'By Adeola Odeku'],
+    ];
+    for (const [address, text] of cases) {
+      expect(keepText(text, at(address)), `${address}: ${text}`).toBe(HIDDEN_TEXT);
+      expect(keepReference(text, at(address)), `${address}: ${text}`).toBe(HIDDEN_TEXT);
+    }
+    const plain: [string, string][] = [
+      [odeku, 'Rider near Victoria Island'],
+      [odeku, 'Your order is on the street, close to you.'],
+      ['12 Allen Avenue, Ikeja, Lagos', 'Rider in Ikeja, Lagos'],
+      ['12 Allen Avenue Ikeja Lagos', 'Rider in Ikeja, Lagos'],
+      ['12 Allen Avenue, Lekki Phase 1, Lagos State, Nigeria', 'Rider in Lekki Phase 1, Lagos State'],
+      ['Block 7, Unity Estate, Lagos', 'Out for delivery today. Please keep your phone on.'],
+      ['5 Black Market Road, Aba', 'The black shirt was sent to the market today.'],
+    ];
+    for (const [address, text] of plain) expect(keepText(text, at(address)), `${address}: ${text}`).toBe(text);
+  });
+
+  it('a name that shares a word with the address stays, but not a way to the door', () => {
+    const odeku = at('15 Adeola Odeku Street, Victoria Island, Lagos');
+    expect(keepName('Adeola Odeku', odeku)).toBe('Adeola Odeku');
+    expect(keepItemName('Marina Tee', ada)).toBe('Marina Tee');
+    expect(keepName('Ada, 15 Adeola Odeku', odeku)).not.toContain('Odeku');
+    expect(keepItemName('To Marina Road', ada)).toBe(HIDDEN_TEXT);
+    expect(keepItemName('Ask 08099998888', ada)).toBe(HIDDEN_TEXT);
+  });
+
   it('leaves a town, a state or an ordinary note alone', () => {
     for (const text of [
       'Out for delivery in Lagos.',
@@ -170,6 +222,12 @@ describe('what pictures and the history keep', () => {
       'https://track.test/?to=chi%40example.test',
       'https://track.test/?to=%2B2348099998888',
       'https://track.test/12-marina-road',
+      '+44 7911 123456',
+      '+1 (555) 010-0199',
+      '0809,999,8888',
+      '0809, 999, 8888',
+      'bob @ x.com',
+      'bob @x.com',
     ]) {
       expect(keepReference(text, ada), text).toBe(HIDDEN_TEXT);
     }
@@ -179,6 +237,9 @@ describe('what pictures and the history keep', () => {
       'https://track.test/1234567890',
       'https://hotel.test/a:1',
       'https://track.test/?id=100%',
+      'GIG+12',
+      '1,234,567',
+      'The email will say: "₦1,500,000", by 2026-12-29.',
     ]) {
       expect(keepReference(text, ada), text).toBe(text);
     }

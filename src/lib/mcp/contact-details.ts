@@ -1,5 +1,6 @@
 /** Keeps a customer's email, phone and address out of previews and history. */
 import { HIDDEN_NAME, holdsContactDetails, plainText } from '@/lib/admin-actions/orders';
+import { givesAwayAddress, joinWords } from '@/lib/mcp/address-match';
 
 export interface Contact {
   email: string;
@@ -102,79 +103,6 @@ export const NOBODY: Contact = { email: '', address: '' };
 export const HIDDEN_CHANGE = 'Changed, hidden: contact details';
 export const isHidden = (text: string) => text.includes(HIDDEN_TEXT) || text.includes(HIDDEN_CHANGE);
 
-/** One spelling for each word that people shorten. */
-const SHORT_FORMS: Record<string, string> = {
-  rd: 'road', st: 'street', str: 'street', ave: 'avenue', av: 'avenue', cres: 'crescent',
-  cl: 'close', dr: 'drive', ln: 'lane', blvd: 'boulevard', expy: 'expressway', est: 'estate',
-};
-const STREET_WORDS = new Set([
-  'road', 'street', 'avenue', 'crescent', 'close', 'drive', 'lane', 'boulevard', 'expressway',
-  'estate', 'way', 'court', 'house', 'plaza', 'mall', 'tower', 'towers', 'building', 'complex',
-  'gardens', 'terrace', 'highway', 'junction', 'roundabout', 'layout', 'quarters', 'hostel',
-]);
-/** An address may describe the place instead of numbering it. */
-const PLACE_WORDS = new Set(['opposite', 'opp', 'behind', 'beside', 'near', 'off', 'after', 'before']);
-/** Less than this, such as "1 a", also stands in ordinary text. */
-const MIN_PLACE = 5;
-
-/** Words without case, accents or punctuation. "No. 12" is the same as "12". */
-const plainWords = (text: string): string[] =>
-  plainText(text)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(Boolean)
-    .map((word) => SHORT_FORMS[word] ?? word)
-    .filter((word, i, all) => !(/^(?:no|number)$/.test(word) && /^\p{N}/u.test(all[i + 1] ?? '')));
-
-const isNumber = (word: string) => /^\p{N}/u.test(word);
-/** Longer numbers are postal codes, which stand beside a town. */
-const HOUSE_NUMBER_RE = /^\p{N}{1,4}\p{L}?$/u;
-
-/** The parts of an address, by comma or line. A number on its own belongs to the part after it. */
-function partsOf(address: string): string[][] {
-  const parts: string[][] = [];
-  let numbers: string[] = [];
-  for (const part of address.split(/[,;\r\n]+/).map(plainWords)) {
-    if (part.every(isNumber)) numbers.push(...part);
-    else {
-      parts.push([...numbers, ...part]);
-      numbers = [];
-    }
-  }
-  return parts;
-}
-
-/** The pieces of an address that lead to a door or a street. A town or state alone does not. */
-function placesIn(address: string): string[] {
-  const places = partsOf(address).flatMap((found) => {
-    const whole = found.some(
-      (word, i) => isNumber(word) || STREET_WORDS.has(word) || (i === 0 && PLACE_WORDS.has(word))
-    );
-    // In an address without commas the street stands among other words.
-    let start = 0;
-    const within = found.flatMap((word, i) => {
-      if (isNumber(word)) {
-        start = i + 1;
-        const next = found[i + 1];
-        return next && !isNumber(next) ? [[word, next]] : [];
-      }
-      if (!STREET_WORDS.has(word)) return [];
-      const street = found.slice(start, i + 1);
-      start = i + 1;
-      return street.length > 1 ? [street] : [];
-    });
-    // "12 Marina" names a street without saying so.
-    const street = HOUSE_NUMBER_RE.test(found[0]) ? found.filter((word) => !isNumber(word)) : [];
-    return [...(whole ? [found] : []), street, ...within];
-  });
-  return places
-    .filter((place) => place.some((word) => /^\p{L}/u.test(word)))
-    .map((place) => place.join(''))
-    .filter((place) => place.length >= MIN_PLACE);
-}
-
 /** Links that open a chat, a call or an email with someone. */
 const CONTACT_LINK_RE =
   /\b(?:tel|mailto|sms|smsto|callto|facetime|whatsapp|viber|tg|sgnl):|\b(?:wa\.me|whatsapp\.com|wa\.link|t\.me|telegram\.me|signal\.me|m\.me|viber\.com)(?![\w-])/i;
@@ -190,21 +118,28 @@ function decoded(text: string): string {
   });
 }
 
-/** Any email, whole mobile number or contact link, and this customer's details, even in part. */
-function holdsReachable(text: string, contact: Contact): boolean {
-  const plain = decoded(text);
-  // Without its first zero, as it stands after a country code.
+/** Written with its country, such as +44 7911 123456. */
+const ABROAD_RE = /\+(?:[\s.,()/\p{Pd}]*\p{Nd}){7}/u;
+
+/** This customer's own number, without its first zero, as it stands after a country code. */
+function holdsOwnNumber(text: string, contact: Contact): boolean {
   const phone = digits(contact.phone ?? '').slice(-MIN_MOBILE_DIGITS);
-  const joined = plainWords(plain).join('');
+  return phone.length === MIN_MOBILE_DIGITS && digits(text).includes(phone);
+}
+
+/** Any email, whole phone number or contact link, and this customer's details, even in part. */
+function holdsReachable(text: string, contact: Contact, isName = false): boolean {
+  const plain = decoded(text);
   return (
-    /\S@\S/.test(plain) ||
+    /\S\s*@\s*\S/.test(plain) ||
     CONTACT_LINK_RE.test(plain) ||
-    MOBILE_RE.test(plain) ||
+    ABROAD_RE.test(plain) ||
+    MOBILE_RE.test(plain.replace(/(?<=\p{Nd})\s*,\s*(?=\p{Nd})/gu, ' ')) ||
     // In a link, a number before the slash does not belong to the one after it.
     plain.split(/[/?&=#]/).some((piece) => MOBILE_RE.test(piece)) ||
     mentionsContact(plain, contact) ||
-    (phone.length === MIN_MOBILE_DIGITS && digits(plain).includes(phone)) ||
-    placesIn(contact.address).some((place) => joined.includes(place))
+    holdsOwnNumber(plain, contact) ||
+    givesAwayAddress(plain, contact.address, isName)
   );
 }
 
@@ -212,9 +147,32 @@ function holdsReachable(text: string, contact: Contact): boolean {
 export const keepText = (text: string, contact = NOBODY) =>
   holdsReachable(text, contact) || holdsAnyContact(text) ? HIDDEN_TEXT : text;
 
+/** The name of a product, which may share a word with the address. */
+export const keepItemName = (name: string, contact = NOBODY) =>
+  holdsReachable(name, contact, true) || holdsAnyContact(name) ? HIDDEN_TEXT : name;
+
 /** Tracking numbers and links, and our own sentences around checked text: they hold long numbers. */
 export const keepReference = (text: string, contact = NOBODY) =>
   holdsReachable(text, contact) ? HIDDEN_TEXT : text;
 
+/** The name of a customer, who may live in a street of the same name. */
 export const keepName = (name: string, contact = NOBODY) =>
-  holdsReachable(name, contact) || holdsContactDetails(name) ? HIDDEN_NAME : name;
+  holdsReachable(name, contact, true) || holdsContactDetails(name) ? HIDDEN_NAME : name;
+
+/** In an id or a file name, other letters and digits may follow a number directly. */
+const MOBILE_IN_PATH_RE = /(?<!\d)(?:(?:00)?234[-_. ]?0?|0)[-_. ]?[789](?:[-_. ]?\d){9}/;
+
+/**
+ * Does an id or the address of a file hold an email or a mobile number? Both are made from names that
+ * people type. An address in it is not looked for: "marina-tee.webp" is a product.
+ */
+export function holdsContactInPath(path: string, contact = NOBODY): boolean {
+  const plain = decoded(path);
+  const email = joinWords(contact.email);
+  return (
+    /\S@\S/.test(plain) ||
+    MOBILE_IN_PATH_RE.test(plain) ||
+    holdsOwnNumber(plain, contact) ||
+    (email !== '' && joinWords(plain).includes(email))
+  );
+}

@@ -362,9 +362,16 @@ async function claim(input: ApplyInput): Promise<Claim> {
   });
 }
 
-/** Drop products that were surely not saved, so the history shows only what may have changed. */
-const withoutIds = (side: unknown, ids: string[]): unknown =>
-  Array.isArray(side) ? side.filter((entry: { id: string }) => !ids.includes(entry.id)) : side;
+type Preview = ProposalView['preview'];
+/**
+ * Drop products that were surely not saved, so the history shows only what may have changed. The kept
+ * ones may have lost their ids, but stand in the same order as those that were approved.
+ */
+function withoutUnsaved(kept: Preview, approved: Preview, unsavedIds: string[]): Preview {
+  if (kept.type !== 'products' || approved.type !== 'products') return kept;
+  const { diffs } = approved;
+  return { ...kept, diffs: kept.diffs.filter((_, i) => !unsavedIds.includes(diffs[i].id)) };
+}
 
 /**
  * Save a proposal that a person has approved. `assistant` is the admin saying yes in the chat, and
@@ -398,8 +405,9 @@ export async function applyProposal(input: ApplyInput): Promise<ResultView> {
           ...(result.items.some(({ ok, unsure }) => !ok && !unsure) ? { unsaved: true as const } : {}),
           ...(result.email === 'failed' ? { emailFailed: true as const } : {}),
           summary: `${entry.summary} ${kept.summary}`,
-          before: isPartial ? withoutIds(entry.before, unsavedIds) : entry.before,
-          after: isPartial ? withoutIds(entry.after, unsavedIds) : entry.after,
+          ...(isPartial
+            ? historySides(withoutUnsaved(record.view.preview, preview, unsavedIds))
+            : {}),
         },
         tx
       );

@@ -1119,6 +1119,45 @@ describe('what is kept', () => {
     expect(kept).not.toMatch(PRIVATE);
   });
 
+  it('ids and image addresses made from such a name are not kept, and the right products are', async () => {
+    const [studio] = await getStudioProducts({ includeUnpublished: true });
+    const add = (key: string, name: string, imageUrl: string) =>
+      db.docs.set(`studio_products/${key}`, { order: 0, product: { ...studio, key, name, imageUrl, source: 'admin' } });
+    const [phone, email, plain] = ['adm-shirts-ask-08099998888-12ab', 'adm-shirts-chi-example-test-ab12', 'adm-shirts-tee-ab12'];
+    const others: [string, string, string][] = [
+      [phone, 'Ask 08099998888', '/site/ask-08099998888-x.webp'],
+      [email, 'chi@example.test', '/site/chi-example-test-x.webp'],
+      [plain, 'Plain Tee', '/site/tee-0809-999-8888-1.webp'],
+    ];
+    for (const product of others) add(...product);
+    const app = await connect();
+    const { id } = await call(app, 'change_products', {
+      products: others.map(([key]) => ({ id: `studio:${key}`, action: 'update', price: 12345 })),
+    });
+    // Changed in the meantime, so this one alone is not saved.
+    add(phone, 'Ask 08099998888 now', '/site/x.webp');
+    expect(await page(id)).toMatchObject({ items: [{ ok: false }, { ok: true }, { ok: true }] });
+    const [{ before, after }] = await listActivity(1);
+    expect(before).toMatchObject([{ id: '', name: 'Hidden: contact details' }, { id: `studio:${plain}`, name: 'Plain Tee' }]);
+    expect(after).toMatchObject([{ id: '', price: 12345 }, { id: `studio:${plain}`, price: 12345 }]);
+    for (const [path, value] of db.docs) {
+      if (!/^mcp_(activity|proposals)\//.test(path)) continue;
+      expect(JSON.stringify(value), path).not.toMatch(/0809-?999-?8888|chi.example/);
+    }
+    const saved = db.docs.get(`studio_products/${email}`);
+    expect(JSON.stringify(saved)).toContain('12345');
+  });
+
+  it('an image address in an order is checked too', async () => {
+    put({ items: [{ ...order().items[0], name: 'Marina Tee', imageUrl: '/site/for-08031234567-1.webp' }], shippingAddress: '12 Marina Road, Lagos' });
+    const app = await connect();
+    const { id } = await call(app, 'change_order', { order: ID, status: 'preparing' });
+    await page(id);
+    const kept = JSON.stringify([...db.docs].filter(([path]) => /^mcp_(activity|proposals)\//.test(path)));
+    expect(kept).not.toContain('08031234567');
+    expect(kept).toContain('Marina Tee');
+  });
+
   it('the history says that a hidden courier value changed', async () => {
     put({ trackingMode: 'carrier', carrier: 'Ask 08031234567', trackingNumber: '08031234567' });
     const app = await connect();

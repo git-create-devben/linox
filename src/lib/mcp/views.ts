@@ -121,13 +121,13 @@ async function withPicture(
   { view, pictured = view }: Answer,
   result: CallToolResult
 ): Promise<CallToolResult> {
-  if (ctx.ui) return result;
+  const drawingTime = () => Math.min(DRAWING_LIMIT_MS, timeLeft(ctx, ANSWER_LIMIT_MS));
+  if (ctx.ui || drawingTime() < (work === 'save' ? DRAWING_LIMIT_MS : MIN_DRAWING_MS)) return result;
   try {
     // Loaded only here: it is large, and apps with cards never need it.
     const { renderPicture } = await import('@/lib/mcp/render-picture');
-    const limitMs = Math.min(DRAWING_LIMIT_MS, timeLeft(ctx, ANSWER_LIMIT_MS));
-    if (limitMs < (work === 'save' ? DRAWING_LIMIT_MS : MIN_DRAWING_MS)) return result;
-    const png = await renderPicture(pictured, { site: ctx.origin, limitMs });
+    // Loading it took some of the time.
+    const png = await renderPicture(pictured, { site: ctx.origin, limitMs: drawingTime() });
     if (!png) return result;
     const image = {
       type: 'image' as const,

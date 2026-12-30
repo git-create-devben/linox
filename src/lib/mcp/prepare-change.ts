@@ -26,7 +26,7 @@ import {
   mentionsContact,
 } from '@/lib/mcp/contact-details';
 import type { Contact } from '@/lib/mcp/contact-details';
-import { keepDiff, keepOrders, keptEmailLines } from '@/lib/mcp/kept-form';
+import { keepDiff, keepItems, keepOrders, keptEmailLines } from '@/lib/mcp/kept-form';
 import type { Change, OrderPreview, ProposalView } from '@/lib/mcp/proposals';
 import { quote } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
@@ -326,12 +326,7 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
       preview: {
         ...preview,
         customerName: keepName(customerName, contact),
-        items: items.map((item) => ({
-          ...item,
-          name: keepText(item.name, contact),
-          size: item.size && keepText(item.size, contact),
-          category: item.category && keepText(item.category, contact),
-        })),
+        items: keepItems(items, contact),
       },
       notes: keepNotes(notesOn(input.initialNote && keepText(input.initialNote, contact))),
     },

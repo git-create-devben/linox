@@ -196,8 +196,9 @@ function Preview({
         <section>
           <h2>{describeReach(preview.diffs)}</h2>
           <ul className="mcpv-list">
-            {deletionsFirst(preview.diffs).map((diff) => (
-              <ProductChange key={diff.id} diff={diff} isPending={isPending} />
+            {deletionsFirst(preview.diffs).map((diff, i) => (
+              // Not by id: a settled change may have left ids out.
+              <ProductChange key={i} diff={diff} isPending={isPending} />
             ))}
           </ul>
         </section>

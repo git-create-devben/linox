@@ -8,7 +8,9 @@ import { statusEmailLines } from '@/lib/email/order-email-templates';
 import {
   HIDDEN_CHANGE,
   HIDDEN_TEXT,
+  holdsContactInPath,
   isHidden,
+  keepItemName,
   keepName,
   keepReference,
   keepText,
@@ -16,6 +18,8 @@ import {
 } from '@/lib/mcp/contact-details';
 import type { Contact } from '@/lib/mcp/contact-details';
 import type { OrderPreview, ResultView } from '@/lib/mcp/proposals';
+import type { PhotoCrop } from '@/lib/photo-crop';
+import type { OrderItem } from '@/types/orders';
 
 type Hide = (text: string) => string;
 
@@ -34,17 +38,50 @@ function keepLists(before: string[], after: string[]): [string[], string[]] {
   return [was, at < 0 ? now : now.map((text, i) => (i === at ? HIDDEN_CHANGE : text))];
 }
 
+interface Pictured {
+  name: string;
+  imageUrl?: string;
+  crop?: PhotoCrop;
+}
+/** The address of a photo is often made from a name. Without the photo, no other takes its place. */
+function keepPhoto<T extends Pictured>(from: T, contact = NOBODY): T {
+  const address = from.imageUrl || from.crop?.sheet;
+  if (!address) return from;
+  const isShown = !isHidden(keepItemName(from.name, contact)) && !holdsContactInPath(address, contact);
+  if (isShown) return from;
+  const { imageUrl: _imageUrl, crop: _crop, ...rest } = from;
+  return rest as T;
+}
+
+/** Empty if it may not be kept. A kept id is for reading only: nothing is found or saved by it. */
+const keepId = ({ id, name }: { id: string; name: string }): string =>
+  isHidden(keepItemName(name)) || holdsContactInPath(id) ? '' : id;
+
 function keepProducts(
   before: ProductSummary,
   after: ProductSummary
 ): [ProductSummary, ProductSummary] {
-  const [name, nextName] = keepBoth(before.name, after.name, keepText);
+  const [name, nextName] = keepBoth(before.name, after.name, keepItemName);
   const [places, nextPlaces] = keepLists(before.places, after.places);
   const [sizes, nextSizes] = keepLists(before.sizes, after.sizes);
   const [off, nextOff] = keepLists(before.offSizes ?? [], after.offSizes ?? []);
   return [
-    { ...before, name, places, sizes, ...(before.offSizes && { offSizes: off }) },
-    { ...after, name: nextName, places: nextPlaces, sizes: nextSizes, ...(after.offSizes && { offSizes: nextOff }) },
+    {
+      ...keepPhoto(before),
+      id: keepId(before),
+      name,
+      places,
+      sizes,
+      ...(before.offSizes && { offSizes: off }),
+    },
+    {
+      ...keepPhoto(after),
+      id: keepId(after),
+      name: nextName,
+      places: nextPlaces,
+      sizes: nextSizes,
+      ...(after.offSizes && { offSizes: nextOff }),
+    },
   ];
 }
 
@@ -53,23 +90,32 @@ export const keepProduct = (product: ProductSummary): ProductSummary =>
 
 export function keepDiff(diff: ProductDiff): ProductDiff {
   const [before, after] = keepProducts(diff.before, diff.after ?? diff.before);
-  return { ...diff, name: keepText(diff.name), before, after: diff.after && after };
+  return {
+    ...keepPhoto(diff),
+    id: keepId(diff),
+    name: keepItemName(diff.name),
+    before,
+    after: diff.after && after,
+  };
 }
+
+export const keepItems = (items: OrderItem[], contact: Contact): OrderItem[] =>
+  items.map((item) => ({
+    ...keepPhoto(item, contact),
+    id: '',
+    name: keepItemName(item.name, contact),
+    size: item.size && keepText(item.size, contact),
+    category: item.category && keepText(item.category, contact),
+  }));
 
 /** One side of an order, apart from the courier. */
 const keepOrder = (order: OrderPreview, contact: Contact): OrderPreview => ({
   ...order,
   customerName: order.customerName && keepName(order.customerName, contact),
-  items: order.items.map((item) => ({
-    ...item,
-    id: '',
-    name: keepText(item.name, contact),
-    size: item.size && keepText(item.size, contact),
-    category: item.category && keepText(item.category, contact),
-  })),
+  items: keepItems(order.items, contact),
   stockShortage: order.stockShortage?.map((entry) => ({
     ...entry,
-    name: keepText(entry.name, contact),
+    name: keepItemName(entry.name, contact),
   })),
   timeline: order.timeline.map((event) => ({
     ...event,
@@ -107,12 +153,15 @@ export function keptEmailLines(order: OrderPreview): string[] {
   return [carrier, hiddenLink ? `Carrier tracking: ${HIDDEN_TEXT}` : link, delivery].filter(Boolean);
 }
 
+/** The reason for a refusal may name the id of a product. */
+const keepReason = (text: string) => (holdsContactInPath(text) ? HIDDEN_TEXT : keepText(text));
+
 export const keepResult = (result: ResultView): ResultView => ({
   ...result,
-  summary: keepText(result.summary),
+  summary: keepReason(result.summary),
   items: result.items.map((item) => ({
     ...item,
-    name: keepText(item.name),
-    ...(item.error ? { error: keepText(item.error) } : {}),
+    name: keepItemName(item.name),
+    ...(item.error ? { error: keepReason(item.error) } : {}),
   })),
 });

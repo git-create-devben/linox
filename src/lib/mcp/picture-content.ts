@@ -25,6 +25,7 @@ import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
 import {
   contactOf,
   isHidden,
+  keepItemName,
   keepName,
   keepReference,
   keepText,
@@ -112,7 +113,7 @@ class Composer {
     const off = discountPct > 0 ? ` after ${discountPct}% off ${formatMoney(price)}` : '';
     return {
       type: 'entry',
-      photo: this.photo(product),
+      photo: this.photo(raw),
       blocks: [
         strong(product.name),
         line(price > 0 ? `${shopperPrice(product)}${off}` : 'No price set'),
@@ -215,7 +216,7 @@ class Composer {
       type: 'entry',
       photo: this.photo(item),
       blocks: [
-        strong(keepText(item.name, contact)),
+        strong(keepItemName(item.name, contact)),
         ...when(item.size, fact('Size', keepText(item.size ?? '', contact))),
         ...when(item.category, fact('Category', keepText(item.category ?? '', contact))),
         line(`${item.quantity} × ${formatMoney(item.price)}`),
@@ -234,7 +235,7 @@ class Composer {
         lines: [
           ...shortage
             .slice(0, this.most)
-            .map(({ name, pieces }) => `${keepText(name, contact)}: ${count(pieces, 'piece')}`),
+            .map(({ name, pieces }) => `${keepItemName(name, contact)}: ${count(pieces, 'piece')}`),
           ...(left > 0 ? [`and ${left} more`] : []),
         ],
       },
@@ -278,7 +279,7 @@ class Composer {
     const edits = after ? productChanges(before, after) : [];
     return {
       type: 'entry',
-      photo: this.photo(diff),
+      photo: this.photo(raw),
       blocks: [
         strong(diff.name),
         mute(before.places.length > 0 ? before.places.join(', ') : 'Not placed in the store'),
@@ -387,7 +388,7 @@ class Composer {
             error ?? (unsure ? 'Not confirmed as saved. Check the LINØX page.' : 'Not saved');
           return {
             type: 'entry',
-            blocks: [strong(keepText(name)), line(ok ? 'Saved' : keepText(problem))],
+            blocks: [strong(keepItemName(name)), line(ok ? 'Saved' : keepText(problem))],
           };
         },
         (left) => {

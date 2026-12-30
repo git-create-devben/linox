@@ -1,0 +1,15 @@
+/* The card inside an AI app. The app draws what is behind it. */
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+
+/* No fonts are sent along, so the device's own are used. */
+.mcpv {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}

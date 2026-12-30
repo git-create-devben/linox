@@ -11,7 +11,7 @@ import { sendApproval } from '@/lib/mcp/approval-answer';
 import type { Contact } from '@/lib/mcp/contact-details';
 import type { AccessProblem } from '@/lib/mcp/page-access';
 import type { ResultView } from '@/lib/mcp/proposals';
-import type { McpView } from '@/lib/mcp/views';
+import type { McpView } from '@/lib/mcp/view-data';
 
 /** What the server worked out for one of the AI pages. */
 export type PanelState =

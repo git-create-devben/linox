@@ -1,6 +1,7 @@
 import { getUiCapability, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { createMcpHandler } from 'mcp-handler';
+import { registerCard } from '@/lib/mcp/card-resource';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
 import { registerChangeTools } from '@/lib/mcp/tools/change-tools';
 import { registerReadTools } from '@/lib/mcp/tools/read-tools';
@@ -24,6 +25,7 @@ const INSTRUCTIONS = [
 /** The MCP server for one request, limited to what its connection may do. */
 export function buildMcpHandler(ctx: McpContext): (req: Request) => Promise<Response> {
   const register = (server: McpServer) => {
+    registerCard(server, ctx);
     registerReadTools(server, ctx);
     if (ctx.grant.scopes.includes('admin:write')) registerChangeTools(server, ctx);
   };
@@ -31,7 +33,7 @@ export function buildMcpHandler(ctx: McpContext): (req: Request) => Promise<Resp
     serverInfo: { name: 'linox-store', version: '1.0.0' },
     instructions: INSTRUCTIONS,
     // Nothing is pushed to apps, so no stream is held open.
-    capabilities: { tools: { listChanged: false } },
+    capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
     maxSubscriptions: 0,
     telemetry: false,
   });

@@ -26,6 +26,7 @@ import { historySides, prepareChange } from '@/lib/mcp/prepare-change';
 import type { KeptPreview } from '@/lib/mcp/prepare-change';
 import { saveChange } from '@/lib/mcp/save-change';
 import type { McpContext } from '@/lib/mcp/server';
+import { approveLink } from '@/lib/mcp/view-data';
 import type {
   CreateOrderInput,
   OrderMessageInput,
@@ -116,10 +117,7 @@ const PROPOSAL_ID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 // Server-only: the Firestore catch-all rule denies clients.
 const proposalRef = (id: string) => getFirebaseAdminDb().collection('mcp_proposals').doc(id);
 
-/** Where a person approves. The link holds the id only, and opening it still needs their sign-in. */
-export const approveLink = (origin: string, id: string) => `${origin}/admin/ai/approve/${id}`;
-
-const notFound = () =>
+export const proposalNotFound = () =>
   new AdminActionError(
     'PROPOSAL_NOT_FOUND',
     'This prepared change was not found. Check the history or the order to see whether it was saved.'
@@ -279,7 +277,7 @@ async function claim(input: ApplyInput): Promise<Claim> {
   let won: Claim | undefined;
   return getFirebaseAdminDb().runTransaction<Claim>(async (tx) => {
     const record = await readOwn(tx, id, uid, via === 'page' ? undefined : grantId);
-    if (!record) return refuse(notFound());
+    if (!record) return refuse(proposalNotFound());
     if (won && record.attemptId === attemptId) return won;
 
     const result = resultOf(id, record);
@@ -349,7 +347,7 @@ const withoutIds = (side: unknown, ids: string[]): unknown =>
  */
 export async function applyProposal(input: ApplyInput): Promise<ResultView> {
   const { id, origin } = input;
-  if (!PROPOSAL_ID_RE.test(id) || (input.via !== 'page' && !input.grantId)) throw notFound();
+  if (!PROPOSAL_ID_RE.test(id) || (input.via !== 'page' && !input.grantId)) throw proposalNotFound();
   const claimed = await claim(input);
   if (claimed.kind === 'refused') throw claimed.error;
   if (claimed.kind === 'done') return claimed.result;
@@ -387,10 +385,10 @@ export async function applyProposal(input: ApplyInput): Promise<ResultView> {
 
 /** Withdraw a prepared change. Leave `grantId` out only for the admin's own signed-in page. */
 export async function cancelProposal(id: string, uid: string, grantId?: string): Promise<void> {
-  if (!PROPOSAL_ID_RE.test(id)) throw notFound();
+  if (!PROPOSAL_ID_RE.test(id)) throw proposalNotFound();
   const error = await getFirebaseAdminDb().runTransaction<AdminActionError | null>(async (tx) => {
     const record = await readOwn(tx, id, uid, grantId);
-    if (!record) return notFound();
+    if (!record) return proposalNotFound();
     if (record.status === 'cancelled' || record.status === 'expired') return null;
     if (record.status !== 'pending') {
       return new AdminActionError(
@@ -412,7 +410,7 @@ export const cancelledResult = (id: string): ResultView => ({
   items: [],
 });
 
-/** What the approval page shows. `contact` is for that page only, never for an app. */
+/** What is known about a proposal. `contact` is for the approval page only, never for an app. */
 interface OwnProposal {
   view: ProposalView;
   result: ResultView | null;
@@ -420,12 +418,17 @@ interface OwnProposal {
   clientName?: string;
 }
 
-/** A proposal for the admin who owns it. */
-export async function getProposal(id: string, uid: string): Promise<OwnProposal | null> {
+/** A proposal for the admin who owns it. Leave `grantId` out only for their own signed-in page. */
+export async function getProposal(
+  id: string,
+  uid: string,
+  grantId?: string
+): Promise<OwnProposal | null> {
   if (!PROPOSAL_ID_RE.test(id)) return null;
   const snap = await proposalRef(id).get();
   const record = snap.exists ? (snap.data() as ProposalRecord) : null;
   if (!record || record.uid !== uid) return null;
+  if (grantId !== undefined && record.grantId !== grantId) return null;
   const view = toView(record);
   const input =
     view.status === 'pending' && record.change?.type === 'offline-order'

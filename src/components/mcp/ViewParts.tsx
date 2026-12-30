@@ -1,5 +1,5 @@
 /** Small pieces shared by the views. */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { holdsHiddenCharacters, showTime, stageLabel } from '@/components/mcp/view-words';
 import type { Change, Tone, Words } from '@/components/mcp/view-words';
 import type { ShownItem } from '@/lib/admin-actions/orders';
@@ -35,6 +35,10 @@ export const Customer = ({ name }: { name: string }) => (
   </p>
 );
 
+/** Where a photo loads from. Nothing means that it may not load. */
+export type PhotoAddress = (address: string) => string | undefined;
+export const PhotoAddressContext = createContext<PhotoAddress>((address) => address);
+
 /** A photo in a fixed tile. The tile stays, with words, when there is no photo or it is broken. */
 export function Photo({
   imageUrl,
@@ -46,7 +50,9 @@ export function Photo({
   crop?: PhotoCrop;
   name: string;
 }) {
-  const src = imageUrl || crop?.sheet;
+  const address = imageUrl || crop?.sheet;
+  const resolve = useContext(PhotoAddressContext);
+  const src = address && resolve(address);
   const image = useRef<HTMLImageElement | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
   useEffect(() => {

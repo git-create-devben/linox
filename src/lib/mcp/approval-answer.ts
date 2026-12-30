@@ -1,4 +1,4 @@
-/** Sends the admin's answer from the approval page. Used in the browser. */
+/** Sends the admin's answer from the approval page. Used in the browser, and in part by cards. */
 import type { ResultView } from '@/lib/mcp/proposals';
 
 export type ApprovalDecision = 'approve' | 'cancel';
@@ -9,10 +9,10 @@ export type ApprovalOutcome =
   | { status: 'failed'; message: string; refresh: boolean };
 
 /** Without a reply nobody knows, so this never says that nothing was saved. */
-const NO_REPLY =
+export const NO_REPLY =
   'No reply came back, so this may have gone through. Press the same button again to find out. A change is never saved twice.';
 /** Longer than any save takes. */
-const GIVE_UP_AFTER_MS = 60_000;
+export const GIVE_UP_AFTER_MS = 60_000;
 const OUT_OF_DATE = [401, 403, 404, 409];
 
 function readResult(reply: unknown): ResultView | null {

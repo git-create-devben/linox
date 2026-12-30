@@ -4,7 +4,7 @@ import { getStoreOverview } from '@/lib/admin-actions/overview';
 import { findProducts } from '@/lib/admin-actions/products';
 import { MAX_LINK_IDS } from '@/lib/mcp/view-link';
 import { capOrder, capOverview } from '@/lib/mcp/views';
-import type { McpView } from '@/lib/mcp/views';
+import type { McpView } from '@/lib/mcp/view-data';
 
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 90;

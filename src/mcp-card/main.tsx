@@ -1,0 +1,170 @@
+/** The card that AI apps show in the chat. `scripts/build-mcp-card.mjs` makes one HTML page of it. */
+import '@/mcp-card/no-eval';
+import React, { useEffect, useReducer, useRef, useState } from 'react';
+import { applyDocumentTheme, useApp } from '@modelcontextprotocol/ext-apps/react';
+import type { App, McpUiHostContext } from '@modelcontextprotocol/ext-apps/react';
+import { createRoot } from 'react-dom/client';
+import { McpViewRenderer } from '@/components/mcp/McpViewRenderer';
+import type { OnAction } from '@/components/mcp/ProposalView';
+import { GIVE_UP_AFTER_MS } from '@/lib/mcp/approval-answer';
+import { checkChange, readView, sendAnswer } from '@/mcp-card/card-calls';
+import type { CallTool, ProposalCard } from '@/mcp-card/card-calls';
+import {
+  cardProps,
+  INITIAL_CARD,
+  mayBeAnsweredElsewhere,
+  outcomeNote,
+  reduceCard,
+} from '@/mcp-card/card-state';
+import './card.css';
+
+const SILENT_AFTER_MS = 20_000;
+/** For an app that never said it opens links, and may not answer at all. */
+const UNSURE_LINK_MS = 5_000;
+
+/** The LINØX address, written into the page by the server. */
+const SITE = String(JSON.parse(document.getElementById('linox-site')?.textContent ?? '""'));
+
+/** Tell the AI what became of the change, if the app takes such notes. Nothing depends on it. */
+async function tellAi(app: App, { data, result }: ProposalCard): Promise<void> {
+  if (!app.getHostCapabilities()?.updateModelContext) return;
+  try {
+    const text = outcomeNote(data.actionLabel, data, result);
+    await app.updateModelContext({ content: [{ type: 'text', text }] });
+  } catch {
+    // The chat goes on without it.
+  }
+}
+
+async function openPage(app: App, url: string): Promise<boolean> {
+  const timeout = app.getHostCapabilities()?.openLinks ? GIVE_UP_AFTER_MS : UNSURE_LINK_MS;
+  try {
+    return !(await app.openLink({ url }, { timeout })).isError;
+  } catch {
+    return false;
+  }
+}
+
+function Card() {
+  const [state, dispatch] = useReducer(reduceCard, INITIAL_CARD);
+  const [context, setContext] = useState<McpUiHostContext>({});
+  const checking = useRef<string | null>(null);
+  const isOpening = useRef(false);
+
+  const { app, error } = useApp({
+    appInfo: { name: 'linox-card', version: '1.0.0' },
+    capabilities: {},
+    webMcpBridge: false,
+    onAppCreated: (created) => {
+      created.ontoolresult = ({ structuredContent }) =>
+        dispatch({ type: 'received', view: readView(structuredContent, SITE) });
+      created.ontoolcancelled = () => dispatch({ type: 'stopped' });
+      created.onhostcontextchanged = (changed) => setContext((known) => ({ ...known, ...changed }));
+    },
+  });
+
+  const change = state.view?.kind === 'proposal' ? state.view : null;
+  const isAnsweredElsewhere = mayBeAnsweredElsewhere(state);
+
+  const call: CallTool = async (name, args) => {
+    if (!app) throw new Error('Not connected');
+    const limits = { timeout: GIVE_UP_AFTER_MS, resetTimeoutOnProgress: false };
+    return app.callServerTool({ name, arguments: args }, limits);
+  };
+
+  const check = async () => {
+    if (!app || !change || checking.current === change.data.id) return;
+    const { id } = change.data;
+    checking.current = id;
+    dispatch({ type: 'checking', id });
+    const outcome = await checkChange(id, call, SITE);
+    if (checking.current === id) checking.current = null;
+    if ('problem' in outcome) {
+      dispatch({ type: 'checkFailed', id, problem: outcome.problem });
+      return;
+    }
+    dispatch({ type: 'checked', view: outcome.view });
+    // Approved or refused on the page that this card opened.
+    if (isAnsweredElsewhere && outcome.view.data.status !== 'pending') {
+      void tellAi(app, outcome.view);
+    }
+  };
+
+  const answer: OnAction = async (decision) => {
+    if (!app || !change) return;
+    const outcome = await sendAnswer(change.data, decision, call);
+    if (outcome.status === 'failed') {
+      if (outcome.refresh) void check();
+      throw new Error(outcome.message);
+    }
+    const { result } = outcome;
+    dispatch({ type: 'answered', result });
+    void tellAi(app, { ...change, data: { ...change.data, status: result.status }, result });
+  };
+
+  const review = async () => {
+    if (!app || !change?.approveUrl || isOpening.current) return;
+    isOpening.current = true;
+    dispatch({ type: (await openPage(app, change.approveUrl)) ? 'opened' : 'refused' });
+    isOpening.current = false;
+  };
+
+  // The effects below run on their own events only, but always with the present functions.
+  const latest = useRef({ check });
+  useEffect(() => {
+    latest.current = { check };
+  });
+
+  useEffect(() => {
+    const timer = setTimeout(() => dispatch({ type: 'silent' }), SILENT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (error) dispatch({ type: 'silent' });
+  }, [error]);
+  useEffect(() => {
+    if (app) setContext((known) => ({ ...app.getHostContext(), ...known }));
+  }, [app]);
+
+  const { theme, safeAreaInsets } = context;
+  useEffect(() => {
+    if (theme) applyDocumentTheme(theme);
+  }, [theme]);
+
+  const { isNeeded } = state.check;
+  useEffect(() => {
+    if (app && isNeeded) void latest.current.check();
+  }, [app, isNeeded, state.turn]);
+
+  // Back from the approval page, the card shows what happened there.
+  useEffect(() => {
+    if (!isAnsweredElsewhere) return;
+    const look = () => {
+      if (document.visibilityState === 'visible') void latest.current.check();
+    };
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('focus', look);
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('focus', look);
+    };
+  }, [isAnsweredElsewhere]);
+
+  const actions = { answer, check: () => void check(), review: () => void review() };
+  const props = cardProps(state, actions, SITE);
+  const { top = 0, right = 0, bottom = 0, left = 0 } = safeAreaInsets ?? {};
+  return (
+    <div style={{ padding: `${top}px ${right}px ${bottom}px ${left}px` }}>
+      {props ? (
+        <McpViewRenderer {...props} theme={theme} />
+      ) : (
+        <div className="mcpv" data-theme={theme}>
+          <p role="status">{state.notice}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const root = document.getElementById('root');
+if (root) createRoot(root).render(<Card />);

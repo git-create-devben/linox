@@ -12,6 +12,7 @@ import {
   shopperPrice,
   stageLabel,
   stockWords,
+  uncheckedWords,
   unseenChange,
 } from '@/components/mcp/view-words';
 import {
@@ -44,6 +45,19 @@ export type OnAction = (decision: ApprovalDecision) => Promise<void>;
 export interface Recheck {
   run: () => void;
   busy: boolean;
+  /** The change may be old, so the buttons wait until the server has said how it stands. */
+  isNeeded?: boolean;
+  /** Offer it at any time, because the change may be answered elsewhere. */
+  isOffered?: boolean;
+  /** Why the last check failed. */
+  problem?: string;
+}
+/** The way from a card to the page where a person approves. */
+export interface Review {
+  open: () => void;
+  isOpened: boolean;
+  /** The page's address, set when the app would not open it. */
+  address?: string;
 }
 
 function EditedValues({ before, after }: { before: ProductSummary; after: ProductSummary }) {
@@ -264,7 +278,7 @@ function useTimeIsUp(expiresAt: string, isPending: boolean): boolean {
 function useRecheckOnce(isDue: boolean, recheck: Recheck | undefined): void {
   const isDone = useRef(false);
   useEffect(() => {
-    // Offline, the browser would replace this page with its own error.
+    // Offline, it would fail, and a browser would replace the page with its own error.
     if (!isDue || !recheck || isDone.current || navigator.onLine === false) return;
     isDone.current = true;
     recheck.run();
@@ -289,6 +303,7 @@ export function ProposalView({
   clientName,
   onAction,
   recheck,
+  review,
 }: {
   proposal: Proposal;
   result?: ResultView | null;
@@ -296,6 +311,7 @@ export function ProposalView({
   clientName?: string;
   onAction?: OnAction;
   recheck?: Recheck;
+  review?: Review;
 }) {
   const isPending = proposal.status === 'pending';
   const [gate] = useState(createGate);
@@ -310,6 +326,8 @@ export function ProposalView({
   const isTimeUp = hasRunOut && isPending && !isBusy && error === '';
   useRecheckOnce(isTimeUp, recheck);
   const canBeSaved = isPending && !isTimeUp;
+  const isUnchecked = canBeSaved && Boolean(recheck?.isNeeded);
+  const isLocked = isBusy || isUnchecked;
   const isDangerous = deletes(proposal);
   const busyLabel = proposal.actionLabel.startsWith('Delete') ? 'Deleting…' : 'Saving…';
 
@@ -321,7 +339,7 @@ export function ProposalView({
   }, [isPending]);
 
   const answer = async (decision: ApprovalDecision) => {
-    const pending = onAction && gate(() => onAction(decision));
+    const pending = onAction && !isUnchecked && gate(() => onAction(decision));
     if (!pending) return;
     hasAnswered.current = true;
     setSending(decision);
@@ -335,15 +353,26 @@ export function ProposalView({
   };
 
   let progress = '';
-  if (sending === 'approve') progress = 'Saving. Keep this page open.';
+  if (sending === 'approve') progress = 'Saving. Keep this open.';
   else if (sending === 'cancel') progress = 'Cancelling.';
-  else if (isTimeUp) progress = 'The time is up, so this page can no longer save this change.';
+  else if (isTimeUp) progress = 'The time is up, so this change can no longer be saved here.';
+  else if (review?.isOpened) {
+    progress = 'Approve it on the LINØX page, then come back here.';
+  }
 
   return (
     <>
       <h1 tabIndex={-1}>{canBeSaved ? `${proposal.actionLabel}?` : proposal.actionLabel}</h1>
-      <Banner words={proposalWords(proposal, result, isTimeUp)} focusRef={banner}>
-        {(result?.saving || isTimeUp) && recheck && (
+      <Banner
+        words={
+          isUnchecked && recheck
+            ? uncheckedWords(recheck.busy)
+            : proposalWords(proposal, result, isTimeUp)
+        }
+        focusRef={banner}
+      >
+        {recheck && <p role="alert">{recheck.problem}</p>}
+        {recheck && (result?.saving || isTimeUp || recheck.isOffered) && (
           <button
             type="button"
             className="mcpv-btn"
@@ -382,20 +411,38 @@ export function ProposalView({
                   Prepared through “<Said>{quotable(clientName)}</Said>”
                 </p>
               )}
+              {review && <p>A person must approve this on LINØX, signed in as an admin.</p>}
+              {review?.address && (
+                <p>
+                  This app did not open the page. Copy this address into your browser:{' '}
+                  <strong>{review.address}</strong>
+                </p>
+              )}
               <p>Only save this if you asked for it.</p>
               <div className="mcpv-actions">
-                <button
-                  type="button"
-                  className={`mcpv-btn ${isDangerous ? 'mcpv-btn--danger' : 'mcpv-btn--primary'}`}
-                  aria-disabled={isBusy}
-                  onClick={() => void answer('approve')}
-                >
-                  {sending === 'approve' ? busyLabel : proposal.actionLabel}
-                </button>
+                {review ? (
+                  <button
+                    type="button"
+                    className="mcpv-btn mcpv-btn--primary"
+                    aria-disabled={isLocked}
+                    onClick={() => !isLocked && review.open()}
+                  >
+                    Review and approve on LINØX
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`mcpv-btn ${isDangerous ? 'mcpv-btn--danger' : 'mcpv-btn--primary'}`}
+                    aria-disabled={isLocked}
+                    onClick={() => void answer('approve')}
+                  >
+                    {sending === 'approve' ? busyLabel : proposal.actionLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="mcpv-btn"
-                  aria-disabled={isBusy}
+                  aria-disabled={isLocked}
                   onClick={() => void answer('cancel')}
                 >
                   {sending === 'cancel' ? 'Cancelling…' : 'Don’t save'}

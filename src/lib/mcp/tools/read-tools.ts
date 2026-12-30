@@ -1,3 +1,4 @@
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { findOrders, getOrderDetail } from '@/lib/admin-actions/orders';
@@ -8,10 +9,11 @@ import type { ProductSummary } from '@/lib/admin-actions/products';
 import { LOW_STOCK_PIECES } from '@/lib/admin-products';
 import type { ProductStatusFilter } from '@/lib/admin-products';
 import { lagosDateTime } from '@/lib/lagos-time';
+import { cardMeta } from '@/lib/mcp/card-resource';
 import type { McpContext } from '@/lib/mcp/server';
 import { orderNotFound, orderRef, resolveOrderId } from '@/lib/mcp/tools/order-input';
 import { capOrder, capOverview, guardTool, quote, toolResult } from '@/lib/mcp/views';
-import type { ShownOrder, ShownOverview } from '@/lib/mcp/views';
+import type { ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGES } from '@/types/orders';
 import type { OrderStatus } from '@/types/orders';
@@ -162,7 +164,8 @@ async function loadOrder(wanted: string): Promise<ShownOrder> {
 }
 
 export function registerReadTools(server: McpServer, ctx: McpContext): void {
-  server.registerTool(
+  registerAppTool(
+    server,
     'store_overview',
     {
       title: 'Store overview',
@@ -170,6 +173,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
         'Sales, orders by stage, late orders, low stock and stuck image jobs. Sales cover the days asked for; everything else is as of now.',
       inputSchema: overviewInput,
       annotations: READ_ONLY,
+      _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'store_overview', async (input: z.infer<typeof overviewInput>) => {
       const data = capOverview(await getStoreOverview(input));
@@ -177,13 +181,15 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     })
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'find_products',
     {
       title: 'Find products',
       description: 'Search every product by name or state, with price, discount, stock and sizes.',
       inputSchema: productsInput,
       annotations: READ_ONLY,
+      _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'find_products', async (input: z.infer<typeof productsInput>) => {
       const data = await findProducts(input);
@@ -195,13 +201,15 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     })
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'find_orders',
     {
       title: 'Find orders',
       description: 'Search paid orders by number, customer name, stage or lateness. Newest first.',
       inputSchema: ordersInput,
       annotations: READ_ONLY,
+      _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'find_orders', async (input: z.infer<typeof ordersInput>) => {
       const data = await findOrders(input);
@@ -217,7 +225,8 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     })
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'show_order',
     {
       title: 'Show an order',
@@ -225,6 +234,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
         'One paid order in full. It includes the customer’s email, phone and address, so use it only for an order the admin asks about.',
       inputSchema: orderInput,
       annotations: READ_ONLY,
+      _meta: cardMeta(ctx),
     },
     guardTool(ctx, 'admin:read', 'show_order', async (input: z.infer<typeof orderInput>) => {
       const data = await loadOrder(input.order);

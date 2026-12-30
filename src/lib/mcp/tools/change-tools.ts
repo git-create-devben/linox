@@ -1,24 +1,29 @@
 /**
  * Tools that change the store. Most only prepare a change; `apply_change` saves an ordinary one.
  * No tool saves a sensitive change: a person approves those on the signed-in page. `cancel_change`
- * is for the card's button, and can only stop a change.
+ * and `check_change` are for the card, and can only stop a change or show it.
  */
+import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { proposalWords } from '@/components/mcp/view-words';
 import { AdminActionError } from '@/lib/admin-actions/errors';
 import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
 import { checkDurableRateLimit } from '@/lib/durable-rate-limit';
 import { isCalendarDay, lagosDateTime } from '@/lib/lagos-time';
+import { cardMeta } from '@/lib/mcp/card-resource';
 import {
   applyProposal,
-  approveLink,
   cancelledResult,
   cancelProposal,
   createProposal,
+  getProposal,
+  proposalNotFound,
 } from '@/lib/mcp/proposals';
 import type { Change, OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import type { McpContext } from '@/lib/mcp/server';
 import { orderRef, resolveOrderId } from '@/lib/mcp/tools/order-input';
+import { approveLink } from '@/lib/mcp/view-data';
 import { guardTool, quote, toolResult } from '@/lib/mcp/views';
 import { formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import { MAX_AVAILABLE_PIECES } from '@/lib/product-availability';
@@ -231,15 +236,26 @@ async function limitPreparing(ctx: McpContext): Promise<void> {
 
 async function propose(ctx: McpContext, change: Change): Promise<CallToolResult> {
   await limitPreparing(ctx);
-  const view = await createProposal(ctx, change);
+  return showProposal(ctx, await createProposal(ctx, change), null);
+}
+
+/** A change as it is now. Only one that still waits for a person has an approval link. */
+function showProposal(
+  ctx: McpContext,
+  view: ProposalView,
+  result: ResultView | null
+): Promise<CallToolResult> {
+  const isPending = view.status === 'pending';
+  const { title, text: outcome } = proposalWords(view, result);
   return toolResult(
     ctx,
     {
       kind: 'proposal',
       data: view,
-      ...(view.sensitive ? { approveUrl: approveLink(ctx.origin, view.id) } : {}),
+      result,
+      ...(isPending && view.sensitive ? { approveUrl: approveLink(ctx.origin, view.id) } : {}),
     },
-    describeProposal(ctx, view)
+    isPending ? describeProposal(ctx, view) : `${view.actionLabel}. ${title}: ${outcome}`
   );
 }
 
@@ -252,26 +268,30 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     guardTool(ctx, 'admin:write', name, run);
   const caller = { uid: ctx.grant.uid, grantId: ctx.grant.id, origin: ctx.origin };
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'change_products',
     {
       title: 'Prepare product changes',
       description: `Price, discount, stock, sizes, sold out, hide or show, or delete, for 1 to 50 products. ${ONLY_PREPARES}`,
       inputSchema: productsInput,
       annotations: { ...PREPARES, destructiveHint: true },
+      _meta: cardMeta(ctx),
     },
     guard('change_products', ({ products }: z.infer<typeof productsInput>) =>
       propose(ctx, { type: 'products', edits: products, expected: {} })
     )
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'change_order',
     {
       title: 'Prepare an order change',
       description: `Stage, delivery date or courier details of one paid order. carrier, trackingNumber and trackingUrl are cleared only by null; leave a field out to keep it. A person must approve a note, new courier details, a stage that emails the customer or a step back. ${ONLY_PREPARES}`,
       inputSchema: orderInput,
       annotations: PREPARES,
+      _meta: cardMeta(ctx),
     },
     guard('change_order', async ({ order, ...patch }: z.infer<typeof orderInput>) =>
       propose(ctx, {
@@ -283,13 +303,15 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     )
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'message_customer',
     {
       title: 'Prepare a customer message',
       description: `A message on one paid order, which is also emailed to the customer. A person must approve it. ${ONLY_PREPARES}`,
       inputSchema: messageInput,
       annotations: PREPARES,
+      _meta: cardMeta(ctx),
     },
     guard('message_customer', async ({ order, ...message }: z.infer<typeof messageInput>) =>
       propose(ctx, {
@@ -301,13 +323,15 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     )
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'log_order',
     {
       title: 'Prepare an offline order',
       description: `Record an order that was already paid outside the website. Stock is not reduced and no email is sent. A person must approve it. ${ONLY_PREPARES}`,
       inputSchema: offlineInput,
       annotations: PREPARES,
+      _meta: cardMeta(ctx),
     },
     guard('log_order', (input: z.infer<typeof offlineInput>) =>
       propose(ctx, {
@@ -327,7 +351,8 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     )
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'apply_change',
     {
       title: 'Save a prepared change',
@@ -335,6 +360,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
         'Save a change that was prepared here. Call it only after the admin has seen this preview and said yes. It refuses sensitive changes, which a person must approve on the signed-in LINØX page. Calling it again returns the first result.',
       inputSchema: applyInput,
       annotations: SAVES,
+      _meta: cardMeta(ctx),
     },
     guard('apply_change', async ({ id }: z.infer<typeof applyInput>) =>
       showResult(ctx, await applyProposal({ ...caller, id, via: 'assistant' }))
@@ -343,7 +369,8 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
 
   if (!ctx.ui) return;
 
-  server.registerTool(
+  registerAppTool(
+    server,
     'cancel_change',
     {
       title: 'Cancel a prepared change',
@@ -355,6 +382,24 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     guard('cancel_change', async ({ id }: z.infer<typeof applyInput>) => {
       await cancelProposal(id, caller.uid, caller.grantId);
       return showResult(ctx, cancelledResult(id));
+    })
+  );
+
+  registerAppTool(
+    server,
+    'check_change',
+    {
+      title: 'Check a prepared change',
+      description: 'For the app’s own view: how a prepared change stands now. Changes nothing.',
+      inputSchema: applyInput,
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      _meta: CARD_ONLY,
+    },
+    guard('check_change', async ({ id }: z.infer<typeof applyInput>) => {
+      const found = await getProposal(id, caller.uid, caller.grantId);
+      if (!found) throw proposalNotFound();
+      // The contact details stay behind: they are for the signed-in page only.
+      return showProposal(ctx, found.view, found.result);
     })
   );
 }

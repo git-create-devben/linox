@@ -108,7 +108,7 @@ describe('when the time runs out on an open page', () => {
     expect(props.recheck?.run).toHaveBeenCalledTimes(1);
 
     expect(html).not.toContain('Log paid order</button>');
-    expect(html).toMatch(/can no longer save/);
+    expect(html).toMatch(/can no longer be saved here/);
     expect(html).toMatch(/history or the order before/);
     expect(html).not.toMatch(/Expired|ask for it again in the chat/);
   });
@@ -121,7 +121,7 @@ describe('when the time runs out on an open page', () => {
       const props = page(isOffline ? {} : { recheck: undefined });
       draw(props);
       vi.advanceTimersByTime(15 * MINUTE);
-      expect(draw(props)).toMatch(/can no longer save.*history or the order before/);
+      expect(draw(props)).toMatch(/can no longer be saved here.*history or the order before/);
       if (props.recheck) expect(props.recheck.run).not.toHaveBeenCalled();
     }
   });
@@ -134,7 +134,7 @@ describe('when the time runs out on an open page', () => {
     const saved: ResultView = { proposalId: 'p1', status: 'applied', summary: 'Order logged.', items: [] };
     const html = draw({ ...props, proposal: proposal({ status: 'applied' }), result: saved });
     expect(html).toContain('Order logged.');
-    expect(html).not.toMatch(/can no longer save/);
+    expect(html).not.toMatch(/can no longer be saved here/);
     expect(draw({ ...props, proposal: proposal({ status: 'expired' }) })).toContain('ask for it again');
   });
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { ProductCard } from '@/components/mcp/ProductsView';
 import { count } from '@/components/mcp/view-words';
-import type { ShownOverview } from '@/lib/mcp/views';
+import type { ShownOverview } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGES } from '@/types/orders';
 

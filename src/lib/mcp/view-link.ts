@@ -1,5 +1,5 @@
-import { approveLink } from '@/lib/mcp/proposals';
-import type { McpView } from '@/lib/mcp/views';
+import { approveLink } from '@/lib/mcp/view-data';
+import type { McpView } from '@/lib/mcp/view-data';
 
 /** The most products or orders one link names. */
 export const MAX_LINK_IDS = 20;

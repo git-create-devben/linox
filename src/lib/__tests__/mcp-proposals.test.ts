@@ -274,6 +274,7 @@ describe('preparing', () => {
       ...SENSITIVE.map(([, name, args]): [string, Record<string, unknown>] => [name, args]),
       ['apply_change', { id }],
       ['cancel_change', { id }],
+      ['check_change', { id }],
     ];
     for (const [name, args] of all) expect((await call(viewer, name, args)).isError, name).toBe(true);
     expect(store()).toBe(before);
@@ -288,7 +289,7 @@ describe('preparing', () => {
         runs.set(name, run),
     };
     registerChangeTools(server as unknown as McpServer, { grant, origin: ORIGIN, ui: true });
-    expect(runs.size).toBe(6);
+    expect(runs.size).toBe(7);
     for (const [name, run] of runs) {
       expect((await run({})).content[0].text, name).toContain('NOT_ALLOWED');
     }
@@ -308,9 +309,11 @@ describe('preparing', () => {
       idempotentHint: true,
     });
     expect(listed.apply_change.description).toMatch(/only after the admin has seen this preview and said yes/i);
-    expect(listed.apply_change._meta?.ui).toBeUndefined();
+    expect(listed.apply_change._meta?.ui?.visibility).toBeUndefined();
     expect(listed.apply_change.description).toMatch(/LINØX page/);
-    expect(listed.cancel_change._meta?.ui?.visibility).toEqual(['app']);
+    for (const name of ['cancel_change', 'check_change']) {
+      expect(listed[name]._meta?.ui?.visibility, name).toEqual(['app']);
+    }
     expect(await instructions(app)).toMatch(/Sensitive changes need a person to approve them on the signed-in LINØX page/);
     for (const { name, description } of Object.values(listed)) {
       expect(description, name).not.toMatch(/on the card|code the card/);
@@ -715,6 +718,7 @@ describe('who may approve', () => {
     for (const [name, args] of [
       ['apply_change', { id: ordinary.id }],
       ['cancel_change', { id }],
+      ['check_change', { id }],
     ] as const) {
       expect(await call(second, name, args), name).toEqual(unknown);
     }

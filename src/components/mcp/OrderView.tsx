@@ -2,7 +2,7 @@ import React from 'react';
 import { count, showDay, showTime, stageLabel } from '@/components/mcp/view-words';
 import { ContactDetails, Customer, Items, Notes, Said, Tag, Timeline } from '@/components/mcp/ViewParts';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
-import type { ShownOrder } from '@/lib/mcp/views';
+import type { ShownOrder } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGE_INDEX, ORDER_STAGES } from '@/types/orders';
 

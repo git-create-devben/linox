@@ -12,6 +12,9 @@ build/
 *.tsbuildinfo
 next-env.d.ts
 
+# made by scripts/build-mcp-card.mjs
+src/lib/mcp/card.generated.ts*
+
 # local secrets & env files
 .env
 .env.*

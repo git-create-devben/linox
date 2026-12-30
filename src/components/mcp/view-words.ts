@@ -75,7 +75,7 @@ export function proposalWords(
         ? {
             tone: 'warn',
             title: 'The time is up',
-            text: 'This page can no longer save this change. It may already be saved, so check the history or the order before you ask for it again.',
+            text: 'This change can no longer be saved here. It may already be saved, so check the history or the order before you ask for it again.',
           }
         : {
             tone: 'plain',
@@ -102,6 +102,20 @@ export function proposalWords(
       };
   }
 }
+
+/** For a change that may be old, until the server has said how it stands. */
+export const uncheckedWords = (isChecking: boolean): Words =>
+  isChecking
+    ? {
+        tone: 'plain',
+        title: 'Checking this change',
+        text: 'The buttons work as soon as LINØX has answered.',
+      }
+    : {
+        tone: 'warn',
+        title: 'This change could not be checked',
+        text: 'It may already be saved or cancelled, so the buttons do not work yet.',
+      };
 
 /** One value that changes, or several that belong together. */
 export interface Change {

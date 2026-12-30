@@ -61,7 +61,7 @@ import { createProposal, getProposal } from '@/lib/mcp/proposals';
 import type { Change, ProposalView } from '@/lib/mcp/proposals';
 import { viewLink } from '@/lib/mcp/view-link';
 import { capOrder, capOverview } from '@/lib/mcp/views';
-import type { McpView } from '@/lib/mcp/views';
+import type { McpView } from '@/lib/mcp/view-data';
 import type { LinoxOrder } from '@/types/orders';
 import nextConfig from '../../../next.config';
 

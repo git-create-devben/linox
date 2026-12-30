@@ -104,6 +104,7 @@ describe('words', () => {
       [{ status: 'applying', saving: true }, 'plain', 'Still saving'],
       [{ status: 'applying', summary: MAYBE }, 'warn', 'Check before you try again'],
       [{ items: [{ name: 'A', ok: true }, { name: 'B', ok: false }] }, 'warn', 'Not everything was saved'],
+      [{ items: [{ name: 'A', ok: true }, { name: 'B', ok: false, unsure: true }], summary: MAYBE }, 'warn', 'Check before you try again'],
       [{ email: 'failed' }, 'warn', 'Saved, but the email was not sent'],
     ];
     for (const [over, tone, title] of cases) {

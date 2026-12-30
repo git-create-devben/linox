@@ -403,7 +403,7 @@ const result = z.object({
   proposalId: text,
   status: proposalStatus,
   summary: text,
-  items: z.array(z.object({ name: text, ok: flag, error: maybeText })),
+  items: z.array(z.object({ name: text, ok: flag, unsure: z.literal(true).optional(), error: maybeText })),
   email: z.enum(['sent', 'failed', 'not_needed']).optional(),
   saving: z.literal(true).optional(),
 } satisfies Shape<ResultView>);

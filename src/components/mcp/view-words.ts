@@ -58,7 +58,10 @@ export function resultWords(result: ResultView): Words {
   const words = (tone: Tone, title: string): Words => ({ tone, title, text: result.summary });
   switch (result.status) {
     case 'applied':
-      if (result.items.some((item) => !item.ok)) return words('warn', 'Not everything was saved');
+      if (result.items.some(({ ok, unsure }) => !ok && !unsure)) {
+        return words('warn', 'Not everything was saved');
+      }
+      if (result.items.some(({ ok }) => !ok)) return words('warn', 'Check before you try again');
       if (result.email === 'failed') return words('warn', 'Saved, but the email was not sent');
       return words('ok', 'Saved');
     case 'applying':

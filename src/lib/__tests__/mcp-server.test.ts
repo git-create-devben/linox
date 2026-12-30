@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 // Drawing has its own tests, and photos would be fetched from the network.
-vi.mock('@/lib/mcp/render-picture', () => ({ renderPicture: async () => null }));
+vi.mock('@/lib/mcp/render-picture', () => ({ renderPicture: vi.fn(async () => null) }));
+vi.mock('next/server', () => ({ after: vi.fn() }));
 vi.mock('@/lib/firebase-admin', async () => {
   const memory = (await import('./helpers/memory-firestore')).memoryFirebaseAdmin();
   return {
@@ -30,15 +31,18 @@ vi.mock('@/lib/firebase-admin', async () => {
   };
 });
 
+import { after } from 'next/server';
 import * as route from '@/app/api/mcp/route';
 import { HOMEPAGE_DOC_PATH } from '@/lib/homepage-store';
 import type { McpScope } from '@/lib/mcp/config';
 import { createCode, exchangeCode, revokeGrant } from '@/lib/mcp/oauth-store';
 import type { McpGrant } from '@/lib/mcp/oauth-store';
+import { renderPicture } from '@/lib/mcp/render-picture';
 import * as mcpServer from '@/lib/mcp/server';
+import type { McpContext } from '@/lib/mcp/server';
 import { registerChangeTools } from '@/lib/mcp/tools/change-tools';
 import { registerReadTools } from '@/lib/mcp/tools/read-tools';
-import { quote } from '@/lib/mcp/views';
+import { guardTool, quote } from '@/lib/mcp/views';
 import type { LinoxOrder } from '@/types/orders';
 
 const { buildMcpHandler, readUiSupport } = mcpServer;
@@ -819,7 +823,7 @@ describe('failures inside a tool', () => {
   it('every tool checks admin:read itself, not only the door', async () => {
     put();
     await connect(['admin:write']);
-    const handler = buildMcpHandler({ grant: grants()[0], origin: ORIGIN, ui: false });
+    const handler = buildMcpHandler({ grant: grants()[0], origin: ORIGIN, ui: false, startedAt: Date.now() });
     for (const name of TOOLS) {
       const args = name === 'show_order' ? { order: ID } : {};
       const res = await handler(
@@ -1057,23 +1061,25 @@ describe('an app that hangs up', () => {
 describe('time limits', () => {
   type Handler = (input: Record<string, unknown>) => Promise<ToolResult>;
   /** The tools themselves, without the protocol around them. */
+  let ctx: McpContext;
   async function tools(ui = false): Promise<Record<string, Handler>> {
     await connect();
     const found: Record<string, Handler> = {};
     const server = {
       registerTool: (name: string, _config: unknown, run: Handler) => void (found[name] = run),
     } as unknown as McpServer;
-    const ctx = { grant: grants()[0], origin: ORIGIN, ui };
+    ctx = { grant: grants()[0], origin: ORIGIN, ui, startedAt: Date.now() };
     registerReadTools(server, ctx);
     registerChangeTools(server, ctx);
     return found;
   }
   const PROPOSAL = '00000000-0000-4000-8000-000000000000';
   /** What a tool says once the database has gone silent, and how long that took. */
-  async function giveUp(run: Handler, input: Record<string, unknown>) {
+  async function giveUp(run: Handler, input: Record<string, unknown>, alreadyMs = 0) {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     db.hangs = true;
     const start = Date.now();
+    ctx.startedAt = start - alreadyMs;
     let took = 0;
     const answer = run(input).then((result) => {
       took = Date.now() - start;
@@ -1126,10 +1132,80 @@ describe('time limits', () => {
   it('leaves no timer behind once a tool has answered', async () => {
     put();
     const { find_orders: find } = await tools();
+    vi.useFakeTimers({ toFake: ['Date'], now: ctx.startedAt });
     const [set, clear] = [vi.spyOn(globalThis, 'setTimeout'), vi.spyOn(globalThis, 'clearTimeout')];
     expect((await find({ page: 1, limit: 20 })).isError).toBeFalsy();
     const at = set.mock.calls.findIndex(([, ms]) => ms === 40_000);
     expect(at).toBeGreaterThanOrEqual(0);
     expect(clear).toHaveBeenCalledWith(set.mock.results[at].value);
+  });
+
+  it('counts from the start of the request, not of the tool', async () => {
+    const all = await tools();
+    expect((await giveUp(all.find_orders, {}, 5_000)).took).toBe(35_000);
+    expect((await giveUp(all.apply_change, { id: PROPOSAL }, 5_000)).took).toBe(45_000);
+  });
+
+  it('a picture gets what is left of 50 seconds, and none after a slow save', async () => {
+    const all = await tools();
+    const drawn = vi.mocked(renderPicture).mockClear();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const answer = async (work: 'read' | 'save', tookMs: number) => {
+      ctx.startedAt = Date.now() - tookMs;
+      drawn.mockClear();
+      const view = { kind: 'orders' as const, data: { orders: [], total: 0, partial: false } };
+      const run = guardTool(ctx, { name: 'x', scope: 'admin:read', work }, async () => ({ view, text: 'Done.' }));
+      expect((await run({})).content[0]).toMatchObject({ text: expect.stringContaining('Done.') });
+      return drawn.mock.calls[0]?.[1]?.limitMs;
+    };
+    expect(await answer('read', 1_000)).toBe(5_000);
+    expect(await answer('read', 39_000)).toBe(5_000);
+    expect(await answer('save', 44_000)).toBe(5_000);
+    expect(await answer('save', 47_000)).toBeUndefined();
+    vi.useRealTimers();
+    expect(all).toBeDefined();
+  });
+
+  it('logs a tool that ran out of time, and a later failure of its work, without any content', async () => {
+    await tools();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    ctx.startedAt = Date.now();
+    let fail: (err: Error) => void = () => undefined;
+    const run = guardTool(ctx, { name: 'find_orders', scope: 'admin:read', work: 'read' }, () =>
+      new Promise<never>((_, reject) => (fail = reject))
+    );
+    const answer = run({ query: 'Ada Obi' });
+    await vi.advanceTimersByTimeAsync(41_000);
+    expect((await answer).isError).toBe(true);
+    expect(logged.mock.calls).toEqual([['[LINOX MCP] Tool find_orders timed out.']]);
+    fail(new TypeError('Ada Obi, 1 Marina Road'));
+    await vi.advanceTimersByTimeAsync(0);
+    vi.useRealTimers();
+    expect(logged.mock.calls.slice(1)).toEqual([['[LINOX MCP] Tool find_orders, after it timed out, failed:', 'TypeError']]);
+  });
+
+  it('asks the host to stay until the work of a tool has ended', async () => {
+    await tools();
+    let finish: () => void = () => undefined;
+    const run = guardTool(ctx, { name: 'x', scope: 'admin:read', work: 'read' }, () =>
+      new Promise<never>((_, reject) => (finish = () => reject(new Error('late'))))
+    );
+    const answer = run({});
+    const task = vi.mocked(after).mock.lastCall?.[0] as () => Promise<void>;
+    let ended = false;
+    const waiting = task().then(() => (ended = true));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(ended).toBe(false);
+    finish();
+    await waiting;
+    expect((await answer).isError).toBe(true);
+    // Outside a request there is nothing to keep alive, and the tool still answers.
+    vi.mocked(after).mockImplementationOnce(() => {
+      throw new Error('outside a request');
+    });
+    const quick = guardTool(ctx, { name: 'x', scope: 'admin:read', work: 'read' }, async () => ({
+      view: { kind: 'orders', data: { orders: [], total: 0, partial: false } }, text: 'Done.',
+    }));
+    expect((await quick({})).isError).toBeFalsy();
   });
 });

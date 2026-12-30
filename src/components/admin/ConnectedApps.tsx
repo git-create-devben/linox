@@ -61,8 +61,8 @@ function ConnectSteps({ address }: { address: string }) {
   );
 }
 
-/** Rejects nothing: gives null once the app is disconnected, or what went wrong. */
-type OnDisconnect = (id: string) => Promise<string | null>;
+/** Rejects nothing: gives the words to say once the app is disconnected, or what went wrong. */
+type OnDisconnect = (id: string, name: string) => Promise<{ said: string } | { problem: string }>;
 
 function ConnectionRow({
   connection,
@@ -72,6 +72,7 @@ function ConnectionRow({
   onDisconnect: OnDisconnect;
 }) {
   const { id, name, canChange, isVerified, places, connectedAt, lastUsedAt } = connection;
+  const quoted = `“${quotable(name)}”`;
   const [isAsking, setIsAsking] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -90,10 +91,9 @@ function ConnectionRow({
     if (isBusy) return;
     setIsBusy(true);
     setProblem('');
-    const failed = await onDisconnect(id);
+    const outcome = await onDisconnect(id, quoted);
     // After success this row is gone.
-    if (failed === null) return;
-    setProblem(failed);
+    if ('problem' in outcome) setProblem(outcome.problem);
     setIsBusy(false);
   };
 
@@ -120,7 +120,7 @@ function ConnectionRow({
             ref={question}
             tabIndex={-1}
             role="group"
-            aria-label={`Disconnect ${name}?`}
+            aria-label={`Disconnect ${quoted}?`}
             className="adm-ai-question"
           >
             <p>
@@ -160,7 +160,7 @@ function ConnectionRow({
           ref={opener}
           type="button"
           className="adm-btn adm-btn--danger"
-          aria-label={`Disconnect ${name}`}
+          aria-label={`Disconnect ${quoted}`}
           onClick={() => setIsAsking(true)}
         >
           Disconnect
@@ -212,15 +212,14 @@ export function AccessPanels({
 }) {
   const heading = useRef<HTMLHeadingElement | null>(null);
   const [done, setDone] = useState('');
-  const disconnect: OnDisconnect = async (id) => {
+  const disconnect: OnDisconnect = async (id, name) => {
     setDone('');
-    const name = connections.find((connection) => connection.id === id)?.name ?? '';
-    const problem = await onDisconnect(id);
-    if (problem === null) {
-      setDone(`“${quotable(name)}” is disconnected.`);
+    const outcome = await onDisconnect(id, name);
+    if ('said' in outcome) {
+      setDone(outcome.said);
       heading.current?.focus();
     }
-    return problem;
+    return outcome;
   };
   return (
     <div className="adm-section-stack">
@@ -277,14 +276,17 @@ export function ConnectedApps() {
   }, []);
   useEffect(() => void load(), [load]);
 
-  const disconnect: OnDisconnect = async (id) => {
-    const failed = await disconnectApp(id, fetch);
-    if (failed === null) {
-      setAccess(
-        (now) => now && { ...now, connections: now.connections.filter((entry) => entry.id !== id) }
-      );
+  const disconnect: OnDisconnect = async (id, name) => {
+    const outcome = await disconnectApp(id, fetch);
+    if ('problem' in outcome) return outcome;
+    if (outcome.was === 'gone') {
+      setAccess(outcome.access);
+      return { said: `${name} was not connected any more. This is the list as it is now.` };
     }
-    return failed;
+    setAccess(
+      (now) => now && { ...now, connections: now.connections.filter((entry) => entry.id !== id) }
+    );
+    return { said: `${name} is disconnected.` };
   };
 
   if (access) return <AccessPanels access={access} onDisconnect={disconnect} />;

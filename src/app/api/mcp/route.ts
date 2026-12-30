@@ -64,6 +64,7 @@ async function saveUiSupport(grant: McpGrant, supported: boolean): Promise<void>
 }
 
 const handle = publicRoute('MCP request', async (req) => {
+  const startedAt = Date.now();
   const origin = resolveAppOrigin(req.url);
   const authorization = req.headers.get('authorization');
   if (!authorization) return challenge(origin, 401);
@@ -97,7 +98,7 @@ const handle = publicRoute('MCP request', async (req) => {
 
   const { supported, store } = readUiSupport(body, grant);
   if (store) await saveUiSupport(grant, supported);
-  return buildMcpHandler({ grant, origin, ui: supported })(new Request(req.url, init));
+  return buildMcpHandler({ grant, origin, ui: supported, startedAt })(new Request(req.url, init));
 });
 
 const answer = async (req: Request): Promise<Response> => finish(await handle(req));

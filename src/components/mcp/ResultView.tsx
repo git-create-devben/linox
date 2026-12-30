@@ -11,12 +11,12 @@ export function ResultItems({ items }: { items: Result['items'] }) {
     <section>
       <h2>Each product</h2>
       <ul className="mcpv-list">
-        {items.map(({ name, ok, error }, i) => (
+        {items.map(({ name, ok, unsure, error }, i) => (
           <li key={i}>
             <strong>
               <Said>{name}</Said>
             </strong>
-            <p>{ok ? 'Saved' : <Said>{error ?? 'Not saved'}</Said>}</p>
+            <p>{ok ? 'Saved' : <Said>{error ?? (unsure ? 'Not confirmed as saved' : 'Not saved')}</Said>}</p>
           </li>
         ))}
       </ul>

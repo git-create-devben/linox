@@ -290,7 +290,7 @@ describe('preparing', () => {
       registerTool: (name: string, _config: unknown, run: (input: unknown) => Promise<ToolResult>) =>
         runs.set(name, run),
     };
-    registerChangeTools(server as unknown as McpServer, { grant, origin: ORIGIN, ui: true });
+    registerChangeTools(server as unknown as McpServer, { grant, origin: ORIGIN, ui: true, startedAt: Date.now() });
     expect(runs.size).toBe(7);
     for (const [name, run] of runs) {
       expect((await run({})).content[0].text, name).toContain('NOT_ALLOWED');
@@ -977,7 +977,7 @@ describe('saving once', () => {
     const unsure = await page(broken.id);
     expect(unsure.summary).toContain(MAYBE);
     expect(unsure.status).not.toBe('applied');
-    expect(unsure.items).toEqual([{ name: NUMBER, ok: false, error: expect.stringContaining(MAYBE) }]);
+    expect(unsure.items).toEqual([{ name: NUMBER, ok: false, unsure: true, error: expect.stringContaining(MAYBE) }]);
     expect(await page(broken.id)).toEqual(unsure);
     expect(emails()).toBe(2);
     expect(JSON.stringify(logged.mock.calls)).not.toMatch(/secret|ada@/);
@@ -990,7 +990,8 @@ describe('saving once', () => {
     });
     const result = await page(id);
     expect(result.status).not.toBe('applied');
-    expect(result.items).toEqual([{ name: 'Shirt 1', ok: false, error: expect.stringContaining(MAYBE) }]);
+    expect(result.items).toEqual([{ name: 'Shirt 1', ok: false, unsure: true, error: expect.stringContaining(MAYBE) }]);
+    expect((await listActivity(1))[0]).not.toHaveProperty('unsaved');
     expect(result.summary).toContain(MAYBE);
     expect(result.summary).not.toMatch(/nothing was saved/i);
   });
@@ -1097,6 +1098,46 @@ describe('what is kept', () => {
     const kept = JSON.stringify([...db.docs].filter(([path]) => path.startsWith('mcp_activity/')));
     expect(kept).not.toMatch(PRIVATE);
     expect(kept).not.toMatch(/0803 123|OLD-MESSAGE/);
+  });
+
+  it('a product name with contact details stays out of what is kept, but not out of the answer', async () => {
+    putShirts(2);
+    const named = 'Ask chi@example.test 08099998888';
+    shirts()[0].name = named;
+    const app = await connect();
+    const { id, text } = await call(app, 'change_products', {
+      products: [1, 2].map((n) => ({ id: `rail:shirts:${n}`, action: 'update', price: 45000 })),
+    });
+    expect(text).toContain(named);
+    const saved = await call(app, 'apply_change', { id });
+    expect(saved.data).toMatchObject({ items: [{ name: named, ok: true }, { name: 'Shirt 2', ok: true }] });
+    const [{ summary, before, after }] = await listActivity(1);
+    expect(summary).toContain('Hidden: contact details');
+    expect(summary).toContain('shown in Products');
+    expect([before, after]).toMatchObject([[{ price: 40000 }, {}], [{ price: 45000 }, {}]]);
+    const kept = JSON.stringify([...db.docs].filter(([path]) => /^mcp_(activity|proposals)\//.test(path)));
+    expect(kept).not.toMatch(PRIVATE);
+  });
+
+  it('the history says that a hidden courier value changed', async () => {
+    put({ trackingMode: 'carrier', carrier: 'Ask 08031234567', trackingNumber: '08031234567' });
+    const app = await connect();
+    const { id } = await call(app, 'change_order', { order: ID, carrier: 'Ask 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' });
+    await applyProposal({ id, uid: 'u1', via: 'page', origin: ORIGIN });
+    const [{ before, after }] = await listActivity(1);
+    const [was, now] = ['Hidden: contact details', 'Changed, hidden: contact details'];
+    expect(before).toMatchObject({ carrier: was, trackingNumber: was });
+    expect(after).toMatchObject({ carrier: now, trackingNumber: now, trackingUrl: was });
+  });
+
+  it('a part of the address in a note or message is not kept', async () => {
+    put({ shippingAddress: '12 Marina Road, Lekki, Lagos' });
+    const app = await connect();
+    const { id, text } = await call(app, 'message_customer', { order: ID, body: 'The rider is coming to 12 Marina Road, Lekki today.' });
+    expect(text).toContain('12 Marina Road, Lekki today');
+    await applyProposal({ id, uid: 'u1', via: 'page', origin: ORIGIN });
+    const kept = JSON.stringify([...db.docs].filter(([path]) => /^mcp_(activity|proposals)\//.test(path)));
+    expect(kept).not.toContain('Marina');
   });
 
   it('the history entry is stored together with the claim', async () => {

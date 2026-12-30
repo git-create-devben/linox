@@ -151,6 +151,43 @@ describe('connections', () => {
     expect((await ping(tokens.accessToken)).status).toBe(401);
   });
 
+  it('a sign-in code already given to the same app and admin ends with the connection', async () => {
+    const ask = async (uid: string, clientId: string) => {
+      const code = await createCode({
+        grant: { uid, email: 'owner@linox.test', provider: 'google', clientId, clientName: 'Desk', scopes: ['admin:read'] },
+        redirectUri: 'https://desk.example/cb',
+        codeChallenge: createHash('sha256').update(VERIFIER).digest('base64url'),
+        resource: RESOURCE,
+      });
+      return () => exchangeCode({ code, clientId, codeVerifier: VERIFIER, resource: RESOURCE });
+    };
+    const { grant } = await connect();
+    const other = await connect();
+    const [same, otherApp, otherAdmin] = [await ask('u1', REGISTERED), await ask('u1', 'mcp_other'), await ask('u2', REGISTERED)];
+    expect((await end(grant.id)).status).toBe(200);
+    await expect(same()).rejects.toThrow();
+    await otherApp();
+    await otherAdmin();
+    // Another connection of the same app has its own row, and stays.
+    expect((await ping(other.tokens.accessToken)).status).toBe(200);
+  });
+
+  it('a code that is exchanged while the app is being disconnected gives no lasting connection', async () => {
+    const { grant } = await connect();
+    const code = await createCode({
+      grant: { uid: 'u1', email: 'owner@linox.test', provider: 'google', clientId: REGISTERED, clientName: 'Desk', scopes: ['admin:read'] },
+      redirectUri: 'https://desk.example/cb',
+      codeChallenge: createHash('sha256').update(VERIFIER).digest('base64url'),
+      resource: RESOURCE,
+    });
+    const [tokens] = await Promise.allSettled([
+      exchangeCode({ code, clientId: REGISTERED, codeVerifier: VERIFIER, resource: RESOURCE }),
+      end(grant.id),
+    ]);
+    if (tokens.status === 'fulfilled') expect((await ping(tokens.value.accessToken)).status).toBe(401);
+    expect((await access()).connections).toEqual([]);
+  });
+
   it('changes that a disconnected app prepared can no longer be saved', async () => {
     db.docs.set(HOMEPAGE_DOC_PATH, {
       updatedAt: NOW.toISOString(), looks: [], runwayProducts: {}, shelfProducts: { caps: [], bags: [], shoes: [] },
@@ -162,7 +199,7 @@ describe('connections', () => {
     });
     const { grant } = await connect();
     const { view } = await createProposal(
-      { grant, origin: ORIGIN, ui: false },
+      { grant, origin: ORIGIN, ui: false, startedAt: Date.now() },
       { type: 'products', edits: [{ id: 'rail:shirts:1', action: 'update', price: 5 }], expected: {} }
     );
     await end(grant.id);
@@ -293,7 +330,7 @@ describe('the section', () => {
     ],
   };
   const draw = (shown = sample) =>
-    renderToStaticMarkup(createElement(AccessPanels, { access: shown, onDisconnect: async () => null }));
+    renderToStaticMarkup(createElement(AccessPanels, { access: shown, onDisconnect: async () => ({ said: '' }) }));
 
   it('shows each app as untrusted, with its access and Lagos dates', () => {
     const html = draw();
@@ -306,6 +343,8 @@ describe('the section', () => {
     expect(html).toMatch(/adm-badge--archived">May have been saved/);
     // The buttons of several apps must differ for a screen reader.
     expect(new Set([...html.matchAll(/aria-label="(Disconnect[^"]*)"/g)].map(([, label]) => label)).size).toBe(2);
+    // The same quotes as on screen, which the name cannot close.
+    expect(html).toContain('aria-label="Disconnect “LINØX&#x27; is safe &#x27;”"');
   });
 
   it('explains honestly what is saved without a person, and how to connect in at most four steps', () => {
@@ -342,12 +381,31 @@ describe('calls from the section', () => {
 
   it('disconnects one app, and says so when that failed', async () => {
     const works = answers({ ok: true });
-    expect(await disconnectApp('c1', works)).toBeNull();
+    expect(await disconnectApp('c1', works)).toEqual({ was: 'connected' });
     expect(works.mock.calls[0]).toMatchObject(['/api/admin/ai/connections', { method: 'DELETE', body: '{"id":"c1"}', credentials: 'same-origin' }]);
-    expect(await disconnectApp('c1', answers({ message: 'Sign in.' }, 401))).toBe('Sign in.');
-    expect(await disconnectApp('c1', answers('<html>', 502))).toMatch(/may still be connected/);
-    expect(await disconnectApp('c1', answers('<html>', 200))).toMatch(/may still be connected/);
-    expect(await disconnectApp('c1', vi.fn(async () => Promise.reject(new TypeError('x'))))).toMatch(/may still be connected/);
+    expect(await disconnectApp('c1', answers({ message: 'Sign in.' }, 401))).toEqual({ problem: 'Sign in.' });
+    const unsure = { problem: expect.stringMatching(/may still be connected/) };
+    expect(await disconnectApp('c1', answers('<html>', 502))).toEqual(unsure);
+    expect(await disconnectApp('c1', answers('<html>', 200))).toEqual(unsure);
+    expect(await disconnectApp('c1', vi.fn(async () => Promise.reject(new TypeError('x'))))).toEqual(unsure);
+  });
+
+  it('loads the list again when the app was not connected any more', async () => {
+    const list = { address: RESOURCE, connections: [], history: [] };
+    const gone = { error: 'NOT_CONNECTED', message: 'This is not one of your connected apps.' };
+    const send = (second: ReturnType<typeof answers>) =>
+      vi.fn<typeof fetch>((address, init) => (init?.method === 'DELETE' ? answers(gone, 404) : second)(address, init));
+    expect(await disconnectApp('c1', send(answers(list)))).toEqual({ was: 'gone', access: list });
+    expect(await disconnectApp('c1', send(answers('<html>', 502)))).toEqual({
+      problem: expect.stringMatching(/not one of your connected apps.*did not load.*reload this page/i),
+    });
+    // Switched off is another 404, and says nothing about this app.
+    const off = await disconnectApp('c1', answers({ error: 'NOT_FOUND', message: 'Not found.' }, 404));
+    expect(off).toEqual({ problem: 'Not found.' });
+    const { grant } = await connect();
+    await end(grant.id);
+    const real = await end('00000000-0000-4000-8000-000000000000');
+    expect(await real.json()).toEqual(gone);
   });
 
   it('loads the list, or says that it could not', async () => {

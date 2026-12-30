@@ -17,10 +17,16 @@ import {
   hideContact,
   hideName,
   hideOwnContact,
+  HIDDEN_TEXT,
   holdsAnyContact,
+  isHidden,
+  keepName,
+  keepReference,
+  keepText,
   mentionsContact,
 } from '@/lib/mcp/contact-details';
 import type { Contact } from '@/lib/mcp/contact-details';
+import { keepDiff, keepOrders, keptEmailLines } from '@/lib/mcp/kept-form';
 import type { Change, OrderPreview, ProposalView } from '@/lib/mcp/proposals';
 import { quote } from '@/lib/mcp/views';
 import { formatMoney } from '@/lib/money';
@@ -93,23 +99,39 @@ function productLabel(edits: ProductEdit[], total: number): string {
   return `${labels.size === 1 ? only : 'Save changes'}${many}`;
 }
 
+/** Kept notes are made of checked text. This looks at each whole line once more. */
+const keepNotes = (notes: string[]) => notes.map((note) => keepReference(note));
+
 function nameSome(diffs: ProductDiff[]): string {
   const names = diffs.slice(0, NAMES_IN_SUMMARY).map((diff) => quote(diff.name));
   const more = diffs.length - names.length;
   return `${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
+const linkedNote = (linked: ProductDiff[]) =>
+  `Linked products share a price, so these change too: ${linked.map((diff) => quote(diff.name)).join(', ')}.`;
+
+/** For the history, from checked names. The whole line is checked again. */
+function summarize(label: string, diffs: ProductDiff[]): string {
+  const summary = `${label}: ${nameSome(diffs)}.`;
+  if (keepReference(summary) !== summary) return `${label}. ${HIDDEN_TEXT}.`;
+  const canLook = diffs.slice(0, NAMES_IN_SUMMARY).some(({ name, after }) => after && isHidden(name));
+  return canLook ? `${summary} Hidden names are shown in Products.` : summary;
+}
+
 async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<PreparedChange> {
   const diffs = await previewProductEdits(edits);
-  const linked = diffs.filter((diff) => diff.linked);
+  const keptDiffs = diffs.map(keepDiff);
   const deleted = diffs.filter((diff) => !diff.after);
   const preview: ProposalView['preview'] = { type: 'products', diffs };
-  const notes = [
-    ...(linked.length > 0
-      ? [`Linked products share a price, so these change too: ${linked.map((diff) => quote(diff.name)).join(', ')}.`]
-      : []),
-    ...(deleted.length > 0 ? ['A deleted product cannot be brought back.'] : []),
-  ];
+  const notesOn = (shown: ProductDiff[]) => {
+    const linked = shown.filter((diff) => diff.linked);
+    return [
+      ...(linked.length > 0 ? [linkedNote(linked)] : []),
+      ...(deleted.length > 0 ? ['A deleted product cannot be brought back.'] : []),
+    ];
+  };
+  const actionLabel = productLabel(edits, diffs.length);
   return {
     change: {
       type: 'products',
@@ -118,10 +140,13 @@ async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<Prepare
     },
     emailsCustomer: false,
     preview,
-    actionLabel: productLabel(edits, diffs.length),
-    notes,
-    summary: `${productLabel(edits, diffs.length)}: ${nameSome(diffs)}.`,
-    kept: { preview, notes },
+    actionLabel,
+    notes: notesOn(diffs),
+    summary: summarize(actionLabel, keptDiffs),
+    kept: {
+      preview: { type: 'products', diffs: keptDiffs },
+      notes: keepNotes(notesOn(keptDiffs)),
+    },
   };
 }
 
@@ -149,26 +174,8 @@ function toPreview(order: OrderDetail, existing: OrderDetail): OrderPreview {
   };
 }
 
-/** The same side for keeping, where nothing may hold contact details, new text included. */
-function toKept(preview: OrderPreview, contact: Contact): OrderPreview {
-  const { carrier, trackingNumber, trackingUrl } = preview;
-  return {
-    ...preview,
-    items: preview.items.map((item) => ({ ...item, id: '' })),
-    carrier: carrier && hideContact(carrier, contact),
-    trackingNumber: trackingNumber && hideOwnContact(trackingNumber, contact),
-    trackingUrl: trackingUrl && hideOwnContact(trackingUrl, contact),
-    timeline: preview.timeline.map((event) => ({
-      ...event,
-      note: event.note && hideContact(event.note, contact),
-    })),
-  };
-}
-
 /** What the stage email will carry, whether or not this change sets it. */
-function emailNotes(after: OrderPreview): string[] {
-  const { carrier, link, delivery } = statusEmailLines(after);
-  const lines = [carrier, link, delivery].filter(Boolean);
+function emailNotes(after: OrderDetail, lines: string[]): string[] {
   const said = lines.length > 0 ? `The email will say: ${lines.map(quote).join(', ')}.` : '';
   return [
     'The customer will be emailed when this is saved.',
@@ -194,20 +201,23 @@ async function prepareOrder({ id, patch }: ChangeOf<'order'>): Promise<PreparedC
       ? 'Save order'
       : `Mark as ${stage}${emailsCustomer ? ' and email customer' : ''}`;
   const contact = contactOf(was);
-  const withNotes = (from: OrderPreview, to: OrderPreview): KeptPreview => ({
-    preview: { type: 'order', before: from, after: to },
-    notes: [
-      ...(emailsCustomer ? emailNotes(to) : ['The customer will not be emailed.']),
-      ...longTimeline(next),
-    ],
-  });
+  const notesOn = (lines: string[]) => [
+    ...(emailsCustomer ? emailNotes(next, lines) : ['The customer will not be emailed.']),
+    ...longTimeline(next),
+  ];
+  const { carrier, link, delivery } = statusEmailLines(after);
+  const [keptBefore, keptAfter] = keepOrders(before, after, contact);
   return {
     change: { type: 'order', id, patch, expectedUpdatedAt: was.updatedAt },
     emailsCustomer,
-    ...withNotes(before, after),
+    preview: { type: 'order', before, after },
+    notes: notesOn([carrier, link, delivery].filter(Boolean)),
     actionLabel,
     summary: `${actionLabel}: order ${was.orderNumber}.`,
-    kept: withNotes(toKept(before, contact), toKept(after, contact)),
+    kept: {
+      preview: { type: 'order', before: keptBefore, after: keptAfter },
+      notes: keepNotes(notesOn(keptEmailLines(keptAfter))),
+    },
   };
 }
 
@@ -217,6 +227,7 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
   const [before, after] = [toPreview(was, was), toPreview(next, was)];
   const { title, body, kind } = planned.message;
   const contact = contactOf(was);
+  const [keptBefore, keptAfter] = keepOrders(before, after, contact);
   const actionLabel = emailsCustomer ? 'Send message and email customer' : 'Post message';
   const delivery = emailsCustomer ? messageEmailDelivery(kind, next.estimatedDelivery) : '';
   const emailText = delivery ? { emailDelivery: delivery } : {};
@@ -238,13 +249,13 @@ async function prepareMessage({ id, message }: ChangeOf<'message'>): Promise<Pre
     kept: {
       preview: {
         type: 'message',
-        before: toKept(before, contact),
-        after: toKept(after, contact),
-        title: hideContact(title, contact),
-        body: hideContact(body, contact),
+        before: keptBefore,
+        after: keptAfter,
+        title: keepText(title, contact),
+        body: keepText(body, contact),
         ...emailText,
       },
-      notes,
+      notes: keepNotes(notes),
     },
   };
 }
@@ -294,13 +305,13 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
   const contact = contactOf(order);
   assertContactKeptApart(input, contact);
   const { customerName, items, total } = order;
-  const preview: ProposalView['preview'] = { type: 'offline-order', customerName, items, total };
-  const notes = [
+  const preview = { type: 'offline-order' as const, customerName, items, total };
+  const notesOn = (note: string | undefined) => [
     'The order will be recorded as already paid. Stock will not be reduced.',
     'The customer will not be emailed.',
     `${contact.phone ? 'The email, phone and address were given' : 'The email and address were given, but no phone'}. They stay out of the chat, so check them before approving.`,
     `Delivery by ${order.estimatedDelivery}.`,
-    `Note the customer sees on the order: ${quote(input.initialNote)}`,
+    `Note the customer sees on the order: ${quote(note)}`,
     ...(input.discountNaira ? [`Discount taken off: ${formatMoney(input.discountNaira)}.`] : []),
   ];
   return {
@@ -308,10 +319,22 @@ function prepareOfflineOrder({ input: asked }: ChangeOf<'offline-order'>): Prepa
     emailsCustomer: false,
     preview,
     actionLabel: 'Log paid order',
-    notes,
+    notes: notesOn(input.initialNote),
     summary: `Log paid order: ${formatMoney(total)}.`,
-    // The check above keeps contact details out of all of it.
-    kept: { preview, notes },
+    // The check above refuses whole contact details. Here a part of the address goes too.
+    kept: {
+      preview: {
+        ...preview,
+        customerName: keepName(customerName, contact),
+        items: items.map((item) => ({
+          ...item,
+          name: keepText(item.name, contact),
+          size: item.size && keepText(item.size, contact),
+          category: item.category && keepText(item.category, contact),
+        })),
+      },
+      notes: keepNotes(notesOn(input.initialNote && keepText(input.initialNote, contact))),
+    },
   };
 }
 

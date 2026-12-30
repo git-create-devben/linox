@@ -11,6 +11,8 @@ export interface McpContext {
   grant: McpGrant;
   origin: string;
   ui: boolean;
+  /** When the request came in, in milliseconds. All time limits count from here. */
+  startedAt: number;
 }
 
 const INSTRUCTIONS = [

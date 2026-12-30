@@ -75,6 +75,10 @@ interface QueryShape {
  * use. As in Firestore, sorting leaves out documents without the field and breaks ties by path,
  * and a range on one field together with a filter on another needs an index the project lacks.
  */
+/** A dot leads into a map, as in Firestore. */
+const valueAt = (from: unknown, field: string): unknown =>
+  field.split('.').reduce<unknown>((value, key) => (value as Data | undefined)?.[key], from);
+
 const query = (name: string, shape: QueryShape) => ({
   where: (field: string, op: '==' | '<=', value: unknown) =>
     op === '<='
@@ -92,7 +96,7 @@ const query = (name: string, shape: QueryShape) => ({
     }
     let paths = [...db.docs.keys()].filter((path) => path.startsWith(`${name}/`));
     const data = (path: string) => db.docs.get(path) as Data;
-    paths = paths.filter((path) => shape.filters.every(([f, v]) => data(path)[f] === v));
+    paths = paths.filter((path) => shape.filters.every(([f, v]) => valueAt(data(path), f) === v));
     if (shape.atMost) {
       const [field, max] = shape.atMost;
       if (shape.filters.length > 0 || shape.order?.[0] !== field) {

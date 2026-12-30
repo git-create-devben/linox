@@ -397,16 +397,51 @@ export async function listGrants(uid: string): Promise<McpGrant[]> {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/** End one of this person's connections. False when they have no such connection. */
+/** The codes with which this person's apps could still sign in. A used code no longer names them. */
+const findUnusedCodes = async (uid: string) =>
+  (await getFirebaseAdminDb().collection('mcp_codes').where('grant.uid', '==', uid).get()).docs;
+
+/**
+ * Remove the codes of one app. If one was exchanged since it was found, the connection it made ends
+ * too.
+ */
+async function removeCodes(
+  found: Awaited<ReturnType<typeof findUnusedCodes>>,
+  clientId: string
+): Promise<void> {
+  const codes = found.filter((doc) => (doc.data() as UnusedCode).grant.clientId === clientId);
+  await Promise.all(
+    codes.map(({ ref }) =>
+      getFirebaseAdminDb().runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return;
+        const record = snap.data() as UnusedCode | SpentCode;
+        if (!('usedAt' in record)) tx.delete(ref);
+        else if (record.grantId) endGrant(tx, await readGrant(tx, record.grantId), Date.now());
+      })
+    )
+  );
+}
+
+/**
+ * End one of this person's connections, and the codes with which the same app could sign in again at
+ * once. False when they have no such connection. Another connection that the app already had stays.
+ * If the codes cannot be removed this throws, though the connection has ended. It may be called again.
+ */
 export async function revokeGrant(id: string, uid: string): Promise<boolean> {
   // The id comes from a request; Firestore throws on ids it does not allow.
   if (!/^[0-9a-f-]{36}$/.test(id)) return false;
-  return getFirebaseAdminDb().runTransaction(async (tx) => {
-    const grant = await readGrant(tx, id);
-    if (grant?.uid !== uid) return false;
-    endGrant(tx, grant, Date.now());
-    return true;
-  });
+  const [ended, codes] = await Promise.all([
+    getFirebaseAdminDb().runTransaction(async (tx) => {
+      const grant = await readGrant(tx, id);
+      if (grant?.uid !== uid) return null;
+      endGrant(tx, grant, Date.now());
+      return grant;
+    }),
+    findUnusedCodes(uid),
+  ]);
+  if (ended) await removeCodes(codes, ended.clientId);
+  return ended !== null;
 }
 
 /** Remember whether the connected app can show cards. */

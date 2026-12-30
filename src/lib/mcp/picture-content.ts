@@ -22,15 +22,15 @@ import {
 import type { Change, Tone, Words } from '@/components/mcp/view-words';
 import type { OrderSummary, ShownItem } from '@/lib/admin-actions/orders';
 import type { ProductDiff, ProductSummary } from '@/lib/admin-actions/products';
-import { statusEmailLines } from '@/lib/email/order-email-templates';
 import {
   contactOf,
-  HIDDEN_TEXT,
-  hideContact,
-  hideName,
-  hideOwnContact,
+  isHidden,
+  keepName,
+  keepReference,
+  keepText,
+  NOBODY,
 } from '@/lib/mcp/contact-details';
-import type { Contact } from '@/lib/mcp/contact-details';
+import { keepDiff, keepOrders, keepProduct, keptEmailLines } from '@/lib/mcp/kept-form';
 import type { PhotoRef } from '@/lib/mcp/picture-photos';
 import type { OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import type { McpView, ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
@@ -72,23 +72,10 @@ const change = (changes: Change[]): Block[] =>
   changes.map((entry) => ({ type: 'change', ...entry }));
 const when = (isTrue: unknown, ...blocks: Block[]): Block[] => (isTrue ? blocks : []);
 
-/** For text that belongs to no customer in particular. */
-const NOBODY: Contact = { email: '', address: '' };
-const safe = (text: string, contact = NOBODY) => hideContact(text, contact);
-/** Checked one by one: a row of shoe sizes together looks like a phone number. */
-const listed = (values: string[]) => values.map((value) => safe(value)).join(', ');
-const safeProduct = (product: ProductSummary): ProductSummary => ({
-  ...product,
-  name: safe(product.name),
-  places: product.places.map((place) => safe(place)),
-  sizes: product.sizes.map((size) => safe(size)),
-  offSizes: product.offSizes?.map((size) => safe(size)),
-});
-
 const asOf = (time: string | undefined) =>
   when(time, mute(`As of ${showTime(time ?? '')}, Lagos time.`));
 const customer = (name: string | null, contact = NOBODY) =>
-  fact('Customer', hideName(name ?? '', contact) || 'Not known');
+  fact('Customer', keepName(name ?? '', contact) || 'Not known');
 const PARTIAL: Block = {
   type: 'banner',
   tone: 'warn',
@@ -119,19 +106,20 @@ class Composer {
     ];
   }
 
-  private product = (product: ProductSummary): Block => {
+  private product = (raw: ProductSummary): Block => {
+    const product = keepProduct(raw);
     const { price, discountPct, places, soldOut, hidden, processing, sizes, offSizes } = product;
     const off = discountPct > 0 ? ` after ${discountPct}% off ${formatMoney(price)}` : '';
     return {
       type: 'entry',
       photo: this.photo(product),
       blocks: [
-        strong(safe(product.name)),
+        strong(product.name),
         line(price > 0 ? `${shopperPrice(product)}${off}` : 'No price set'),
         line(`Stock: ${stockWords(product).toLowerCase()}`),
-        ...when(sizes.length > 0, line(`Sizes: ${listed(sizes)}`)),
-        ...when(offSizes?.length, line(`Turned off: ${listed(offSizes ?? [])}`)),
-        mute(places.length > 0 ? `Shown in ${listed(places)}` : 'Not placed in the store'),
+        ...when(sizes.length > 0, line(`Sizes: ${sizes.join(', ')}`)),
+        ...when(offSizes?.length, line(`Turned off: ${offSizes?.join(', ')}`)),
+        mute(places.length > 0 ? `Shown in ${places.join(', ')}` : 'Not placed in the store'),
         ...when(soldOut, tag('bad', 'Sold out')),
         ...when(hidden, tag('plain', 'Hidden from shoppers')),
         ...when(processing === 'failed', tag('bad', 'Image failed')),
@@ -227,9 +215,9 @@ class Composer {
       type: 'entry',
       photo: this.photo(item),
       blocks: [
-        strong(safe(item.name, contact)),
-        ...when(item.size, fact('Size', safe(item.size ?? '', contact))),
-        ...when(item.category, fact('Category', safe(item.category ?? '', contact))),
+        strong(keepText(item.name, contact)),
+        ...when(item.size, fact('Size', keepText(item.size ?? '', contact))),
+        ...when(item.category, fact('Category', keepText(item.category ?? '', contact))),
         line(`${item.quantity} × ${formatMoney(item.price)}`),
       ],
     }));
@@ -246,7 +234,7 @@ class Composer {
         lines: [
           ...shortage
             .slice(0, this.most)
-            .map(({ name, pieces }) => `${safe(name, contact)}: ${count(pieces, 'piece')}`),
+            .map(({ name, pieces }) => `${keepText(name, contact)}: ${count(pieces, 'piece')}`),
           ...(left > 0 ? [`and ${left} more`] : []),
         ],
       },
@@ -271,12 +259,12 @@ class Composer {
       heading('Items'),
       ...this.items(order.items, contact),
       heading('Courier'),
-      ...when(carrier, fact('Courier', safe(carrier ?? '', contact))),
+      ...when(carrier, fact('Courier', keepText(carrier ?? '', contact))),
       ...when(
         trackingNumber,
-        fact('Tracking number', hideOwnContact(trackingNumber ?? '', contact))
+        fact('Tracking number', keepReference(trackingNumber ?? '', contact))
       ),
-      ...when(trackingUrl, fact('Tracking link', hideOwnContact(trackingUrl ?? '', contact))),
+      ...when(trackingUrl, fact('Tracking link', keepReference(trackingUrl ?? '', contact))),
       ...when(!carrier && !trackingNumber && !trackingUrl, line('No courier details yet.')),
       mute(
         'The customer’s email, phone and address, the bag ids, the messages and the history are on the LINØX page.'
@@ -284,15 +272,16 @@ class Composer {
     ];
   }
 
-  private diff = (isPending: boolean) => (diff: ProductDiff): Block => {
+  private diff = (isPending: boolean) => (raw: ProductDiff): Block => {
+    const diff = keepDiff(raw);
     const { before, after } = diff;
-    const edits = after ? productChanges(safeProduct(before), safeProduct(after)) : [];
+    const edits = after ? productChanges(before, after) : [];
     return {
       type: 'entry',
       photo: this.photo(diff),
       blocks: [
-        strong(safe(diff.name)),
-        mute(before.places.length > 0 ? listed(before.places) : 'Not placed in the store'),
+        strong(diff.name),
+        mute(before.places.length > 0 ? before.places.join(', ') : 'Not placed in the store'),
         ...when(diff.linked, line('Also changes, because it shares this price')),
         ...(after
           ? edits.length > 0
@@ -347,27 +336,28 @@ class Composer {
           }),
         ];
       case 'order': {
-        const { before, after } = preview;
-        const { carrier, link, delivery } = statusEmailLines(after);
+        const [before, after] = keepOrders(preview.before, preview.after);
         const description = ORDER_STAGES.find(({ key }) => key === after.status)?.description;
         const email: Block = {
           type: 'entry',
           blocks: [
             strong(`${stageLabel(after.status)}: order ${after.orderNumber}`),
-            ...[description, carrier, link, delivery].flatMap((text) => (text ? [line(text)] : [])),
+            ...when(description, line(description ?? '')),
+            ...keptEmailLines(after).map(line),
           ],
         };
         return this.orderChange(before, after, isPending, when(emailsCustomer, emailHeading, email));
       }
       case 'message': {
         const { title, body, emailDelivery } = preview;
-        return this.orderChange(preview.before, preview.after, isPending, [
+        const [before, after] = keepOrders(preview.before, preview.after);
+        return this.orderChange(before, after, isPending, [
           emailsCustomer ? emailHeading : heading('Message on the customer’s order page'),
           {
             type: 'entry',
             blocks: [
-              strong(title),
-              line(body),
+              strong(keepText(title)),
+              line(keepText(body)),
               ...when(emailsCustomer && emailDelivery, line(emailDelivery ?? '')),
             ],
           },
@@ -392,13 +382,22 @@ class Composer {
       heading('Each product'),
       ...this.some(
         ordered,
-        ({ name, ok, error }) => ({
-          type: 'entry',
-          blocks: [strong(safe(name)), ok ? line('Saved') : line(safe(error ?? 'Not saved'))],
-        }),
+        ({ name, ok, unsure, error }) => {
+          const problem =
+            error ?? (unsure ? 'Not confirmed as saved. Check the LINØX page.' : 'Not saved');
+          return {
+            type: 'entry',
+            blocks: [strong(keepText(name)), line(ok ? 'Saved' : keepText(problem))],
+          };
+        },
         (left) => {
-          const failed = left.filter(({ ok }) => !ok).length;
-          return `and ${left.length} more, ${failed > 0 ? `${failed} of them not saved` : 'all saved'}`;
+          const failed = left.filter(({ ok, unsure }) => !ok && !unsure).length;
+          const unsure = left.filter((item) => !item.ok && item.unsure).length;
+          const parts = [
+            failed > 0 && `${failed} of them not saved`,
+            unsure > 0 && `${unsure} of them not confirmed as saved`,
+          ].filter(Boolean);
+          return `and ${left.length} more, ${parts.join(', ') || 'all saved'}`;
         }
       ),
     ];
@@ -416,7 +415,7 @@ class Composer {
             lines: [
               proposal.sensitive
                 ? 'A person must approve this on the LINØX page, signed in as an admin.'
-                : 'It is only saved once the admin says yes in the chat.',
+                : 'It is saved when the app says that the admin agreed.',
               `This change expires at ${showTime(proposal.expiresAt)}, Lagos time.`,
             ],
           }
@@ -426,14 +425,14 @@ class Composer {
       ...when(
         isPending && notes.length > 0,
         heading('Good to know'),
-        ...this.some(notes, (note) => line(note))
+        ...this.some(notes, (note) => line(keepReference(note)))
       ),
     ];
   }
 
   result(result: ResultView): Block[] {
     const words = resultWords(result);
-    return [banner({ ...words, text: safe(words.text) }), ...this.results(result.items)];
+    return [banner({ ...words, text: keepText(words.text) }), ...this.results(result.items)];
   }
 }
 
@@ -467,12 +466,17 @@ function compose(view: McpView, composer: Composer): { title: string; blocks: Bl
 export function pictureContent(view: McpView, mostEntries: number): PictureContent {
   const composer = new Composer(mostEntries);
   const { title, blocks } = compose(view, composer);
-  const isHiding = JSON.stringify(blocks).includes(HIDDEN_TEXT);
+  const isHiding = isHidden(JSON.stringify(blocks));
+  // Once a change is settled, its page keeps no contact details either.
+  const where =
+    view.kind === 'result' || (view.kind === 'proposal' && view.data.status !== 'pending')
+      ? 'The product or order in the LINØX admin has this text.'
+      : 'The LINØX page has this text.';
   return {
     title,
     blocks: [
       ...blocks,
-      ...when(isHiding, mute('Pictures never show contact details. The LINØX page has this text.')),
+      ...when(isHiding, mute(`Pictures never show contact details. ${where}`)),
     ],
     photos: composer.photos,
   };

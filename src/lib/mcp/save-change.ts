@@ -81,7 +81,12 @@ async function saveProducts(
   );
   return {
     ...describeProducts(results),
-    items: results.map(({ ok, error }, i) => ({ name: diffs[i].name, ok, ...(error ? { error } : {}) })),
+    items: results.map((item, i) => ({
+      name: diffs[i].name,
+      ok: item.ok,
+      ...(isUnsure(item) ? { unsure: true as const } : {}),
+      ...(item.error ? { error: item.error } : {}),
+    })),
     unsavedIds: results.filter((result) => !result.ok && !isUnsure(result)).map(({ id }) => id),
   };
 }
@@ -154,7 +159,12 @@ export async function saveChange(
     return {
       status: refused ? 'failed' : 'applying',
       summary: refused ? `Nothing was saved. ${error}` : `This change ${MAY_BE_SAVED}.`,
-      items: namesOf(preview).map((name) => ({ name, ok: false, error })),
+      items: namesOf(preview).map((name) => ({
+        name,
+        ok: false,
+        ...(refused ? {} : { unsure: true as const }),
+        error,
+      })),
     };
   }
 }

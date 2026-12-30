@@ -3,12 +3,13 @@
  * tool can mix it with the server's own words by accident.
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import { after } from 'next/server';
 import { AdminActionError } from '@/lib/admin-actions/errors';
 import type { OrderDetail } from '@/lib/admin-actions/orders';
 import type { StoreOverview } from '@/lib/admin-actions/overview';
 import type { McpScope } from '@/lib/mcp/config';
 import { MAY_BE_SAVED } from '@/lib/mcp/activity';
-import { logFailure } from '@/lib/mcp/http';
+import { logFailure, logTimeout } from '@/lib/mcp/http';
 import type { McpContext } from '@/lib/mcp/server';
 import { splitCustomerText } from '@/lib/mcp/view-data';
 import type { McpView, ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
@@ -100,12 +101,23 @@ function toolResult(origin: string, { view, text: words }: Answer): CallToolResu
   };
 }
 
+/** Most apps give up after 60 seconds, so every answer goes out within these, picture included. */
+const ANSWER_LIMIT_MS = 50 * 1000;
+const DRAWING_LIMIT_MS = 5 * 1000;
+/** With less time than this, a drawing would only hold up the answer. */
+const MIN_DRAWING_MS = 1000;
+
+const timeLeft = ({ startedAt }: McpContext, limitMs: number) =>
+  Math.max(0, startedAt + limitMs - Date.now());
+
 /**
  * A picture for apps without cards. It is extra: whatever goes wrong with it, the answer stands. It
- * is drawn after the tool's own time limit, and has five seconds of its own.
+ * gets what the tool left of the time. After a save the answer matters more, so there it is only
+ * tried while all of its time is left.
  */
 async function withPicture(
   ctx: McpContext,
+  work: Work,
   { view, pictured = view }: Answer,
   result: CallToolResult
 ): Promise<CallToolResult> {
@@ -113,7 +125,9 @@ async function withPicture(
   try {
     // Loaded only here: it is large, and apps with cards never need it.
     const { renderPicture } = await import('@/lib/mcp/render-picture');
-    const png = await renderPicture(pictured, { site: ctx.origin });
+    const limitMs = Math.min(DRAWING_LIMIT_MS, timeLeft(ctx, ANSWER_LIMIT_MS));
+    if (limitMs < (work === 'save' ? DRAWING_LIMIT_MS : MIN_DRAWING_MS)) return result;
+    const png = await renderPicture(pictured, { site: ctx.origin, limitMs });
     if (!png) return result;
     const image = {
       type: 'image' as const,
@@ -133,12 +147,11 @@ const toolError = (text: string): CallToolResult => ({
 });
 
 const READ_LIMIT_MS = 40 * 1000;
-const CHANGE_LIMIT_MS = 50 * 1000;
 
 /**
- * When a tool stops waiting, and what it then says. Most apps give up after 60 seconds without any
- * words at all. The work behind it may still finish, so only a tool that cannot save anything says
- * that nothing was saved.
+ * When a tool stops waiting, counted from the start of the request, and what it then says. Apps that
+ * give up themselves say nothing at all. The work behind it may still finish, so only a tool that
+ * cannot save anything says that nothing was saved.
  */
 const GIVE_UP = {
   read: {
@@ -146,25 +159,47 @@ const GIVE_UP = {
     text: 'LINØX could not load this in time. Try again, and do not use older figures instead.',
   },
   prepare: {
-    afterMs: CHANGE_LIMIT_MS,
+    afterMs: ANSWER_LIMIT_MS,
     text: 'LINØX took too long to prepare this change. Nothing was saved. Try again.',
   },
   save: {
-    afterMs: CHANGE_LIMIT_MS,
+    afterMs: ANSWER_LIMIT_MS,
     text: `LINØX took too long to answer. This change ${MAY_BE_SAVED}. Saving the same change again tells what became of it; it is never saved twice.`,
   },
   cancel: {
-    afterMs: CHANGE_LIMIT_MS,
+    afterMs: ANSWER_LIMIT_MS,
     text: `LINØX took too long to answer, so it is not known whether this change was cancelled. It ${MAY_BE_SAVED}.`,
   },
 } as const;
+type Work = keyof typeof GIVE_UP;
+
+/**
+ * A host may stop the server once the answer is out. This asks it to wait for the work too, so that
+ * a save which outlives its answer can still finish and write down how it ended.
+ */
+function keepAlive(run: Promise<unknown>): void {
+  try {
+    after(() => run.then(() => undefined, () => undefined));
+  } catch {
+    // Not in a request, or on a host that cannot do this. The work runs on as far as it is let.
+  }
+}
 
 /** Wait for the work of a tool, but not for ever. */
-async function withinLimit<T>(work: keyof typeof GIVE_UP, run: Promise<T>): Promise<T> {
+async function withinLimit<T>(
+  ctx: McpContext,
+  { name, work }: Pick<GuardedTool, 'name' | 'work'>,
+  run: Promise<T>
+): Promise<T> {
   const { afterMs, text } = GIVE_UP[work];
+  keepAlive(run);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeIsUp = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new AdminActionError('TIMED_OUT', text)), afterMs);
+    timer = setTimeout(() => {
+      logTimeout(`Tool ${name}`);
+      run.catch((err: unknown) => logFailure(`Tool ${name}, after it timed out,`, err));
+      reject(new AdminActionError('TIMED_OUT', text));
+    }, timeLeft(ctx, afterMs));
   });
   try {
     return await Promise.race([run, timeIsUp]);
@@ -177,7 +212,7 @@ interface GuardedTool {
   name: string;
   scope: McpScope;
   /** What it does, which decides how long it may take and what is known if it takes longer. */
-  work: keyof typeof GIVE_UP;
+  work: Work;
 }
 
 /**
@@ -194,8 +229,8 @@ export function guardTool<Input>(
       if (!ctx.grant.scopes.includes(scope)) {
         throw new AdminActionError('NOT_ALLOWED', 'The admin did not allow this app to do that.');
       }
-      const answer = await withinLimit(work, run(input));
-      return await withPicture(ctx, answer, toolResult(ctx.origin, answer));
+      const answer = await withinLimit(ctx, { name, work }, run(input));
+      return await withPicture(ctx, work, answer, toolResult(ctx.origin, answer));
     } catch (err) {
       if (err instanceof AdminActionError) return toolError(`${err.message} (${err.code})`);
       logFailure(`Tool ${name}`, err);

@@ -5,7 +5,9 @@ import type { PhotoCrop } from '@/lib/photo-crop';
 import { photoAddress } from '@/mcp-card/card-calls';
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
-const MAX_PIXELS = 50_000_000;
+/** Enough for a photo from a 12-megapixel phone. Decoding one takes about 50 MB of memory. */
+const MAX_PIXELS = 12_500_000;
+const DECODED_AT_ONCE = 2;
 /** For all photos of a picture together. */
 const PHOTOS_LIMIT_MS = 3000;
 /** Never SVG: it is a document, which can name other files. */
@@ -41,6 +43,25 @@ async function download(address: string, signal: AbortSignal): Promise<Buffer | 
     chunks.push(value);
   }
 }
+
+/** Run at most `most` pieces of work at the same time. The others wait for a turn. */
+export function takeTurns(most: number) {
+  const waiting: (() => void)[] = [];
+  let free = most;
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    if (free > 0) free -= 1;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+}
+/** Shared by all requests, since they share the memory too. */
+const decode = takeTurns(DECODED_AT_ONCE);
 
 async function toTile(bytes: Buffer, crop: PhotoCrop | undefined): Promise<string | null> {
   const photo = sharp(bytes, { limitInputPixels: MAX_PIXELS });
@@ -79,7 +100,7 @@ export async function loadPhotos(
     const bytes = downloads.get(address) ?? download(address, signal);
     downloads.set(address, bytes);
     const file = await bytes;
-    const tile = file && (await toTile(file, crop));
+    const tile = file && (await decode(async () => (signal.aborted ? null : toTile(file, crop))));
     if (tile) loaded.set(photoKey(ref), tile);
   };
   const refs = new Map(wanted.map((ref) => [photoKey(ref), ref]));

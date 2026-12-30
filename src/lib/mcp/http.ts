@@ -58,6 +58,9 @@ export function logFailure(step: string, err: unknown): void {
   console.error(`[LINOX MCP] ${step} failed:`, kind, ...(code === null ? [] : [code]));
 }
 
+/** The step may still end well or badly later on, so this is not called a failure. */
+export const logTimeout = (step: string) => console.error(`[LINOX MCP] ${step} timed out.`);
+
 /** Wrap a route any app may call: 404 while switched off, and OAuth's own words for errors. */
 export function publicRoute<Rest extends unknown[]>(
   step: string,

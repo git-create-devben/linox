@@ -20,6 +20,7 @@ import {
 import type { ActivityEntry } from '@/lib/mcp/activity';
 import { deleteExpired } from '@/lib/mcp/clean-up';
 import type { Contact } from '@/lib/mcp/contact-details';
+import { keepResult } from '@/lib/mcp/kept-form';
 import { logFailure } from '@/lib/mcp/http';
 import { readGrant } from '@/lib/mcp/oauth-store';
 import { historySides, prepareChange } from '@/lib/mcp/prepare-change';
@@ -85,7 +86,8 @@ export interface ResultView {
   proposalId: string;
   status: ProposalStatus;
   summary: string;
-  items: { name: string; ok: boolean; error?: string }[];
+  /** `unsure` is set where a save broke off, so that it may still have gone through. */
+  items: { name: string; ok: boolean; unsure?: true; error?: string }[];
   email?: 'sent' | 'failed' | 'not_needed';
   /** Another approval is still at work. Not set once a save has broken off. */
   saving?: true;
@@ -199,7 +201,10 @@ const closed = (record: ProposalRecord, status: ProposalStatus): ProposalRecord 
 });
 
 /** Store a change for approval. `kept` is the same without contact details, for passing on. */
-export async function createProposal(ctx: McpContext, asked: Change): Promise<{ view: ProposalView; kept: ProposalView }> {
+export async function createProposal(
+  ctx: McpContext,
+  asked: Change
+): Promise<{ view: ProposalView; kept: ProposalView }> {
   const prepared = await prepareChange(asked);
   const { change, emailsCustomer, preview, actionLabel, notes, summary, kept } = prepared;
   const sensitive = isSensitive(
@@ -269,7 +274,15 @@ function refusal(input: ApplyInput, record: ProposalRecord): AdminActionError | 
 }
 
 type Claim =
-  | { kind: 'won'; record: ProposalRecord; change: Change; entry: ActivityEntry; actor: string }
+  | {
+      kind: 'won';
+      record: ProposalRecord;
+      change: Change;
+      /** As it was approved, for the names in the answer. It is not stored again. */
+      preview: ProposalView['preview'];
+      entry: ActivityEntry;
+      actor: string;
+    }
   | { kind: 'done'; result: ResultView }
   | { kind: 'refused'; error: AdminActionError };
 
@@ -337,7 +350,14 @@ async function claim(input: ApplyInput): Promise<Claim> {
     tx.set(proposalRef(id), claimed);
     // In the same transaction, so nothing can be saved without a trace.
     await recordActivity(entry, tx);
-    won = { kind: 'won', record: claimed, change, entry, actor: grant.email || grant.uid };
+    won = {
+      kind: 'won',
+      record: claimed,
+      change,
+      preview: record.view.preview,
+      entry,
+      actor: grant.email || grant.uid,
+    };
     return won;
   });
 }
@@ -358,25 +378,26 @@ export async function applyProposal(input: ApplyInput): Promise<ResultView> {
   if (claimed.kind === 'refused') throw claimed.error;
   if (claimed.kind === 'done') return claimed.result;
 
-  const { record, change, entry, actor } = claimed;
+  const { record, change, preview, entry, actor } = claimed;
   const { unsavedIds = [], ...outcome } = await saveChange(
     change,
-    record.view.preview,
+    preview,
     actor,
     origin
   );
   const result: ResultView = { proposalId: id, ...outcome };
+  const kept = keepResult(result);
   const isPartial = result.status === 'applied' && unsavedIds.length > 0;
   try {
     await getFirebaseAdminDb().runTransaction(async (tx) => {
-      tx.set(proposalRef(id), { ...record, status: result.status, result });
+      tx.set(proposalRef(id), { ...record, status: result.status, result: kept });
       await recordActivity(
         {
           ...entry,
           status: result.status,
-          ...(result.items.some(({ ok }) => !ok) ? { unsaved: true as const } : {}),
+          ...(result.items.some(({ ok, unsure }) => !ok && !unsure) ? { unsaved: true as const } : {}),
           ...(result.email === 'failed' ? { emailFailed: true as const } : {}),
-          summary: `${entry.summary} ${result.summary}`,
+          summary: `${entry.summary} ${kept.summary}`,
           before: isPartial ? withoutIds(entry.before, unsavedIds) : entry.before,
           after: isPartial ? withoutIds(entry.after, unsavedIds) : entry.after,
         },

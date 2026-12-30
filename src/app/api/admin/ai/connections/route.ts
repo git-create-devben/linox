@@ -42,7 +42,7 @@ export async function DELETE(req: Request): Promise<Response> {
     // The same answer for another admin's connection, so that it tells nothing about it.
     return (await revokeGrant(id, session.uid))
       ? noStoreJson({ ok: true })
-      : refuse(404, 'NOT_CONNECTED', 'This is not one of your connected apps. Load the list again.');
+      : refuse(404, 'NOT_CONNECTED', 'This is not one of your connected apps.');
   } catch (err) {
     if (err instanceof OAuthError) return refuse(400, 'INVALID_PAYLOAD', err.message);
     logFailure('Disconnecting an app', err);

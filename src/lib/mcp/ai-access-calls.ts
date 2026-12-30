@@ -39,18 +39,28 @@ export async function loadAccess(
   }
 }
 
-/** Null once the app is disconnected, or what went wrong. */
-export async function disconnectApp(id: string, send: typeof fetch): Promise<string | null> {
+/** `gone` means that the app was not connected any more. The list is then loaded again. */
+export type Disconnected =
+  | { was: 'connected' }
+  | { was: 'gone'; access: AiAccess }
+  | { problem: string };
+
+export async function disconnectApp(id: string, send: typeof fetch): Promise<Disconnected> {
   try {
     const { ok, reply } = await ask(send, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id }),
     });
-    if (ok && (reply as { ok?: unknown } | null)?.ok === true) return null;
-    return (!ok && messageOf(reply)) || NOT_SURE;
+    if (ok && (reply as { ok?: unknown } | null)?.ok === true) return { was: 'connected' };
+    const problem = (!ok && messageOf(reply)) || NOT_SURE;
+    if ((reply as { error?: unknown } | null)?.error !== 'NOT_CONNECTED') return { problem };
+    const loaded = await loadAccess(send);
+    return 'access' in loaded
+      ? { was: 'gone', access: loaded.access }
+      : { problem: `${problem} The list did not load again, so reload this page.` };
   } catch {
-    return NOT_SURE;
+    return { problem: NOT_SURE };
   }
 }
 

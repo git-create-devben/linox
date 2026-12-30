@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { holdsAnyContact } from '@/lib/mcp/contact-details';
+import { HIDDEN_TEXT, holdsAnyContact, keepReference, keepText } from '@/lib/mcp/contact-details';
 import { logFailure } from '@/lib/mcp/http';
 
 describe('holdsAnyContact', () => {
@@ -107,5 +107,80 @@ describe('logFailure', () => {
     }
     expect(logged('secret-token')).toEqual(['[LINOX MCP] Step failed:', 'string']);
     expect(logged(null)).toEqual(['[LINOX MCP] Step failed:', 'object']);
+  });
+});
+
+describe('what pictures and the history keep', () => {
+  const ada = { email: 'ada@example.test', phone: '08031234567', address: '12 Marina Road, Lekki, Lagos' };
+  const at = (address: string) => ({ ...ada, address });
+
+  it('hides a part of the address that names a house or a street', () => {
+    for (const text of [
+      'The rider is coming to 12 Marina Road, Lekki today.',
+      'Left at 12, MARINA  road.',
+      'He waits on Marina Rd',
+      'No. 12 Marina-Road',
+      '12 Marina, by the gate',
+    ]) {
+      expect(keepText(text, ada), text).toBe(HIDDEN_TEXT);
+    }
+    const cases: [string, string][] = [
+      ['12 Marina Road Lekki Lagos', 'Come to 12 Marina Road'],
+      ['12 Marina Road Lekki Lagos', 'Come to Marina Road'],
+      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'At flat 4'],
+      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'At Rose House'],
+      ['Flat 4,\nRose House,\n7b Ọba Akran Ave', 'On Oba Akran Avenue'],
+      ['No 5, Admiralty Way, Lekki', 'Near Admiralty Way'],
+      ['12 Marina, Lagos', 'He waits on Marina'],
+      ['12, Marina, Lagos', 'He waits on Marina'],
+      ['Opposite Shoprite, Ikeja', 'He is opposite Shoprite'],
+    ];
+    for (const [address, text] of cases) expect(keepText(text, at(address)), text).toBe(HIDDEN_TEXT);
+  });
+
+  it('leaves a town, a state or an ordinary note alone', () => {
+    for (const text of [
+      'Out for delivery in Lagos.',
+      'The rider is in Lekki, Lagos.',
+      'It is on the road.',
+      '12 pieces, packed in one box.',
+      'Arrives 2026-12-29.',
+    ]) {
+      expect(keepText(text, ada), text).toBe(text);
+    }
+    expect(keepText('Arrives in Lagos', at('Lagos'))).toBe('Arrives in Lagos');
+    expect(keepText('Arrives in Lagos', at('Ikeja, 101241 Lagos'))).toBe('Arrives in Lagos');
+    expect(keepText('Any note', at(''))).toBe('Any note');
+  });
+
+  it('hides any whole mobile number and contact link in a tracking number or link', () => {
+    for (const text of [
+      '08099998888',
+      '+234 809 999 8888',
+      '8031234567',
+      'https://wa.me/2348099998888',
+      'https://wa.me/message/ABC',
+      'https://api.whatsapp.com/send?text=hi',
+      'whatsapp://send?phone=1',
+      'tel:12345',
+      'MAILTO:x',
+      'sms:12345',
+      'https://t.me/rider',
+      'https://track.test/1/08099998888',
+      'https://track.test/?to=chi%40example.test',
+      'https://track.test/?to=%2B2348099998888',
+      'https://track.test/12-marina-road',
+    ]) {
+      expect(keepReference(text, ada), text).toBe(HIDDEN_TEXT);
+    }
+    for (const text of [
+      'GIG-123',
+      '1234567890123',
+      'https://track.test/1234567890',
+      'https://hotel.test/a:1',
+      'https://track.test/?id=100%',
+    ]) {
+      expect(keepReference(text, ada), text).toBe(text);
+    }
   });
 });

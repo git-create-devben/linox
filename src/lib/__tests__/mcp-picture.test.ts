@@ -22,7 +22,7 @@ import { HOMEPAGE_DOC_PATH } from '@/lib/homepage-store';
 import { createCode, exchangeCode } from '@/lib/mcp/oauth-store';
 import { pictureContent } from '@/lib/mcp/picture-content';
 import { createPen, loadFonts } from '@/lib/mcp/picture-font';
-import { loadPhotos, photoKey, TILE } from '@/lib/mcp/picture-photos';
+import { loadPhotos, photoKey, takeTurns, TILE } from '@/lib/mcp/picture-photos';
 import type { OrderPreview, ProposalView, ResultView } from '@/lib/mcp/proposals';
 import * as pictures from '@/lib/mcp/render-picture';
 import type { McpView, ShownOrder } from '@/lib/mcp/view-data';
@@ -156,7 +156,21 @@ const views: Record<string, McpView> = {
     actionLabel: 'Log paid order', emailsCustomer: false,
     preview: { type: 'offline-order', customerName: 'Chi Eze', items: [{ ...item, id: '' }], total: 40000 },
   }),
+  'hidden-values': proposal({
+    actionLabel: 'Mark as out for delivery', sensitive: false,
+    preview: {
+      type: 'order', before: { ...preview, carrier: 'Ask 08031234567', trackingNumber: '08031234567' },
+      after: { ...after, carrier: 'Ask 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' },
+    },
+  }),
   result: { kind: 'result', data: result },
+  'result-not-certain': {
+    kind: 'result',
+    data: {
+      ...result, summary: 'Saved 6 of 8 products. 1 was not saved. 1 may have been saved, check before retrying.',
+      items: result.items.map((entry, i) => (i === 6 ? { ...entry, ok: false, unsure: true } : entry)),
+    },
+  },
 };
 
 let photo: Buffer;
@@ -275,6 +289,19 @@ describe('every kind of picture', () => {
     const failed = { ...result, items: result.items.map((entry) => ({ ...entry, ok: false })) };
     expect(words({ kind: 'result', data: failed })).toContain('and 2 more, 2 of them not saved');
   });
+
+  it('a save that is not certain is never called unsaved', () => {
+    const items = result.items.map(({ name }) => ({ name, ok: false, unsure: true as const }));
+    const drawn = words({ kind: 'result', data: { ...result, items } }, 1);
+    expect(drawn).toContain('and 7 more, 7 of them not confirmed as saved');
+    const mixed = { ...result, items: [...result.items.slice(6), ...items.slice(0, 2)] };
+    expect(words({ kind: 'result', data: mixed }, 0)).toContain('and 4 more, 1 of them not saved, 2 of them not confirmed as saved');
+    const unsure = { ...result, items: items.slice(0, 7) };
+    const all = words({ kind: 'result', data: unsure }, 6);
+    expect(all).toContain('Not confirmed as saved. Check the LINØX page.');
+    expect(all).toContain('and 1 more, 1 of them not confirmed as saved');
+    expect(all).not.toMatch(/not (everything was )?saved/i);
+  });
 });
 
 describe('a prepared change', () => {
@@ -286,7 +313,7 @@ describe('a prepared change', () => {
       expect(words(views[name]), name).toContain('A person must approve this on the LINØX page');
       expect(words(views[name]), name).not.toMatch(/"(?:Saved|Approved)"|"tone":"ok"/);
     }
-    expect(words(proposal({ sensitive: false }))).toContain('once the admin says yes');
+    expect(words(proposal({ sensitive: false }))).toContain('It is saved when the app says that the admin agreed.');
   });
 
   it('holds the facts of the approval page', () => {
@@ -298,6 +325,32 @@ describe('a prepared change', () => {
     expect(words(views['change-offline-order'])).toContain('Total: ₦40,000');
     expect(words(views['change-offline-order'])).toContain('are on the LINØX page');
     expect(words(views['change-products'])).toContain('shares this price');
+  });
+
+  it('says that a hidden value changed', () => {
+    const change = (before: Partial<OrderPreview>, next: Partial<OrderPreview>) =>
+      words(proposal({ preview: { type: 'order', before: { ...preview, ...before }, after: { ...after, ...next } } }));
+    for (const field of ['carrier', 'trackingNumber', 'trackingUrl'] as const) {
+      const link = field === 'trackingUrl' ? 'https://wa.me/' : '';
+      const drawn = change({ [field]: `${link}08031234567` }, { [field]: `${link}08099998888` });
+      expect(drawn, field).toContain('"before":"Hidden: contact details","after":"Changed, hidden: contact details"');
+      expect(drawn, field).not.toMatch(/0803123|0809999|wa\.me/);
+      expect(drawn, field).toContain('LINØX page has this text');
+    }
+    expect(change({ carrier: 'Ask 08031234567' }, { carrier: 'Ask 08031234567' })).not.toContain('"label":"Courier"');
+    const sized = (...sizes: string[]) => ({ ...product, sizes });
+    const sizes = words(proposal({ preview: { type: 'products', diffs: [{ ...diffs[0], before: sized('S', '08031234567'), after: sized('S', '08099998888') }] } }));
+    expect(sizes).toContain('"after":"S, Changed, hidden: contact details"');
+  });
+
+  it('the lines of the email hide what the courier fields hide, and say so', () => {
+    const drawn = words(proposal({ preview: { type: 'order', before: preview, after: { ...after, carrier: 'Musa 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' } } }));
+    expect(drawn).not.toMatch(/0?8099998888/);
+    expect(drawn).toContain('Carrier tracking: Hidden: contact details');
+  });
+
+  it('checks each note once more before it is drawn', () => {
+    expect(words(proposal({ notes: ['These change too: "Ask chi@example.test 08099998888".'] }))).not.toMatch(PRIVATE);
   });
 
   it('no longer says so once it is settled', () => {
@@ -413,6 +466,28 @@ describe('photos', () => {
       expect((await load(own)).size).toBe(0);
     }
     expect(await renderPicture(views.products, { site: ORIGIN })).not.toBeNull();
+  }, 30_000);
+
+  it('at most two are decoded at the same time', async () => {
+    const turn = takeTurns(2);
+    let [busy, most] = [0, 0];
+    const work = (fails: boolean) => turn(async () => {
+      most = Math.max(most, (busy += 1));
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      busy -= 1;
+      if (fails) throw new Error('broken');
+    });
+    const done = await Promise.allSettled([true, false, true, false, false].map(work));
+    expect(done.filter(({ status }) => status === 'fulfilled')).toHaveLength(3);
+    expect(most).toBe(2);
+  });
+
+  it('leaves out a photo of more than about 12 million pixels', async () => {
+    fetched.mockImplementation(async (address) =>
+      reply(await solid(4032, address.includes('phone') ? 3024 : 3200, '#884422').webp().toBuffer())
+    );
+    const loaded = await load({ imageUrl: '/phone.webp' }, { imageUrl: '/vast.webp' });
+    expect([...loaded.keys()]).toEqual(['/phone.webp']);
   }, 30_000);
 
   it('a slow photo is given up after 3 seconds, and the others stay', async () => {
@@ -574,6 +649,10 @@ describe('in an answer', () => {
       expect(options).toMatchObject({ site: ORIGIN });
     }
     expect(words(drawn.mock.calls[0][0])).toContain('Pictures never show contact details');
+    drawn.mockClear();
+    await call('change_order', { order: ID, status: 'shipped', statusNote: 'Coming to Marina Road today', carrier: 'Musa 08099998888', trackingNumber: '08099998888', trackingUrl: 'https://wa.me/2348099998888' });
+    expect(words(drawn.mock.calls[0][0])).not.toMatch(PRIVATE);
+    expect(words(drawn.mock.calls[0][0])).not.toContain('2348099998888');
   });
 
   it('gives up on a drawing that takes too long', async () => {

@@ -584,9 +584,9 @@ Rules:
 *Card behaviour*
 - The same `McpViewRenderer`. An ordinary change has a Save button that calls `apply_change`. A sensitive change never has one: nothing sent to an app may be enough to approve it. The card shows the whole preview and one main button, "Review and approve on LINØX", which opens `approveUrl` through `openLink`. If the app refuses, the address is shown as text. "Don't save" calls `cancel_change` for both kinds.
 - After the page was opened, the card asks `check_change` when it is looked at again, and offers "Check again", so that it shows the outcome.
-- A card can be opened again from an old chat. A pending change is checked with `check_change` before its buttons work, and again when its time runs out. If that check fails, say so and offer "Check again".
+- A card can be opened again from an old chat. A pending change is checked with `check_change` before the buttons that save or cancel work (the one that opens the LINØX page always works), and again when its time runs out. If that check fails, say so and offer "Check again".
 - A lost or failed reply never reads as "not saved". Use the page's words, and allow the same press again.
-- After a save or cancel, the card tells the AI in one line through `updateModelContext`, when the app supports it: the action label and the outcome, with no customer text, names or contact details. A failure there is ignored.
+- After a save or cancel, the card tells the AI in one line through `updateModelContext`, when the app supports it: the change id, the action label and the outcome, and that it says nothing about any other change, with no customer text, names or contact details. It is sent again when the known outcome changes. A failure there is ignored.
 - Theme follows the app's light or dark setting through `data-theme`, and changes live. Safe areas are respected. Height follows the content. System fonts only. While waiting for data, show one plain line of text; if none comes, say so after 20 seconds.
 - Photos: only addresses on the LINØX site load. Relative ones are made full. Others show "No photo".
 

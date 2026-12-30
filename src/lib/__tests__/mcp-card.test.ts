@@ -14,6 +14,8 @@ vi.mock('@/lib/firebase-admin', async () => ({
     getUser: async (uid: string) => ({ uid, email: 'owner@linox.test', emailVerified: true }),
   }),
 }));
+// Drawing has its own tests, and photos would be fetched from the network.
+vi.mock('@/lib/mcp/render-picture', () => ({ renderPicture: async () => null }));
 vi.mock('@/lib/email/send-email', () => ({ sendEmail: vi.fn(async () => ({ sent: true, id: 'm' })) }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/studio-asset-storage', () => ({ deleteProductAssets: vi.fn() }));

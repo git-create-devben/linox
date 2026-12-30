@@ -230,6 +230,13 @@ export const holdsHiddenCharacters = (text: string) =>
     text.replace(REGION_FLAG_RE, ' ')
   );
 
+/** An app chooses its own name, so the name may not close the quotes around it. */
+export const quotable = (name: string) =>
+  name.replace(
+    /[\p{Quotation_Mark}\u02ba\u02dd\u02ee\u02f6\u05f4\u2033\u2036\u275d\u275e\u3003\u{1f676}-\u{1f678}]/gu,
+    "'"
+  );
+
 /** Deletions come first, so that none can hide in a long list. */
 export const deletionsFirst = (diffs: ProductDiff[]) => [
   ...diffs.filter((diff) => !diff.after),

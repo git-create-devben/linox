@@ -3,6 +3,7 @@ import { AdminGate } from '@/components/admin/AdminGate';
 import { SiteHeader } from '@/components/SiteHeader';
 import { StylingBagProvider } from '@/context/StylingBagContext';
 import { getStoreCatalog } from '@/lib/catalog';
+import { isMcpEnabled } from '@/lib/mcp/config';
 import { getServerSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,10 @@ export default async function AdminPage() {
     <StylingBagProvider products={catalog.products}>
       <SiteHeader variant="admin" />
       <main>
-        <AdminGate serverVerifiedAdmin={Boolean(serverSession?.isAdmin)} />
+        <AdminGate
+          serverVerifiedAdmin={Boolean(serverSession?.isAdmin)}
+          hasAiAccess={isMcpEnabled()}
+        />
       </main>
     </StylingBagProvider>
   );

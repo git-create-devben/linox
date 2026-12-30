@@ -4,7 +4,7 @@
  * and `check_change` are for the card, and can only stop a change or show it.
  */
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { proposalWords } from '@/components/mcp/view-words';
 import { AdminActionError } from '@/lib/admin-actions/errors';
@@ -24,7 +24,8 @@ import type { Change, OrderPreview, ProposalView, ResultView } from '@/lib/mcp/p
 import type { McpContext } from '@/lib/mcp/server';
 import { orderRef, resolveOrderId } from '@/lib/mcp/tools/order-input';
 import { approveLink } from '@/lib/mcp/view-data';
-import { guardTool, quote, toolResult } from '@/lib/mcp/views';
+import { guardTool, quote } from '@/lib/mcp/views';
+import type { Answer } from '@/lib/mcp/views';
 import { formatMoney, MAX_PRODUCT_PRICE_NGN } from '@/lib/money';
 import { MAX_AVAILABLE_PIECES } from '@/lib/product-availability';
 import { ORDER_STAGES } from '@/types/orders';
@@ -234,9 +235,11 @@ async function limitPreparing(ctx: McpContext): Promise<void> {
   );
 }
 
-async function propose(ctx: McpContext, change: Change): Promise<CallToolResult> {
+async function propose(ctx: McpContext, change: Change): Promise<Answer> {
   await limitPreparing(ctx);
-  return showProposal(ctx, await createProposal(ctx, change), null);
+  const { view, kept } = await createProposal(ctx, change);
+  // Pictures get passed on, so theirs is the form without contact details.
+  return { ...showProposal(ctx, view, null), pictured: { kind: 'proposal', data: kept } };
 }
 
 /** A change as it is now. Only one that still waits for a person has an approval link. */
@@ -244,30 +247,31 @@ function showProposal(
   ctx: McpContext,
   view: ProposalView,
   result: ResultView | null
-): Promise<CallToolResult> {
+): Answer {
   const isPending = view.status === 'pending';
   const { title, text: outcome } = proposalWords(view, result);
-  return toolResult(
-    ctx,
-    {
+  return {
+    view: {
       kind: 'proposal',
       data: view,
       result,
       ...(isPending && view.sensitive ? { approveUrl: approveLink(ctx.origin, view.id) } : {}),
     },
-    isPending ? describeProposal(ctx, view) : `${view.actionLabel}. ${title}: ${outcome}`
-  );
+    text: isPending ? describeProposal(ctx, view) : `${view.actionLabel}. ${title}: ${outcome}`,
+  };
 }
 
-const showResult = (ctx: McpContext, data: ResultView) =>
-  toolResult(ctx, { kind: 'result', data }, describeResult(data));
+const showResult = (data: ResultView): Answer => ({
+  view: { kind: 'result', data },
+  text: describeResult(data),
+});
 
 /** Call only for a connection with `admin:write`. */
 export function registerChangeTools(server: McpServer, ctx: McpContext): void {
   const guard = <Input>(
     name: string,
     work: 'prepare' | 'save' | 'cancel' | 'read',
-    run: (input: Input) => Promise<CallToolResult>
+    run: (input: Input) => Promise<Answer>
   ) => guardTool(ctx, { name, scope: 'admin:write', work }, run);
   const caller = { uid: ctx.grant.uid, grantId: ctx.grant.id, origin: ctx.origin };
 
@@ -366,7 +370,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
       _meta: cardMeta(ctx),
     },
     guard('apply_change', 'save', async ({ id }: z.infer<typeof applyInput>) =>
-      showResult(ctx, await applyProposal({ ...caller, id, via: 'assistant' }))
+      showResult(await applyProposal({ ...caller, id, via: 'assistant' }))
     )
   );
 
@@ -384,7 +388,7 @@ export function registerChangeTools(server: McpServer, ctx: McpContext): void {
     },
     guard('cancel_change', 'cancel', async ({ id }: z.infer<typeof applyInput>) => {
       await cancelProposal(id, caller.uid, caller.grantId);
-      return showResult(ctx, cancelledResult(id));
+      return showResult(cancelledResult(id));
     })
   );
 

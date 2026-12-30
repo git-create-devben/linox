@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   onAuth: undefined as (() => Promise<void>) | undefined,
 }));
 
+// Drawing has its own tests, and photos would be fetched from the network.
+vi.mock('@/lib/mcp/render-picture', () => ({ renderPicture: async () => null }));
 vi.mock('@/lib/firebase-admin', async () => {
   const memory = (await import('./helpers/memory-firestore')).memoryFirebaseAdmin();
   return {

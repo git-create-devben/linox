@@ -1,6 +1,6 @@
 /**
- * What tools send back. Every result goes through `toolResult`, which splits customer text off, so
- * no tool can mix it with the server's own words by accident.
+ * What tools send back. Every answer goes through `guardTool`, which splits customer text off, so no
+ * tool can mix it with the server's own words by accident.
  */
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { AdminActionError } from '@/lib/admin-actions/errors';
@@ -12,6 +12,7 @@ import { logFailure } from '@/lib/mcp/http';
 import type { McpContext } from '@/lib/mcp/server';
 import { splitCustomerText } from '@/lib/mcp/view-data';
 import type { McpView, ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
+import { MAX_LINK_IDS, viewLink } from '@/lib/mcp/view-link';
 
 /** The most entries of one long list in a reply. */
 const MAX_ENTRIES = 20;
@@ -60,16 +61,31 @@ export function quote(value: unknown): string {
   );
 }
 
+/** What a tool answers with. `text` must not hold customer text; it is added under its own label. */
+export interface Answer {
+  view: McpView;
+  text: string;
+  /** What a picture shows, if that is not all of the view. */
+  pictured?: McpView;
+}
+
+/** The text, with the page that shows the same. Some answers name that page already. */
+function withLink(origin: string, view: McpView, text: string): string {
+  const link = viewLink(origin, view);
+  if (text.includes(link)) return text;
+  const isLong =
+    (view.kind === 'products' && view.data.products.length > MAX_LINK_IDS) ||
+    (view.kind === 'orders' && view.data.orders.length > MAX_LINK_IDS);
+  const what = isLong ? `The first ${MAX_LINK_IDS} of these` : 'This';
+  return `${text}\n${what} on LINØX, for a signed-in admin: ${link}`;
+}
+
 /**
  * The result of a tool: structured data, and the same facts as text for apps that show only text.
- * `text` must not hold customer text; it is added here under its own label. An app sees all of the
- * result, `_meta` included, so nothing secret may be in any part of it.
+ * An app sees all of the result, `_meta` included, so nothing secret may be in any part of it.
  */
-export async function toolResult(
-  _ctx: McpContext,
-  view: McpView,
-  text: string
-): Promise<CallToolResult> {
+function toolResult(origin: string, { view, text: words }: Answer): CallToolResult {
+  const text = withLink(origin, view, words);
   const { facts, customerText } = splitCustomerText(view);
   if (customerText === undefined) {
     return {
@@ -82,6 +98,33 @@ export async function toolResult(
     content: [{ type: 'text', text: `${text}\n\n${labelled}` }],
     structuredContent: { kind: view.kind, ...facts, customerText },
   };
+}
+
+/**
+ * A picture for apps without cards. It is extra: whatever goes wrong with it, the answer stands. It
+ * is drawn after the tool's own time limit, and has five seconds of its own.
+ */
+async function withPicture(
+  ctx: McpContext,
+  { view, pictured = view }: Answer,
+  result: CallToolResult
+): Promise<CallToolResult> {
+  if (ctx.ui) return result;
+  try {
+    // Loaded only here: it is large, and apps with cards never need it.
+    const { renderPicture } = await import('@/lib/mcp/render-picture');
+    const png = await renderPicture(pictured, { site: ctx.origin });
+    if (!png) return result;
+    const image = {
+      type: 'image' as const,
+      data: png.toString('base64'),
+      mimeType: 'image/png',
+    };
+    return { ...result, content: [...result.content, image] };
+  } catch (err) {
+    logFailure('Picture', err);
+    return result;
+  }
 }
 
 const toolError = (text: string): CallToolResult => ({
@@ -144,14 +187,15 @@ interface GuardedTool {
 export function guardTool<Input>(
   ctx: McpContext,
   { name, scope, work }: GuardedTool,
-  run: (input: Input) => Promise<CallToolResult>
+  run: (input: Input) => Promise<Answer>
 ) {
   return async (input: Input): Promise<CallToolResult> => {
     try {
       if (!ctx.grant.scopes.includes(scope)) {
         throw new AdminActionError('NOT_ALLOWED', 'The admin did not allow this app to do that.');
       }
-      return await withinLimit(work, run(input));
+      const answer = await withinLimit(work, run(input));
+      return await withPicture(ctx, answer, toolResult(ctx.origin, answer));
     } catch (err) {
       if (err instanceof AdminActionError) return toolError(`${err.message} (${err.code})`);
       logFailure(`Tool ${name}`, err);

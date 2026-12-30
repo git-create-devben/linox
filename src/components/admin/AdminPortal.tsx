@@ -12,6 +12,7 @@ import type { LookCacheStats, StudioJob, StudioProduct } from '@/lib/studio-type
 import type { HomePageConfig } from '@/types/homepage';
 import type { LinoxOrder } from '@/types/orders';
 import { AdminHome } from './AdminHome';
+import { ConnectedApps } from './ConnectedApps';
 import { DeliveryEditor } from './DeliveryEditor';
 import { LookbookManager } from './LookbookManager';
 import { LooksEditor } from './LooksEditor';
@@ -29,6 +30,8 @@ interface AdminPortalProps {
   initialHomepage: HomePageConfig;
   initialOrders: LinoxOrder[];
   adminEmail: string;
+  /** AI apps can be connected to this store. */
+  hasAiAccess: boolean;
 }
 
 const SECTIONS = [
@@ -48,6 +51,7 @@ const SECTIONS = [
     icon: 'M2 6h12v10H2zM14 10h4l4 3v3h-8zM6 19a1.5 1.5 0 1 0 0-.01M18 19a1.5 1.5 0 1 0 0-.01',
   },
   { key: 'studio', label: '360° Studio', icon: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
+  { key: 'ai', label: 'AI access', icon: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4' },
 ] as const;
 
 type SectionKey = (typeof SECTIONS)[number]['key'];
@@ -64,11 +68,15 @@ const SECTION_HELP: Record<SectionKey, string> = {
   text: 'Your announcement, headline and other words on the home page.',
   delivery: 'Shown under Add to bag on every product.',
   studio: 'Clothes shoppers can try on in 3D.',
+  ai: 'AI apps that can look after the store for you, and what was changed through them.',
 };
 
-function sectionFromHash(): SectionKey {
+const sectionsFor = (hasAiAccess: boolean) =>
+  SECTIONS.filter((entry) => entry.key !== 'ai' || hasAiAccess);
+
+function sectionFromHash(hasAiAccess: boolean): SectionKey {
   const key = window.location.hash.slice(1);
-  return SECTIONS.find((entry) => entry.key === key)?.key ?? 'home';
+  return sectionsFor(hasAiAccess).find((entry) => entry.key === key)?.key ?? 'home';
 }
 
 function SectionIcon({ path }: { path: string }) {
@@ -96,13 +104,14 @@ export function AdminPortal({
   initialHomepage,
   initialOrders,
   adminEmail,
+  hasAiAccess,
 }: AdminPortalProps) {
   const { getIdToken } = useAuth();
   const toast = useToast();
   const router = useRouter();
 
   // Rendered only after the browser has loaded the admin data, so the address is always available
-  const [section, setSection] = useState<SectionKey>(sectionFromHash);
+  const [section, setSection] = useState<SectionKey>(() => sectionFromHash(hasAiAccess));
   const [moreOpen, setMoreOpen] = useState(false);
   const [studioVisited, setStudioVisited] = useState(section === 'studio');
 
@@ -144,7 +153,7 @@ export function AdminPortal({
 
   useEffect(() => {
     const onHashChange = () => {
-      const next = sectionFromHash();
+      const next = sectionFromHash(hasAiAccess);
       setSection(next);
       setMoreOpen(false);
       if (next === 'studio') setStudioVisited(true);
@@ -152,7 +161,7 @@ export function AdminPortal({
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [hasAiAccess]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -259,6 +268,7 @@ export function AdminPortal({
   };
 
   const toPrepare = orders.filter((order) => order.status === 'confirmed').length;
+  const sections = sectionsFor(hasAiAccess);
   const active = SECTIONS.find((entry) => entry.key === section) ?? SECTIONS[0];
   const inMore = !MAIN_SECTIONS.includes(section);
 
@@ -291,7 +301,7 @@ export function AdminPortal({
     <div className={`adm-page${barShown ? ' has-save-dock' : ''}`}>
       <div className="adm-layout">
         <aside className="adm-sidebar">
-          <nav aria-label="Admin">{SECTIONS.map(navButton)}</nav>
+          <nav aria-label="Admin">{sections.map(navButton)}</nav>
           <div className="adm-sidebar-foot">
             <Link href="/" target="_blank">
               Open the store
@@ -374,6 +384,7 @@ export function AdminPortal({
             )}
             {section === 'delivery' && <DeliveryEditor draft={draft} updateDraft={updateDraft} />}
           </div>
+          {section === 'ai' && <ConnectedApps />}
           {/* Stays mounted once opened, so photo processing keeps updating in the background */}
           {studioVisited && (
             <div hidden={section !== 'studio'}>
@@ -441,7 +452,7 @@ export function AdminPortal({
             onClick={() => setMoreOpen(false)}
           />
           <nav aria-label="More admin pages">
-            {SECTIONS.filter((entry) => !MAIN_SECTIONS.includes(entry.key)).map(navButton)}
+            {sections.filter((entry) => !MAIN_SECTIONS.includes(entry.key)).map(navButton)}
             <Link className="adm-nav-item" href="/" target="_blank">
               <SectionIcon path="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />
               <span>Open the store</span>
@@ -450,7 +461,7 @@ export function AdminPortal({
         </div>
       )}
       <nav className="adm-tabbar" aria-label="Admin">
-        {SECTIONS.filter((entry) => MAIN_SECTIONS.includes(entry.key)).map(navButton)}
+        {sections.filter((entry) => MAIN_SECTIONS.includes(entry.key)).map(navButton)}
         <button
           type="button"
           className={`adm-nav-item${inMore || moreOpen ? ' is-on' : ''}`}

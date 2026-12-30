@@ -198,8 +198,8 @@ const closed = (record: ProposalRecord, status: ProposalStatus): ProposalRecord 
   kept: null,
 });
 
-/** Store a change for approval. */
-export async function createProposal(ctx: McpContext, asked: Change): Promise<ProposalView> {
+/** Store a change for approval. `kept` is the same without contact details, for passing on. */
+export async function createProposal(ctx: McpContext, asked: Change): Promise<{ view: ProposalView; kept: ProposalView }> {
   const prepared = await prepareChange(asked);
   const { change, emailsCustomer, preview, actionLabel, notes, summary, kept } = prepared;
   const sensitive = isSensitive(
@@ -225,7 +225,8 @@ export async function createProposal(ctx: McpContext, asked: Change): Promise<Pr
   await proposalRef(id).create(record);
   await deleteExpired('mcp_proposals', Date.now());
   await deleteExpired('save_receipts', Date.now());
-  return toView(record);
+  const view = toView(record);
+  return { view, kept: { ...view, ...kept } };
 }
 
 /** The proposal, if this admin and, where one is named, this connection made it. */
@@ -373,6 +374,8 @@ export async function applyProposal(input: ApplyInput): Promise<ResultView> {
         {
           ...entry,
           status: result.status,
+          ...(result.items.some(({ ok }) => !ok) ? { unsaved: true as const } : {}),
+          ...(result.email === 'failed' ? { emailFailed: true as const } : {}),
           summary: `${entry.summary} ${result.summary}`,
           before: isPartial ? withoutIds(entry.before, unsavedIds) : entry.before,
           after: isPartial ? withoutIds(entry.after, unsavedIds) : entry.after,

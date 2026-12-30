@@ -20,13 +20,15 @@ interface LoadedAdminData {
 
 interface AdminGateProps {
   serverVerifiedAdmin?: boolean;
+  /** AI apps can be connected to this store. */
+  hasAiAccess?: boolean;
 }
 
 /**
  * Admin guard backed by server-verified HttpOnly session cookies (`linox_session`).
  * Keeps `/admin` locked for unauthenticated or non-admin accounts.
  */
-export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
+export function AdminGate({ serverVerifiedAdmin = false, hasAiAccess = false }: AdminGateProps) {
   const {
     user,
     loading,
@@ -195,6 +197,7 @@ export function AdminGate({ serverVerifiedAdmin = false }: AdminGateProps) {
       initialHomepage={payload.homepageConfig}
       initialOrders={payload.orders}
       adminEmail={user.email}
+      hasAiAccess={hasAiAccess}
     />
   );
 }

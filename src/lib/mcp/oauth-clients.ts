@@ -132,6 +132,19 @@ function isPublicDocument(document: Metadata): boolean {
   );
 }
 
+async function readRegistered(
+  clientId: string
+): Promise<Pick<OAuthClient, 'name' | 'redirectUris'> | null> {
+  const snap = await getFirebaseAdminDb().collection(COLLECTION).doc(clientId).get();
+  if (!snap.exists) return null;
+  const { name, redirectUris } = snap.data() as Pick<OAuthClient, 'name' | 'redirectUris'>;
+  return { name, redirectUris };
+}
+
+/** Where a registered app said it takes sign-ins. Empty when its registration is not known. */
+export const findRegisteredRedirects = async (clientId: string): Promise<string[]> =>
+  (REGISTERED_ID.test(clientId) && (await readRegistered(clientId))?.redirectUris) || [];
+
 /**
  * Find a client by its registered id or metadata address. Null when unknown or not acceptable.
  * Throws `AppUnreachableError` when its website is too slow or cannot be reached, which says
@@ -139,10 +152,8 @@ function isPublicDocument(document: Metadata): boolean {
  */
 export async function resolveClient(clientId: string): Promise<OAuthClient | null> {
   if (REGISTERED_ID.test(clientId)) {
-    const snap = await getFirebaseAdminDb().collection(COLLECTION).doc(clientId).get();
-    if (!snap.exists) return null;
-    const { name, redirectUris } = snap.data() as Pick<OAuthClient, 'name' | 'redirectUris'>;
-    return { clientId, name, host: null, redirectUris };
+    const registered = await readRegistered(clientId);
+    return registered && { clientId, host: null, ...registered };
   }
 
   const url = parseMetadataUrl(clientId);
@@ -216,6 +227,13 @@ export function isRedirectAllowed(client: OAuthClient, uri: string): boolean {
   if (client.redirectUris.includes(uri)) return true;
   const wanted = withoutLoopbackPort(uri);
   return wanted !== null && client.redirectUris.some((own) => withoutLoopbackPort(own) === wanted);
+}
+
+/** The website or app behind a redirect, in a few words. */
+export function redirectPlace(uri: string): string {
+  const { protocol, host, hostname } = new URL(uri);
+  if (protocol === 'https:') return host;
+  return protocol === 'http:' && LOOPBACK_HOSTS.has(hostname) ? 'this computer' : `${protocol} links`;
 }
 
 /**

@@ -2171,6 +2171,76 @@
 }
 
 /* =========================================================
+   AI access
+   ========================================================= */
+
+.adm-badge--failed {
+  background: var(--adm-err-bg);
+  color: var(--adm-err);
+}
+
+.adm-ai-app {
+  flex: 1;
+  min-width: 0;
+  max-width: 70ch;
+  overflow-wrap: anywhere;
+}
+
+.adm-tasks .adm-ai-app > p:empty {
+  margin: 0;
+}
+
+.adm-ai-question {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--adm-tile);
+}
+
+.adm-ai-actions,
+.adm-ai-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.adm-ai-actions {
+  margin-top: 12px;
+}
+
+.adm-ai-actions [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.adm-ai-address {
+  margin: 6px 0;
+}
+
+.adm-ai-address .adm-input {
+  flex: 1 1 220px;
+}
+
+.adm-ai-steps,
+.adm-ai-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 70ch;
+  color: var(--adm-ink-2);
+}
+
+.adm-ai-steps {
+  margin-top: 12px;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.adm-ai-history {
+  margin-top: 10px;
+}
+
+/* =========================================================
    Lookbook manager
    ========================================================= */
 

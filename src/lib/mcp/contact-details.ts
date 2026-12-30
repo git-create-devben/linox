@@ -7,7 +7,14 @@ export interface Contact {
   address: string;
 }
 
-const HIDDEN_TEXT = 'Hidden: contact details';
+/** An old order may lack an email or address, whatever the types say. */
+export const contactOf = ({ email, phone, address }: Contact): Contact => ({
+  email: email ?? '',
+  phone,
+  address: address ?? '',
+});
+
+export const HIDDEN_TEXT = 'Hidden: contact details';
 /** Shorter addresses, such as a city alone, also appear in ordinary notes. */
 const MIN_ADDRESS = 6;
 const MIN_PHONE_DIGITS = 7;

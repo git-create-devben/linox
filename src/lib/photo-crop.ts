@@ -36,3 +36,16 @@ export function railCropOfItem(itemId: string, sheet: string): PhotoCrop | undef
   const number = /^rail-[a-z]+-(\d+)-/i.exec(itemId)?.[1];
   return number ? photoCrop(sheet, Number(number.slice(-1))) : undefined;
 }
+
+/** The same picture, as the part to cut out of a sheet of this many pixels. */
+export function cropArea(index: number, width: number, height: number) {
+  const style = cropStyle(index);
+  const share = (value: string) => Math.abs(parseFloat(value)) / 100;
+  const [across, down] = [share(style.width), share(style.height)];
+  return {
+    left: Math.round((share(style.left) / across) * width),
+    top: Math.round((share(style.top) / down) * height),
+    width: Math.floor(width / across),
+    height: Math.floor(height / down),
+  };
+}

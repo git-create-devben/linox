@@ -21,6 +21,10 @@ export interface ActivityEntry {
   before: unknown;
   after: unknown;
   status: ProposalStatus;
+  /** Some of its products were not saved. */
+  unsaved?: true;
+  /** It was saved, but the customer's email was not sent. */
+  emailFailed?: true;
   expiresAt: string;
 }
 

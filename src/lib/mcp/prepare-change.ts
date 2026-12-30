@@ -13,6 +13,7 @@ import { statusEmailLines } from '@/lib/email/order-email-templates';
 import { messageEmailDelivery } from '@/lib/email/order-message-email-template';
 import { addDays, lagosDay } from '@/lib/lagos-time';
 import {
+  contactOf,
   hideContact,
   hideName,
   hideOwnContact,
@@ -123,13 +124,6 @@ async function prepareProducts({ edits }: ChangeOf<'products'>): Promise<Prepare
     kept: { preview, notes },
   };
 }
-
-/** An old order may lack an email or address, whatever the types say. */
-const contactOf = ({ email, phone, address }: Contact): Contact => ({
-  email: email ?? '',
-  phone,
-  address: address ?? '',
-});
 
 /**
  * One side of an order preview. Text already on the order may repeat the customer's contact

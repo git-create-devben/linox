@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   // Netlify serve public/ from the CDN, so ship those files with the server bundle too.
   outputFileTracingIncludes: {
     '/api/admin/**': ['./public/assets/**'],
+    // Pictures for AI apps are drawn with these fonts.
+    '/api/mcp': ['./src/lib/mcp/fonts/**'],
   },
   async redirects() {
     return [

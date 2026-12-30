@@ -1,5 +1,5 @@
 import { registerAppTool } from '@modelcontextprotocol/ext-apps/server';
-import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { findOrders, getOrderDetail } from '@/lib/admin-actions/orders';
 import type { OrderSummary } from '@/lib/admin-actions/orders';
@@ -12,7 +12,8 @@ import { lagosDateTime } from '@/lib/lagos-time';
 import { cardMeta } from '@/lib/mcp/card-resource';
 import type { McpContext } from '@/lib/mcp/server';
 import { orderNotFound, orderRef, resolveOrderId } from '@/lib/mcp/tools/order-input';
-import { capOrder, capOverview, guardTool, quote, toolResult } from '@/lib/mcp/views';
+import { capOrder, capOverview, guardTool, quote } from '@/lib/mcp/views';
+import type { Answer } from '@/lib/mcp/views';
 import type { ShownOrder, ShownOverview } from '@/lib/mcp/view-data';
 import { formatMoney } from '@/lib/money';
 import { ORDER_STAGES } from '@/types/orders';
@@ -126,7 +127,7 @@ const describeOverview = (overview: ShownOverview) =>
     '\n'
   );
 
-/** Leaves the name out: `toolResult` adds customer text under its own label. */
+/** Leaves the name out: `guardTool` adds customer text under its own label. */
 const describeOrder = (order: Omit<OrderSummary, 'customerName'>) =>
   list([
     `${order.orderNumber} (id ${order.id})`,
@@ -191,7 +192,7 @@ async function loadOrder(wanted: string): Promise<ShownOrder> {
 }
 
 export function registerReadTools(server: McpServer, ctx: McpContext): void {
-  const guard = <Input>(name: string, run: (input: Input) => Promise<CallToolResult>) =>
+  const guard = <Input>(name: string, run: (input: Input) => Promise<Answer>) =>
     guardTool(ctx, { name, scope: 'admin:read', work: 'read' }, run);
 
   registerAppTool(
@@ -208,7 +209,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     guard('store_overview', async (input: z.infer<typeof overviewInput>) => {
       const asOf = now();
       const data = capOverview(await getStoreOverview(input));
-      return toolResult(ctx, { kind: 'overview', data, asOf }, describeOverview(data));
+      return { view: { kind: 'overview', data, asOf }, text: describeOverview(data) };
     })
   );
 
@@ -231,7 +232,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
         found(input, products.length, total, 'product'),
         ...data.products.map(describeProduct),
       ].join('\n');
-      return toolResult(ctx, { kind: 'products', data, asOf }, text);
+      return { view: { kind: 'products', data, asOf }, text };
     })
   );
 
@@ -258,7 +259,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
         ],
         '\n'
       );
-      return toolResult(ctx, { kind: 'orders', data, asOf }, text);
+      return { view: { kind: 'orders', data, asOf }, text };
     })
   );
 
@@ -276,7 +277,7 @@ export function registerReadTools(server: McpServer, ctx: McpContext): void {
     guard('show_order', async (input: z.infer<typeof orderInput>) => {
       const asOf = now();
       const data = await loadOrder(input.order);
-      return toolResult(ctx, { kind: 'order', data, asOf }, describeOrderDetail(data));
+      return { view: { kind: 'order', data, asOf }, text: describeOrderDetail(data) };
     })
   );
 }
